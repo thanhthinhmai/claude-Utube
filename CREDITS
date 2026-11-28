@@ -35,6 +35,13 @@ Python packages in each `*.dist-info/`, npm packages in `node_modules/*/`, Debia
   strings of core/audio/pluck.py.
 - Whisper models through faster-whisper (Systran/faster-whisper-base, base.en, small; https://huggingface.co/Systran),
   MIT License (OpenAI Whisper); downloaded at setup or on first use.
+- Depth Anything V2 Small (depth model, ONNX export by onnx-community; https://huggingface.co/depth-anything/Depth-Anything-V2-Small),
+  Apache-2.0; downloaded by `sh bin/studio deps learn --depth` into ~/.cache/claude-utube/models/, used by
+  `learn depth` and `qc depth` (specs/042). The larger Depth Anything V2 models (CC-BY-NC-4.0) are not used.
+- TransNetV2 (shot boundary model, Souček & Lokoč; PyTorch port with bundled weights: transnetv2-pytorch,
+  https://github.com/allenday/transnetv2_pytorch), MIT; installed by `sh bin/studio deps learn --shots2`, used by
+  `learn shots` as the second cut detector (specs/042). Python packages of that tier: PyTorch (BSD-3-Clause),
+  ffmpeg-python (Apache-2.0), pandas (BSD-3-Clause), tqdm (MPL-2.0 AND MIT).
 - espeak-ng (https://github.com/espeak-ng/espeak-ng), GPL-3.0, bundled by espeakng-loader for phonemes.
 - Claude Code, bundled inside the claude-agent-sdk Python package, © Anthropic PBC, used under Anthropic's terms
   (https://www.anthropic.com/legal); each user signs in with their own Claude account.

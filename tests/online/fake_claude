@@ -108,6 +108,45 @@ def labeler(prompt):
     return 0
 
 
+def strip_labeler(prompt):
+    """The strip labeler of specs/042: FAKE_STRIP_LABELS = a JSON file {id: {"a": [scale, scale_end, angle],
+    "b": [...]}}; pass b when the prompt says the order is reversed. Others: med/med/eye."""
+    import re
+    given = {}
+    if os.environ.get("FAKE_STRIP_LABELS"):
+        try:
+            given = json.load(open(os.environ["FAKE_STRIP_LABELS"]))
+        except (OSError, ValueError):
+            given = {}
+    p = "b" if "reversed" in prompt else "a"
+    shots = []
+    for i in re.findall(r"^- (\S+) ", prompt, re.M):
+        sc, se, an = (given.get(i) or {}).get(p) or ["med", "med", "eye"]
+        shots.append({"id": i, "scale": sc, "scale_end": se, "angle": an, "foreground_blur": False, "place": "room",
+                      "confidence": "high", "cam_height": "eye", "lens": "normal", "depth": "mid",
+                      "layers": ["mid", "bg"], "occluder": False, "framing": "single", "lighting": "interior",
+                      "composition": "center", "gestures": 1})
+    print(json.dumps({"type": "result", "is_error": False, "structured_output": {"shots": shots},
+                      "usage": {"input_tokens": 3000, "output_tokens": 300}, "modelUsage": {"claude-opus-5-5": {}}}))
+    return 0
+
+
+def beat_reader(prompt):
+    """The beat reader of specs/042: hook at 0, promise at 10 %, escalation at 25 % and 45 %, turn 65 %, payoff 80 %,
+    ending 92 % of the stated length (FAKE_BEATS_MODE=bad answers out of order)."""
+    import re
+    m = re.search(r"Video length ([0-9.]+) s", prompt)
+    dur = float(m.group(1)) if m else 60.0
+    plan = [("hook", 0), ("promise", .1), ("escalation", .25), ("escalation", .45), ("turn", .65), ("payoff", .8),
+            ("ending", .92)]
+    if os.environ.get("FAKE_BEATS_MODE") == "bad":
+        plan = [("turn", 0), ("hook", .5)]
+    print(json.dumps({"type": "result", "is_error": False,
+                      "structured_output": {"beats": [{"kind": k, "t0": round(dur * f, 2)} for k, f in plan]},
+                      "usage": {"input_tokens": 2000, "output_tokens": 100}, "modelUsage": {"claude-opus-5-5": {}}}))
+    return 0
+
+
 def topics(prompt):
     """The channel-fit judge of specs/013: fit 7 for each topic, 2 with [fit-low]; two suggestions when asked."""
     import re
@@ -177,6 +216,10 @@ def main(argv):
         schema = argv[argv.index("--json-schema") + 1] if "--json-schema" in argv else ""
         if "checked_sources" in schema:
             return editor(sys.stdin.read())
+        if '"escalation"' in schema:
+            return beat_reader(sys.stdin.read())
+        if "scale_end" in schema:
+            return strip_labeler(sys.stdin.read())
         if "foreground_blur" in schema:
             return labeler(sys.stdin.read())
         if '"suggested"' in schema:

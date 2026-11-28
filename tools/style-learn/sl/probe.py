@@ -51,8 +51,9 @@ def orientation(w: int, h: int) -> str:
 
 
 def segments(duration: float, max_seconds: float = 180) -> list:
-    """≤ max: the whole video. Longer: the opening third of the budget plus 4 evenly spread pieces."""
-    if duration <= max_seconds:
+    """≤ max (or max 0 = whole, specs/042): the whole video. Longer: the opening third of the budget plus 4 evenly
+    spread pieces."""
+    if not max_seconds or duration <= max_seconds:
         return [[0.0, round(duration, 4)]]
     head = max_seconds / 3
     piece = (max_seconds - head) / 4

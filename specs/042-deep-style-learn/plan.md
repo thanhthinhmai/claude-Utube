@@ -25,7 +25,7 @@ numbers in the style and use the same measures in `qc depth` / `qc shots` for fi
    new sets default to whole; `learn whole <set>`: backs up `profile/`, `analysis/`, `style/` to
    `profile.bak-<stamp>.tgz`, sets whole, resets states so `measure → shots → strips → label → craft → camera →
    transcribe → sound → beats → depth → palette` rebuild. Streaming already (frames read in a pipe).
-2. **Strips (US2)** — `sl/strips.py`: per shot 5 frames (3 under 1.5 s) at 320×180 → `profile/<v>/strips/<sid>.jpg`
+2. **Strips (US2)** — `sl/strips.py`: per shot 5 frames (3 under 1.5 s) at 320×180 → `profile/<v>/shot-strips/<sid>.jpg` (craft keeps `strips/`)
    (one row), kept after `clean`. `filmcheck/labeler.py` schema v4: `label_strips(strips, hints, order)`; answer per
    shot: `scale_start, scale_end, framing, angle, lens, lighting, composition, place, depth, layers, gestures`.
    Hints: measured focus, vanish lines, and the camera move from `camera.json` (kind, zoom %, drift) as facts.

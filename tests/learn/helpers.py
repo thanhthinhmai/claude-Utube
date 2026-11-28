@@ -2,6 +2,8 @@ import os
 import shutil
 import sys
 import tempfile
+
+os.environ.setdefault("STUDIO_CUTS2", "0")      # specs/042: older tests keep the scene score alone (no TransNetV2 run)
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]

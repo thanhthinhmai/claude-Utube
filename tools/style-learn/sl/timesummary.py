@@ -12,6 +12,7 @@ from . import refset
 
 FLAT_FILMS = ("v03", "v08")
 BEATS = ["hook", "explain", "benefit", "scale", "cost", "crisis", "ending", "sting", "end-card"]
+BEATS2 = ["hook", "promise", "escalation", "turn", "payoff", "ending", "end-card"]   # specs/042 learn beats --auto
 RISE_MAX = 1.5            # spans up to this long count as one gesture (rise, then hold)
 
 
@@ -43,11 +44,13 @@ def check_beats(name) -> list:
             out.append(f"{vid}: không có trong bộ")
             continue
         names = [b[0] for b in bs]
-        bad = [n for n in names if n not in BEATS]
+        voc = BEATS2 if item.get("detail") or (names and all(n in BEATS2 for n in names)) else BEATS
+        bad = [n for n in names if n not in voc]
         if bad:
             out.append(f"{vid}: tên nhịp lạ {bad}")
-        order = [BEATS.index(n) for n in names if n in BEATS]
-        if order != sorted(order) or len(set(names)) != len(names):
+        order = [voc.index(n) for n in names if n in voc]
+        once = [n for n in names if not (voc is BEATS2 and n == "escalation")]
+        if order != sorted(order) or len(set(once)) != len(once):
             out.append(f"{vid}: nhịp sai thứ tự hoặc lặp")
         if not bs or abs(bs[0][1]) > 0.05:
             out.append(f"{vid}: nhịp đầu phải bắt đầu ở 0")

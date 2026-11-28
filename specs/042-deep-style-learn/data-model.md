@@ -2,7 +2,7 @@
 
 - `set.json → max_seconds`: number (30–1800) or 0 = whole. `videos[].segments` = [[0, duration]] when whole.
 - `profile/<v>/shots.json → shots[]` adds:
-  - `strip`: "strips/S012.jpg", `strip_t`: [t…]
+  - `strip`: "shot-strips/S012.jpg", `strip_t`: [t…]
   - `labels`: {"a": {...v4}, "b": {...v4}, "agree": bool}; top-level `scale` = agreed start scale,
     `scale_end`, `angle`, `lens`, `framing`, `lighting`, `composition`, `depth`, `layers` (agreed or pass A when
     agree; absent when not agreed)

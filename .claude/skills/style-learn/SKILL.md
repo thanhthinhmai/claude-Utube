@@ -76,6 +76,26 @@ sh bin/studio learn label <set> --pass 2 --sample 40                            
 - Báo người dùng độ nhất quán (`profile/agreement.json`): cùng cỡ cảnh, lệch không quá một bậc, cùng góc máy.
 - Bảng ảnh có nhãn và nhãn được giữ lại sau `clean`; khung cỡ lớn thì bị xoá.
 
+### 1b'. Học sâu: cả video, nhãn từ dải khung, độ sâu đo, màu, nhịp (specs/042)
+
+Bộ mới mặc định đo **cả video** (`fetch --max-seconds whole`). Bộ cũ học từ mẫu 3 phút: `sh bin/studio learn whole <set>` (sao lưu số đo cũ vào `profile.bak-*.tgz`, đặt lại trạng thái), rồi chạy lại từ `measure`. Thứ tự khi video còn trên máy:
+
+```sh
+sh bin/studio deps learn --depth --shots2                 # một lần: mô hình độ sâu (Apache-2.0) và bộ tách cảnh thứ hai (MIT), chạy CPU
+sh bin/studio learn shots <set>                           # hai bộ tách cảnh; cắt chỉ một bộ thấy vào profile/<v>/cut-review.json + bảng ảnh
+sh bin/studio learn cuts <set> [--decide vNN:<giây>=keep|drop]   # xem hoặc quyết cắt lệch (mặc định: giữ cắt chỉ TransNetV2 thấy, bỏ cắt chỉ điểm cảnh thấy)
+sh bin/studio learn strips <set>                          # dải 3–5 khung mỗi cảnh: profile/<v>/shot-strips/
+sh bin/studio learn camera <set> --force                  # máy đo được: nhãn nhận nó như sự thật
+sh bin/studio learn label <set>                           # có dải khung: hai lượt Opus (thứ tự khung khác nhau); chỉ nhãn hai lượt đồng ý vào phong cách; mã 3 khi đồng ý < 85 %
+sh bin/studio learn depth <set>                           # độ sâu đo trên 3 khung mỗi cảnh → depth_m; learn save ghi depth.measured.by_size
+sh bin/studio learn transcribe <set>
+sh bin/studio learn beats <set> --auto                    # nhịp (hook, promise, escalation…, turn, payoff, ending) theo shot, chỉ cấu trúc
+sh bin/studio learn palette <set>                         # bảng màu OKLab, độ sáng từng cảnh, color-script.jpg mỗi video; color.json vào phong cách
+```
+
+- Nhãn hai lượt lệch nhau: `profile/label-review.json` và bảng `profile/label-review/`; sửa tay bằng `learn label <set> --set …`.
+- `qc depth` của phim dùng `depth.measured` khi phong cách có nó và máy có mô hình (cùng công cụ, cùng cỡ khung); không có thì dùng luật nhãn như cũ.
+
 ### 1c. Tay nghề theo thời gian: máy, cử động, chuyển cảnh, âm thanh (specs/023)
 
 Số trung bình của từng khung không cho biết máy đẩy vào hay nhân vật có diễn không. Chạy khi video còn trên máy, sau `transcribe` và `shots`:
