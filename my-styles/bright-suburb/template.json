@@ -48,7 +48,16 @@
     ],
     "foreground_blur": 0.073
    }
-  }
+  },
+  "scale_share": {
+   "wide": 0.428,
+   "med": 0.33,
+   "huge": 0.098,
+   "cu": 0.066,
+   "insert": 0.03,
+   "ecu": 0.022
+  },
+  "scale_change_share": 0.658
  },
  "light": {
   "warm_share": [
@@ -59,7 +68,15 @@
    0.403,
    0.584
   ],
-  "raking": 0.741
+  "raking": 0.741,
+  "key_p50_by_part": {
+   "hook": 0.636,
+   "promise": 0.669,
+   "escalation": 0.612,
+   "turn": 0.588,
+   "payoff": 0.558,
+   "ending": 0.612
+  }
  },
  "motion": {
   "still_ratio": [
@@ -76,10 +93,10 @@
    0.291
   ],
   "rise_s": [
-   0.271,
-   1.167
+   1.25,
+   2.83
   ],
-  "rise_s_p50": 0.75,
+  "rise_s_p50": 2.0,
   "person_still_cam_active": [
    0.531,
    1.0
@@ -89,99 +106,116 @@
   "dead_share_max": 0.05,
   "cam_by_scale": {
    "huge": {
-    "moving": 0.849,
-    "push": 0.507,
+    "moving": 0.954,
+    "push": 0.839,
     "drift_px_s": [
-     10.585,
-     31.495
+     2.947,
+     26.686
     ],
     "zoom_pct_s": [
-     1.619,
-     4.521
+     3.128,
+     7.536
     ]
    },
    "med": {
-    "moving": 0.816,
-    "push": 0.667,
+    "moving": 0.928,
+    "push": 0.853,
     "drift_px_s": [
-     6.265,
-     38.885
+     1.748,
+     10.112
     ],
     "zoom_pct_s": [
-     0.856,
-     2.698
+     2.306,
+     4.244
     ]
    },
    "ecu": {
-    "moving": 0.65,
-    "push": 0.4,
+    "moving": 0.919,
+    "push": 0.878,
     "drift_px_s": [
-     178.51,
-     675.65
+     1.753,
+     23.359
     ],
     "zoom_pct_s": [
-     0.653,
-     2.796
+     2.48,
+     6.113
     ]
    },
    "wide": {
-    "moving": 0.836,
-    "push": 0.626,
+    "moving": 0.921,
+    "push": 0.839,
     "drift_px_s": [
-     7.02,
-     30.09
+     1.768,
+     13.925
     ],
     "zoom_pct_s": [
-     0.765,
-     2.564
+     2.395,
+     4.591
     ]
    },
    "cu": {
-    "moving": 0.745,
-    "push": 0.691,
+    "moving": 0.899,
+    "push": 0.763,
     "drift_px_s": [
-     17.17,
-     54.81
+     1.914,
+     12.176
     ],
     "zoom_pct_s": [
-     0.675,
-     2.477
+     2.203,
+     4.502
     ]
    },
    "insert": {
-    "moving": 0.529,
-    "push": 0.412,
+    "moving": 0.94,
+    "push": 0.774,
     "drift_px_s": [
-     35.47,
-     35.47
+     1.314,
+     52.675
     ],
     "zoom_pct_s": [
-     2.066,
-     2.85
+     2.206,
+     4.733
     ]
    }
-  }
+  },
+  "push_rate_pct_s": [
+   2.35,
+   4.68
+  ],
+  "push_rate_pct_s_p50": 3.22,
+  "ease_quarters": [
+   0.15,
+   0.51,
+   0.87
+  ],
+  "near_still_share": 0.017,
+  "pull_share": 0.091,
+  "hold_then_move_share": 0.103,
+  "parallax_share": 0.001,
+  "lateral_slide_share": 0.125
  },
  "transitions": {
-  "cut": 0.9757,
+  "cut": 0.99,
   "fade_s": [
    0.467,
    0.533
   ],
-  "fade_per_film": 0.0,
-  "fade_max_per_film": 0,
+  "fade_per_film": 0.25,
+  "fade_max_per_film": 1,
   "dip_s": [
    0.1,
    0.15
   ],
-  "streak_s": 0.067
+  "streak_s": 0.067,
+  "streak_per_film": 1.33,
+  "dissolve_per_film": 0.67
  },
  "voice": {
   "wpm": [
-   144.0,
-   180.0
+   153.0,
+   161.0
   ],
-  "wpm_p50": 144.0,
+  "wpm_p50": 156.0,
   "pause_in": [
    0.26,
    0.42
@@ -200,177 +234,181 @@
   ]
  },
  "sound": {
-  "music_share": 0.962,
+  "music_share": 0.94,
   "music_under_voice_db": [
    -13.2,
    -7.9
   ],
   "sfx_per_min": [
-   11.8,
-   13.4
+   11.3,
+   13.1
   ],
   "tempo": [
-   115,
-   148
+   123,
+   137
   ],
-  "lufs": -13.8,
+  "lufs": -14.0,
   "lra": [
-   2.9,
-   4.3
+   3.3,
+   4.1
+  ],
+  "hushes_per_film": [
+   5,
+   10
+  ],
+  "hush_s": [
+   0.7,
+   1.26
   ]
  },
  "beats": {
   "hook": {
    "shot_s": [
-    1.61,
-    3.1
+    1.7,
+    3.208
    ],
-   "cam_moving": 0.844,
+   "cam_moving": 0.942,
    "acting": 1.0,
-   "insert_share": 0.006,
-   "sfx_per_min": 12.5,
-   "wpm": 138.0,
-   "music_db": -10.1,
+   "insert_share": 0.0,
+   "sfx_per_min": 13.0,
+   "wpm": 136.0,
+   "music_db": -10.8,
    "top_scales": [
-    "wide → med → med",
     "med → med → med",
-    "med → med → wide"
+    "med → wide → wide",
+    "wide → med → wide"
    ]
   },
   "explain": {
    "shot_s": [
-    2.43,
-    4.13
+    2.092,
+    3.733
    ],
-   "cam_moving": 0.96,
+   "cam_moving": 0.929,
    "acting": 1.0,
    "insert_share": 0.0,
-   "sfx_per_min": 12.5,
-   "wpm": 138.0,
-   "music_db": -9.8,
+   "sfx_per_min": 13.0,
+   "wpm": 136.0,
+   "music_db": -10.8,
    "top_scales": [
-    "wide → wide → wide",
-    "med → wide → wide",
-    "med → med → wide"
+    "med → wide → med",
+    "med → med → cu",
+    "ecu → cu → ecu"
    ]
   },
   "benefit": {
    "shot_s": [
-    1.98,
-    3.6
+    2.3,
+    3.734
    ],
-   "cam_moving": 0.731,
+   "cam_moving": 0.924,
    "acting": 1.0,
-   "insert_share": 0.0,
-   "sfx_per_min": 12.5,
-   "wpm": 150.0,
-   "music_db": -9.0,
+   "insert_share": 0.012,
+   "sfx_per_min": 15.4,
+   "wpm": 160.0,
+   "music_db": -10.4,
    "top_scales": [
-    "med → med → med",
+    "wide → wide → wide",
     "wide → med → wide",
-    "wide → wide → wide"
+    "med → wide → med"
    ]
   },
   "scale": {
    "shot_s": [
-    2.01,
-    3.8
+    2.366,
+    3.817
    ],
-   "cam_moving": 0.791,
+   "cam_moving": 0.923,
    "acting": 1.0,
-   "insert_share": 0.091,
-   "sfx_per_min": 12.5,
-   "wpm": 132.0,
-   "music_db": -11.0,
+   "insert_share": 0.057,
+   "sfx_per_min": 13.6,
+   "wpm": 160.0,
+   "music_db": -10.0,
    "top_scales": [
-    "wide → wide → med",
-    "wide → med → med",
-    "med → med → med"
+    "wide → wide → wide",
+    "wide → med → wide",
+    "med → wide → wide"
    ]
   },
   "cost": {
    "shot_s": [
-    2.25,
-    3.71
+    2.567,
+    4.033
    ],
-   "cam_moving": 0.785,
+   "cam_moving": 0.923,
    "acting": 0.905,
-   "insert_share": 0.047,
-   "sfx_per_min": 12.5,
-   "wpm": 150.0,
-   "music_db": -10.8,
+   "insert_share": 0.043,
+   "sfx_per_min": 11.2,
+   "wpm": 160.0,
+   "music_db": -12.1,
    "top_scales": [
-    "wide → med → wide",
-    "med → med → med",
-    "wide → wide → med"
+    "wide → wide → wide",
+    "wide → wide → med",
+    "wide → med → wide"
    ]
   },
   "crisis": {
    "shot_s": [
-    2.17,
-    3.82
+    2.333,
+    4.216
    ],
-   "cam_moving": 0.836,
+   "cam_moving": 0.945,
    "acting": 0.971,
-   "insert_share": 0.038,
-   "sfx_per_min": 12.5,
-   "wpm": 147.0,
-   "music_db": -11.3,
+   "insert_share": 0.013,
+   "sfx_per_min": 8.7,
+   "wpm": 158.0,
+   "music_db": -11.0,
    "top_scales": [
-    "med → med → med",
     "med → med → wide",
-    "wide → med → med"
+    "med → med → med",
+    "wide → wide → wide"
    ]
   },
   "ending": {
    "shot_s": [
-    2.17,
-    3.82
+    2.516,
+    4.067
    ],
-   "cam_moving": 0.836,
+   "cam_moving": 0.933,
    "acting": 0.971,
-   "insert_share": 0.0,
-   "sfx_per_min": 8.0,
-   "wpm": 150.0,
-   "music_db": -11.3,
+   "insert_share": 0.026,
+   "sfx_per_min": 9.0,
+   "wpm": 147.0,
+   "music_db": -10.0,
    "top_scales": [
-    "med → med → wide",
-    "wide → med → med",
-    "med → wide → wide"
+    "wide → wide → wide",
+    "med → wide → wide",
+    "wide → wide → med"
    ]
   },
   "sting": {
    "shot_s": [
-    2.17,
-    3.82
+    4.858,
+    5.475
    ],
-   "cam_moving": 0.836,
+   "cam_moving": 0.833,
    "acting": 0.971,
    "insert_share": 0.0,
-   "sfx_per_min": 8.0,
-   "wpm": 150.0,
-   "music_db": -11.3,
+   "sfx_per_min": 9.0,
+   "wpm": 133.0,
+   "music_db": -10.0,
    "top_scales": [
-    "med → med → wide",
-    "wide → med → med",
-    "med → wide → wide"
+    "last shot held; pull-back or slow push"
    ]
   },
   "end-card": {
    "shot_s": [
-    2.17,
-    3.82
+    4.858,
+    5.475
    ],
-   "cam_moving": 0.836,
+   "cam_moving": 0.833,
    "acting": 0.971,
    "insert_share": 0.0,
-   "sfx_per_min": 8.0,
+   "sfx_per_min": 0.0,
    "wpm": 0.0,
-   "music_db": -11.3,
+   "music_db": -10.0,
    "top_scales": [
-    "med → med → wide",
-    "wide → med → med",
-    "med → wide → wide"
+    "last shot held; pull-back or slow push"
    ]
   }
  },
@@ -380,18 +418,34 @@
   "motion": "craft-summary.json → motion (learn craft, 10 films; acting on still-camera person shots)",
   "motion.still_person_min_s": "studio rule from specs/023 (1 % of still-camera person shots show no movement)",
   "motion.dead_share_max": "studio ceiling; reference none_share 0.01",
-  "transitions": "craft-summary.json → transitions; 16 of 17 dissolves are sampler joins (corrections #5), so fade_max_per_film 0",
+  "transitions": "v*/camera.json → transition over whole videos: 2,871 cuts of 2,899 measured (camera-042 §10); streak 16, dissolve 8, fade 3 (all in one film), wipe 1",
   "transitions.dip_s": "studio default for a dip to dark on a time jump (no dips measured)",
   "transitions.streak_s": "craft-summary.json → transitions.dur_s.streak (1 event)",
-  "voice": "craft-summary.json → voice (words.json; p50–p75 for wpm, p25–p75 for pauses)",
-  "sound": "craft-summary.json → sound",
-  "sound.sfx_per_min": "sfx.json of v01–v04: confident fx 11.8–13.4 per minute (sound-script #17)",
-  "sound.tempo": "sound.json tempo 115–148 BPM over 11 films, confidence low",
-  "sound.lufs": "summary.json → lufs",
-  "sound.lra": "summary.json → lra",
-  "beats": "craft-summary.json → beats (12 films, beats.json); sfx_per_min from sfx.json (v01–v04) for every beat",
-  "beats.ending": "not sampled (last 20 % has transcripts only): shots copied from crisis, wpm from words-end.json",
-  "beats.sting": "not sampled: closer question over a held shot, words-end.json",
-  "beats.end-card": "not sampled: ≈ 1.8 s after the last word, music tail only (words-end.json)"
+  "voice": "script-042 D1 (wpm p25–p75 across 12 whole transcripts); pauses kept from craft-summary.json → voice (script-042 H21 confirms them)",
+  "sound": "script-042 F1–F4 and E4 (whole videos)",
+  "sound.sfx_per_min": "script-042 F3: whole-film confident fx 11.3 / 12.0 / 13.1 per minute (12 films)",
+  "sound.tempo": "script-042 F4: 123 / 131 / 137 BPM, low confidence",
+  "sound.lufs": "summary.json → lufs (whole videos)",
+  "sound.lra": "summary.json → lra (whole videos)",
+  "beats": "whole videos: shots cut into sections at anchors (script-042 §A): hook = beats.json hook to 5 s before its end; explain = premise + pivot (hook end −5 s to +2 s); benefit = upside to the scale signpost (22 % or the read time); scale = to the turn (beats.json turn t0, read time for v02, v05, v12); cost = turn and descent to decision −60 s; crisis = climax, decision (beats.json payoff t0) −60 s to +30 s; ending = aftermath and coda to 4.85 s before the end; sting = closer; shot_s, cam_moving (camera.json |zoom| ≥ 3 %), insert_share and top_scales from shots.json + camera.json; sfx_per_min, wpm and music_db from script-042 tables C and F; acting kept from craft-summary.json (3-min samples)",
+  "beats.ending": "aftermath + coda, measured on whole videos (script-042 C8, table F resolve)",
+  "beats.sting": "closer question over the last shot (script-042 C9): last shot 4.86–5.48 s, 133 wpm",
+  "beats.end-card": "optional silent tail ≤ 2 s in 3 of 12 films (script-042 C9); shot numbers are the last shot",
+  "motion.cam_by_scale": "v*/camera.json (camtrack/1, whole videos, reliable shots) × v*/shots.json → scale (agreed labels): moving |zoom| ≥ 3 %, push zoom ≥ 3 %, zoom_pct_s and drift_px_s p25–p75 over the full-eased subset (camera-042 §0, §5)",
+  "motion.push_rate_pct_s": "camera-042 §5: full-eased moves rate p25/p50/p75 2.35 / 3.22 / 4.68 %/s",
+  "motion.ease_quarters": "camera-042 §6: share of the move done at 1/4, 1/2, 3/4 of the shot (p50 over 2,679 visible zooms)",
+  "motion.near_still_share": "camera-042 §5: |zoom| < 1 % and drift < 15 px",
+  "motion.pull_share": "camera-042 §5: pulls ≤ −3 % of reliable shots",
+  "motion.hold_then_move_share": "camera-042 §6: hold-then-move ease shape",
+  "motion.parallax_share": "camera-042 §5: 4 of 2,911 shots",
+  "motion.lateral_slide_share": "camera-042 §5: drift > 100 px on the full-eased subset",
+  "motion.rise_s": "camera-042 §6: craft.json → inner.rise_s, first in-shot motion after the cut, whole videos",
+  "motion.still_ratio": "craft-summary.json → motion (frame-slide instrument, 3-min samples; kept only because qc measures films with the same instrument; camtrack near-still is motion.near_still_share)",
+  "sound.music_share": "script-042 F1: music on 0.94 (0.93–0.96) of 5 s windows",
+  "sound.hushes_per_film": "script-042 E4: sfx.json → silences p25–p75 per video",
+  "sound.hush_s": "script-042 E4: hush length p25–p75",
+  "light.key_p50_by_part": "color.json → by_part p50 (beats.json parts × shots.json key)",
+  "framing.scale_share": "visual-042 §4.1: v*/shots.json → scale per video medians (2,911 shots)",
+  "framing.scale_change_share": "summary.json → shot_grammar.scale_change_share"
  }
 }

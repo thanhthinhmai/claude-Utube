@@ -1,0 +1,126 @@
+{
+ "version": 1,
+ "space": "oklab",
+ "palette": [
+  [
+   0.552,
+   0.008,
+   -0.001,
+   0.153,
+   "#767072"
+  ],
+  [
+   0.733,
+   0.001,
+   0.013,
+   0.15,
+   "#aca89f"
+  ],
+  [
+   0.648,
+   -0.0,
+   0.017,
+   0.145,
+   "#928e83"
+  ],
+  [
+   0.455,
+   0.013,
+   -0.008,
+   0.128,
+   "#5b535a"
+  ],
+  [
+   0.816,
+   0.001,
+   0.014,
+   0.124,
+   "#c6c2b8"
+  ],
+  [
+   0.354,
+   0.008,
+   -0.025,
+   0.115,
+   "#3a3949"
+  ],
+  [
+   0.248,
+   0.007,
+   -0.026,
+   0.097,
+   "#1f1f2d"
+  ],
+  [
+   0.881,
+   0.0,
+   0.01,
+   0.088,
+   "#dad7d0"
+  ]
+ ],
+ "by_part": [
+  {
+   "part": "hook",
+   "shots": 142,
+   "p50": 0.636,
+   "contrast": 0.521,
+   "warm": -0.001,
+   "chroma": 0.04
+  },
+  {
+   "part": "promise",
+   "shots": 109,
+   "p50": 0.669,
+   "contrast": 0.507,
+   "warm": 0.01,
+   "chroma": 0.037
+  },
+  {
+   "part": "escalation",
+   "shots": 1274,
+   "p50": 0.612,
+   "contrast": 0.485,
+   "warm": 0.004,
+   "chroma": 0.039
+  },
+  {
+   "part": "turn",
+   "shots": 886,
+   "p50": 0.588,
+   "contrast": 0.484,
+   "warm": 0.001,
+   "chroma": 0.04
+  },
+  {
+   "part": "payoff",
+   "shots": 376,
+   "p50": 0.558,
+   "contrast": 0.481,
+   "warm": 0.0,
+   "chroma": 0.039
+  },
+  {
+   "part": "ending",
+   "shots": 124,
+   "p50": 0.612,
+   "contrast": 0.472,
+   "warm": 0.006,
+   "chroma": 0.043
+  }
+ ],
+ "evidence": [
+  "v01/color-script.jpg",
+  "v02/color-script.jpg",
+  "v03/color-script.jpg",
+  "v04/color-script.jpg",
+  "v05/color-script.jpg",
+  "v06/color-script.jpg",
+  "v07/color-script.jpg",
+  "v08/color-script.jpg",
+  "v09/color-script.jpg",
+  "v10/color-script.jpg",
+  "v11/color-script.jpg",
+  "v12/color-script.jpg"
+ ]
+}

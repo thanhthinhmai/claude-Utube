@@ -3,6 +3,7 @@
  "line_cn": "",
  "borrows": [],
  "size": "1920x1080",
+ "updated": "2026-11-29",
  "slug": "bright-suburb",
  "en": "Bright Suburb Hypothetical",
  "cn": "",
@@ -12,7 +13,7 @@
  "source": "learned",
  "reference": {
   "videos": 12,
-  "measured_seconds": 2160.0,
+  "measured_seconds": 9400.23,
   "formats": [
    "landscape"
   ]
