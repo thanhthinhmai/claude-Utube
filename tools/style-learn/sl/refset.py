@@ -61,9 +61,22 @@ def save(name: str, data: dict) -> None:
     write_json(set_dir(name) / "set.json", data)
 
 
-def new_set(name: str, kind: str, inputs, max_seconds: float = 180, deny=()) -> dict:
-    if not 30 <= max_seconds <= 1800:
-        raise UsageError("--max-seconds phải trong khoảng 30–1800")
+WHOLE = 0          # specs/042: max_seconds 0 = measure every video from its first to its last frame (the default)
+
+
+def max_seconds_arg(v) -> float:
+    """--max-seconds: 'whole' (or 0) or 30–1800."""
+    if str(v).strip().lower() in ("whole", "0", "0.0"):
+        return WHOLE
+    try:
+        return float(v)
+    except ValueError:
+        raise ValueError("--max-seconds: whole, hoặc số giây 30–1800") from None
+
+
+def new_set(name: str, kind: str, inputs, max_seconds: float = WHOLE, deny=()) -> dict:
+    if max_seconds != WHOLE and not 30 <= max_seconds <= 1800:
+        raise UsageError("--max-seconds phải là whole hoặc trong khoảng 30–1800")
     return {
         "schema": SCHEMA, "set": check_slug(name), "source": {"kind": kind, "inputs": list(inputs)},
         "max_seconds": max_seconds, "deny": list(deny), "videos": [],
@@ -86,3 +99,29 @@ def video_path(name: str, v: dict) -> Path:
 
 def profile_dir(name: str, vid: str) -> Path:
     return set_dir(name) / "profile" / vid
+
+
+def go_whole(name: str, log=print) -> Path:
+    """specs/042 US1: back up what was measured from samples, switch the set to whole videos, and reset every video so
+    measure → shots → … rebuild from the first to the last frame. Every video must be on the machine (learn refetch)."""
+    import tarfile
+    import time
+    data = load(name)
+    d = set_dir(name)
+    missing = [v["id"] for v in data["videos"] if not video_path(name, v).exists()]
+    if missing:
+        raise StepError(f"video chưa có trên máy: {', '.join(missing)}. Tải lại trước: sh bin/studio learn refetch "
+                        f"{name} --videos <URL…>")
+    bak = d / f"profile.bak-{time.strftime('%Y%m%d-%H%M%S')}.tgz"
+    with tarfile.open(bak, "w:gz") as t:
+        for part in ("profile", "analysis", "style", "set.json"):
+            if (d / part).exists():
+                t.add(d / part, arcname=part)
+    data["max_seconds"] = WHOLE
+    for v in data["videos"]:
+        v["state"] = "fetched"
+        v.pop("segments", None)
+    save(name, data)
+    log(f"✓ {name}: whole videos · backup {bak}")
+    log(f"  next: sh bin/studio learn measure {name}, then shots, strips, craft, camera, label, transcribe, …")
+    return bak

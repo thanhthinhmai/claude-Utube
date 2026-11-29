@@ -5,6 +5,10 @@ by the independent labeler (schema v3, with the measured lines), compared with t
   depth_close    the shot came out tighter than shot_plan.size, or a long lens the reference hardly uses (< 10 %)
   depth_shallow  fewer layers than the reference's p25, or shallower than 75 % of the reference at that size
   card_angle     a Blender cast card turned more than 75° from the camera (plan pass, US3)
+specs/042 US3: when the style has `depth.measured` (learn depth) and the depth model is installed, depth_shallow is
+measured instead: 3 frames per shot (first, middle, last of the newest clip) at the reference strip size, through
+tools/filmcheck/depthmeasure.py; the shot is shallow when ≥ 2 of: spread < p25, flat > p75, ramp < p25 of the
+reference at its size. Without the block or the model, the label rule above stays (FR-013).
 A size with fewer than 5 reference shots only warns (FR-015). Exceptions are per shot, with a reason, by the user only
 (tiers.add_exception refuses inside a job, FR-014). gate() blocks `ae render` until the tier passes for this source."""
 import hashlib
@@ -63,10 +67,23 @@ def _issue(sid: str, rule: str, sev: str, have: dict, want: dict, **extra) -> di
     return {"ref": sid, "shot": sid, "rule": rule, "severity": sev, "have": have, "want": want, "fix": FIX[rule], **extra}
 
 
-def rules(plans: dict, labels: dict, depth: dict, card_plans: dict) -> tuple:
-    """plans {sid: shot_plan row}, labels {sid: label v3}, depth: the style block, card_plans {sid: plan.json}.
-    Returns (issues, warnings)."""
+def measured_shallow(m: dict, ref: dict) -> dict:
+    """{stat: (have, want)} for the measures on the shallow side of the reference; shallow when ≥ 2 of them."""
+    out = {}
+    for k, side, q in (("spread", -1, "p25"), ("flat", 1, "p75"), ("ramp", -1, "p25")):
+        have, want = m.get(k), (ref.get(k) or {}).get(q)
+        if have is None or want is None:
+            continue
+        if (have - want) * side > 0:
+            out[k] = (have, want)
+    return out
+
+
+def rules(plans: dict, labels: dict, depth: dict, card_plans: dict, measured: dict = None) -> tuple:
+    """plans {sid: shot_plan row}, labels {sid: label v3}, depth: the style block, card_plans {sid: plan.json},
+    measured {sid: depth measure} (specs/042; only with depth["measured"]). Returns (issues, warnings)."""
     by = depth.get("by_size") or {}
+    mby = ((depth.get("measured") or {}).get("by_size") or {}) if measured else {}
     issues, warns, few = [], [], set()
     for sid, lab in labels.items():
         plan = plans.get(sid) or {}
@@ -74,10 +91,12 @@ def rules(plans: dict, labels: dict, depth: dict, card_plans: dict) -> tuple:
         if size not in ORDER:
             continue
         want = by.get(size)
-        if not want:
+        mref = mby.get(size)
+        if not want and not mref:
             few.add(size)
             continue
-        sev = "block" if want.get("n", 0) >= MIN_N else "warn"
+        want = want or {}
+        sev = "block" if (mref or want).get("n", 0) >= MIN_N else "warn"
         if sev == "warn":
             few.add(size)
         got = lab.get("scale")
@@ -86,6 +105,13 @@ def rules(plans: dict, labels: dict, depth: dict, card_plans: dict) -> tuple:
             issues.append(_issue(sid, "depth_close", sev, {"size": got}, {"size": size}))
         elif lab.get("lens") == "long" and long_share < 0.10:
             issues.append(_issue(sid, "depth_close", sev, {"lens": "long"}, {"lens_long_share": long_share}))
+        if mref and sid in measured:
+            bad = measured_shallow(measured[sid], mref)
+            if len(bad) >= 2:
+                issues.append(_issue(sid, "depth_shallow", sev, {k: v[0] for k, v in bad.items()},
+                                     {k: v[1] for k, v in bad.items()}, measured=True,
+                                     evidence=mref.get("evidence", [])[:3]))
+            continue
         n_lay = len(lab.get("layers") or [])
         dshare = want.get("depth") or {}
         d = lab.get("depth")
@@ -100,7 +126,8 @@ def rules(plans: dict, labels: dict, depth: dict, card_plans: dict) -> tuple:
         if ang > CARD_MAX:
             issues.append(_issue(sid, "card_angle", "block", {"card_angle_max": ang}, {"max": CARD_MAX}))
     for size in sorted(few, key=ORDER.index):
-        warns.append({"rule": "few_samples", "size": size, "have": (by.get(size) or {}).get("n", 0), "want": MIN_N})
+        warns.append({"rule": "few_samples", "size": size,
+                      "have": (mby.get(size) or by.get(size) or {}).get("n", 0), "want": MIN_N})
     total = sum(int(v.get("n") or 0) for v in by.values())
     sizes = [(plans.get(s) or {}).get("size") or labels[s].get("scale") for s in labels]
     sizes = [s for s in sizes if s in ORDER]
@@ -125,6 +152,59 @@ def _mid(clip: Path, dst: Path) -> bool:
         return dst.is_file()
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
+
+
+def _three(clip: Path, out: Path, sid: str) -> list:
+    """First, middle and last frame of a clip at the reference strip size (specs/042): [jpg…] or []."""
+    try:
+        n = int(subprocess.run(["ffprobe", "-v", "error", "-count_packets", "-select_streams", "v", "-show_entries",
+                                "stream=nb_read_packets", "-of", "csv=p=0", str(clip)], capture_output=True, text=True,
+                               timeout=60).stdout.strip() or 0)
+        if n < 1:
+            return []
+        ks = sorted({min(n - 1, 2), n // 2, max(0, n - 3)})
+        sel = "+".join(f"eq(n\\,{k})" for k in ks)
+        for old in out.glob(f"{sid}-m*.jpg"):
+            old.unlink()
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(clip), "-vf",
+                        f"select={sel},scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2",
+                        "-vsync", "0", "-q:v", "3", str(out / f"{sid}-m%d.jpg")], check=True, timeout=120)
+        return sorted(out.glob(f"{sid}-m*.jpg"))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def _clips(d: Path, doc: dict, sid: str) -> list:
+    sys_path()
+    from ae import film as filmdoc
+    c = [d / "animatic" / "shots" / f"{sid}.mp4"]
+    if filmdoc.engine_of(doc, sid) == "blender":
+        c += [d / "out" / "blender" / f"{sid}.mp4", d / "out" / "blender" / f"{sid}-quarter.mp4"]
+    return [x for x in c if x.is_file()]
+
+
+def sys_path():
+    import sys
+    p = str(Path(__file__).resolve().parents[1])
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+
+def measure_shots(d: Path, doc: dict, pics: dict, say=print) -> dict:
+    """{sid: depth measure}: 3 frames of the newest clip of each shot, else its middle frame (a Blender still)."""
+    from filmcheck import depthmeasure as dm
+    out = d / ".check" / "depth"
+    got = {}
+    for sid in doc["shots"]:
+        clips = sorted(_clips(d, doc, sid), key=lambda c: -c.stat().st_mtime)
+        fr = next((f for f in (_three(c, out, sid) for c in clips) if f), [])
+        if not fr and sid in pics:
+            from PIL import Image
+            fr = [Image.open(pics[sid]).convert("RGB").resize((320, 180))]
+        if fr:
+            got[sid] = dm.measure(fr)
+    say(f"  depth measured: {len(got)} shots")
+    return got
 
 
 def frames(d: Path, doc: dict, say=print) -> dict:
@@ -237,8 +317,20 @@ def run(film_dir, say=print) -> dict:
         lf.write_text(json.dumps({"fingerprint": fp, "model": got["model"], "at": tiers.now(), "labels": labels},
                                  ensure_ascii=False), encoding="utf-8")
         say(f"  labels: {len(labels)} shots · {got['model']}")
-    issues, warns = rules(doc.get("shot_plan") or {}, labels, dep, _card_plans(d, doc))
-    return _finish(d, issues, warns, {"style": slug, "labels": info, "shots": labels}, fp, time.time() - t0)
+    measured = None
+    if dep.get("measured"):
+        from filmcheck import depthmeasure as dm
+        if dm.available():
+            measured = measure_shots(d, doc, pics if not info["reused"] else {
+                s: d / ".check" / "depth" / f"{s}.jpg" for s in doc["shots"]
+                if (d / ".check" / "depth" / f"{s}.jpg").is_file()}, say)
+        else:
+            say("  ! depth model not installed (sh bin/studio deps learn --depth): label rule used")
+    issues, warns = rules(doc.get("shot_plan") or {}, labels, dep, _card_plans(d, doc), measured)
+    m = {"style": slug, "labels": info, "shots": labels}
+    if measured is not None:
+        m["depth_m"] = measured
+    return _finish(d, issues, warns, m, fp, time.time() - t0)
 
 
 def recompute(film_dir) -> dict:

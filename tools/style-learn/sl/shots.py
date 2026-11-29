@@ -36,12 +36,14 @@ def scene_cuts(path: Path, a: float, b: float) -> list:
     return [a + float(x) for x in re.findall(r"pts_time:([\d.]+)", p.stderr)]
 
 
-def detect(path: Path, segs: list, flashes=()) -> list:
-    """[(t0, t1)] shots inside the measured segments."""
+def detect(path: Path, segs: list, flashes=(), second=None) -> list:
+    """[(t0, t1)] shots inside the measured segments. second: {seg index: [cut seconds]} from the second detector
+    (specs/042 US6, already merged), used instead of the scene score in those segments."""
     out = []
-    for a, b in segs:
+    for i, (a, b) in enumerate(segs):
         cuts = []
-        for c in sorted(scene_cuts(path, a, b)):
+        raw = second[i] if second is not None else scene_cuts(path, a, b)
+        for c in sorted(raw):
             if any(abs(c - f) < 0.15 for f in flashes) or c - a < MERGE_S or b - c < MERGE_S:
                 continue
             if cuts and c - cuts[-1] < MERGE_S:
@@ -136,7 +138,24 @@ def video_shots(name: str, v: dict, log=print) -> dict:
     path = refset.video_path(name, v)
     if not path.exists():
         raise refset.StepError(f"{v['id']}: the video is not on this machine any more (learn shots runs before clean)")
-    spans = detect(path, vj["segments"], vj.get("flashes") or [])
+    second, review = None, None
+    from . import cuts2
+    if cuts2.available():                                    # specs/042 US6: two detectors, one-sided cuts reviewed
+        old = {}
+        rf = prof / "cut-review.json"
+        if rf.exists():
+            old = {str(r["t"]): r["decision"] for r in refset.read_json(rf).get("cuts", []) if r.get("source") == "owner"}
+        fps = float(vj.get("fps") or v.get("fps") or 30)
+        model = cuts2.model_cuts(path, vj["segments"], fps)
+        second, review = {}, []
+        for i, (a, b) in enumerate(vj["segments"]):
+            keep, rows_ = cuts2.merge(scene_cuts(path, a, b), [m for m in model if a <= m[0] <= b], old)
+            second[i] = keep
+            review += rows_
+        sheets = cuts2.review_sheet(path, review, prof / "cut-review")
+        refset.write_json(rf, {"video": v["id"], "agree_s": cuts2.AGREE_S, "cuts": review,
+                               "sheets": [str(f.relative_to(prof)) for f in sheets]})
+    spans = detect(path, vj["segments"], vj.get("flashes") or [], second)
     rows, sigs = [], []
     for n, (t0, t1) in enumerate(spans, 1):
         sid = f"S{n:03d}"
@@ -164,7 +183,8 @@ def video_shots(name: str, v: dict, log=print) -> dict:
                 r["evidence"] = f"{f.name}#{ids.index(r['id']) + 1}"
     refset.write_json(shots_file(name, v["id"]), data)
     flag = "" if CPM_RANGE[0] <= cpm <= CPM_RANGE[1] else f"  ! outside {CPM_RANGE[0]}–{CPM_RANGE[1]}: look at the cuts again"
-    log(f"✓ {v['id']}: {len(spans)} shots · {cpm} cuts/min{flag}")
+    rev = f" · {len(review)} one-sided cut(s) in cut-review.json" if review else ""
+    log(f"✓ {v['id']}: {len(spans)} shots · {cpm} cuts/min{flag}{rev}")
     return data
 
 
@@ -262,6 +282,98 @@ def label_set(name: str, log=print) -> dict:
     for c in total["check"]:
         log(f"  ! {c}: the label and the focus measure disagree, look at it on the sheet")
     return total
+
+
+LABEL_KEYS = ("scale", "scale_end", "angle", "foreground_blur", "place", "confidence", "cam_height", "lens", "depth",
+              "layers", "occluder", "framing", "lighting", "composition", "gestures")
+
+
+def _camera_hints(name: str, vid: str) -> dict:
+    """{sid: "push +9.2% over 3.1 s, drift 40,-5 px"} from the measured camera of the video (learn camera), if any."""
+    f = refset.profile_dir(name, vid) / "camera.json"
+    if not f.exists():
+        return {}
+    out = {}
+    for c in refset.read_json(f).get("shots") or []:
+        sid = str(c.get("id", "")).split(":")[-1]
+        z, d = c.get("zoom_pct"), c.get("drift_px") or [0, 0]
+        if z is None:
+            continue
+        out[sid] = f"{c.get('move', '?')} {z:+.1f}% over {c.get('dur', 0):.1f} s, drift {d[0]:.0f},{d[1]:.0f} px"
+    return out
+
+
+def has_strips(name: str) -> bool:
+    for v in _videos_with_shots(name):
+        if any(r.get("strip") for r in refset.read_json(shots_file(name, v["id"]))["shots"]):
+            return True
+    return False
+
+
+def label_strips_set(name: str, workers: int = 3, log=print) -> dict:
+    """specs/042 US2: two passes on strips (time order, then reversed with the shots in another order); agreeing labels
+    become the shot's label, the others go to profile/label-review.json with a review sheet."""
+    from . import strips as st
+    total = {"shots": 0, "agree": 0, "calls": 0, "review": []}
+    for v in _videos_with_shots(name):
+        prof = refset.profile_dir(name, v["id"])
+        d = refset.read_json(shots_file(name, v["id"]))
+        rows = [r for r in d["shots"] if not r.get("short") and r.get("strip") and (prof / r["strip"]).exists()]
+        if not rows:
+            continue
+        cam = _camera_hints(name, v["id"])
+        hints = {r["id"]: {**(r.get("focus") or {}), "vanish": r.get("vanish"), "camera": cam.get(r["id"])} for r in rows}
+        ga = st.sheets(prof, rows, prof / "label-strips", f"{v['id']}_a")
+        gb = st.sheets(prof, list(reversed(rows)), prof / "label-strips", f"{v['id']}_b", reverse=True)
+        a = labeler.label_strips(ga, hints, "time order, left = start of the shot", workers=workers)
+        b = labeler.label_strips(gb, hints, "reversed: RIGHT = start of the shot, left = end", workers=workers)
+        for r in rows:
+            if r.get("edited_by") == "user":
+                continue
+            la, lb = a["labels"].get(r["id"]), b["labels"].get(r["id"])
+            ok = labeler.agree(la, lb)
+            r["labels"] = {"a": la, "b": lb, "agree": ok, "version": labeler.strip_version()}
+            for k in LABEL_KEYS:
+                r.pop(k, None)
+            if ok:
+                r.update({k: la[k] for k in LABEL_KEYS if k in la})
+                r["set"] = la.get("place") or r.get("set")
+                total["agree"] += 1
+            else:
+                total["review"].append({"ref": f"{v['id']}:{r['id']}", "a": la, "b": lb, "strip": f"{v['id']}/{r['strip']}"})
+        d["labeler"] = {"model": a["model"], "kind": "strips-2pass", "usage": [a["usage"], b["usage"]],
+                        "calls": a["calls"] + b["calls"]}
+        refset.write_json(shots_file(name, v["id"]), d)
+        total["shots"] += len(rows)
+        total["calls"] += a["calls"] + b["calls"]
+        n_ok = sum(1 for r in rows if (r.get("labels") or {}).get("agree"))
+        log(f"✓ {v['id']}: {len(rows)} shots · {n_ok} agree ({a['calls'] + b['calls']} calls, {a['model']})")
+    pdir = refset.set_dir(name) / "profile"
+    refset.write_json(pdir / "label-review.json", total["review"])
+    _review_sheets(name, total["review"], pdir / "label-review")
+    total["agreement"] = round(total["agree"] / max(1, total["shots"]), 3)
+    return total
+
+
+def _review_sheets(name: str, review: list, out: Path) -> None:
+    """One row per disagreement: the strip with both answers written above it."""
+    out.mkdir(parents=True, exist_ok=True)
+    for old in out.glob("review-*.jpg"):
+        old.unlink()
+    pdir = refset.set_dir(name) / "profile"
+    for n in range(0, len(review), 6):
+        part = review[n:n + 6]
+        ims = [Image.open(pdir / x["strip"]).convert("RGB") for x in part]
+        w = max(i.width for i in ims)
+        sheet = Image.new("RGB", (w + 12, len(ims) * (180 + 40) + 8), (255, 255, 255))
+        dr = ImageDraw.Draw(sheet)
+        y = 8
+        for x, im in zip(part, ims):
+            f = lambda l: f"{(l or {}).get('scale')}->{(l or {}).get('scale_end')} {(l or {}).get('angle')}"  # noqa: E731
+            dr.text((8, y), f"{x['ref']}   A: {f(x['a'])}   B: {f(x['b'])}", fill=(0, 0, 0))
+            sheet.paste(im, (6, y + 18))
+            y += 180 + 40
+        sheet.save(out / f"review-{n // 6 + 1:02d}.jpg", quality=85)
 
 
 def set_label(name: str, ref: str, pairs: list) -> dict:

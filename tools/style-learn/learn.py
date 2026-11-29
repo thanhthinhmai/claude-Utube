@@ -30,6 +30,70 @@ def cmd_refetch(a):
     return fetch.refetch(a.set, a.videos)
 
 
+def cmd_strips(a):
+    from sl import strips
+    n = strips.strips_set(a.set, a.only)
+    print(f"Strips: {n} new strip(s).")
+    return 0
+
+
+def cmd_depth(a):
+    from sl import depth
+    try:
+        n = depth.depth_set(a.set, a.only)
+    except depth.dm.DepthMissing as e:
+        print(f"✗ {e}", file=sys.stderr)
+        return 3
+    print(f"Depth: {n} shot(s) measured.")
+    return 0
+
+
+def cmd_palette(a):
+    from sl import palette
+    col = palette.palette_set(a.set, a.only)
+    print(f"Palette: {len(col.get('palette', []))} set colour(s), {len(col.get('by_part', []))} part(s).")
+    return 0
+
+
+def cmd_cuts(a):
+    """specs/042 US6: list one-sided cuts, or record the owner's decision (vNN:<seconds>=keep|drop)."""
+    from sl import cuts2
+    data = refset.load(a.set)
+    for d in a.decide or []:
+        try:
+            ref, val = d.split("=")
+            vid, t = ref.split(":")
+            t = float(t)
+            assert val in ("keep", "drop")
+        except (ValueError, AssertionError):
+            raise UsageError(f"--decide {d}: use vNN:<seconds>=keep|drop") from None
+        f = refset.profile_dir(a.set, vid) / "cut-review.json"
+        if not f.exists():
+            raise StepError(f"{vid}: no cut-review.json (learn shots with the second detector first)")
+        doc = refset.read_json(f)
+        row = next((r for r in doc["cuts"] if abs(r["t"] - t) <= cuts2.AGREE_S), None)
+        if not row:
+            raise StepError(f"{vid}: no one-sided cut near {t} s")
+        row["decision"], row["source"] = val, "owner"
+        refset.write_json(f, doc)
+        print(f"✓ {vid} {row['t']} s → {val} (run learn shots {a.set} --only {vid} again to rebuild the shots)")
+    if not a.decide:
+        for v in data["videos"]:
+            f = refset.profile_dir(a.set, v["id"]) / "cut-review.json"
+            if f.exists():
+                doc = refset.read_json(f)
+                by = {k: sum(1 for r in doc["cuts"] if r["by"] == k) for k in ("scene", "model")}
+                own = sum(1 for r in doc["cuts"] if r.get("source") == "owner")
+                print(f"{v['id']}: scene-only {by['scene']} (dropped), model-only {by['model']} (kept), decided {own} · "
+                      f"{', '.join(doc.get('sheets', []))}")
+    return 0
+
+
+def cmd_whole(a):
+    refset.go_whole(a.set)
+    return 0
+
+
 def cmd_measure(a):
     from sl import measure
     done = measure.measure_set(a.set, a.only)
@@ -90,6 +154,13 @@ def cmd_label(a):
     try:
         if a.pass_ == 2:
             shots.second_pass(a.set, a.sample)
+        elif shots.has_strips(a.set):                 # specs/042: strips, two passes, agreement
+            t = shots.label_strips_set(a.set)
+            print(f"Agreement: {t['agree']}/{t['shots']} ({100 * t['agreement']:.0f} %) · review: "
+                  f"references/{a.set}/profile/label-review/ ({len(t['review'])} shot(s))")
+            if t["agreement"] < 0.85:
+                print("! agreement under 85 %: look at the review sheets (SC-002)")
+                return 3
         else:
             shots.label_set(a.set)
     except labeler.LabelError as e:
@@ -245,6 +316,14 @@ def cmd_sfx(a):
 
 def cmd_beats(a):
     from sl import timesummary
+    if a.auto:
+        from sl import beats
+        try:
+            items = beats.beats_set(a.set, a.only)
+        except beats.BeatError as e:
+            print(f"✗ {e}", file=sys.stderr)
+            return 1
+        print(f"Beats: {sum(len(x.get('beats', [])) for x in items)} beat(s) in {len(items)} video(s).")
     probs = timesummary.check_beats(a.set)
     for x in probs:
         print(f"✗ {x}")
@@ -274,12 +353,28 @@ def main(argv=None) -> int:
     g.add_argument("--videos", nargs="+")
     g.add_argument("--files", nargs="+")
     f.add_argument("--count", type=int, default=12)
-    f.add_argument("--max-seconds", type=float, default=180)
+    f.add_argument("--max-seconds", type=refset.max_seconds_arg, default=refset.WHOLE,
+                   help="whole (mặc định, specs/042) hoặc 30–1800 giây")
     f.add_argument("--deny", nargs="*")
     f.set_defaults(fn=cmd_fetch)
 
     rf = sub.add_parser("refetch", help="tải lại video của một bộ đã học, vào đúng vNN cũ (specs/023)")
     rf.add_argument("set"); rf.add_argument("--videos", nargs="+", required=True); rf.set_defaults(fn=cmd_refetch)
+
+    sp = sub.add_parser("strips", help="dải 3–5 khung cho mỗi cảnh, để gán nhãn hai lượt (specs/042)")
+    sp.add_argument("set"); sp.add_argument("--only", nargs="*"); sp.set_defaults(fn=cmd_strips)
+
+    dp = sub.add_parser("depth", help="độ sâu đo bằng mô hình trên 3 khung mỗi cảnh (cần deps learn --depth; specs/042)")
+    dp.add_argument("set"); dp.add_argument("--only", nargs="*"); dp.set_defaults(fn=cmd_depth)
+
+    pl = sub.add_parser("palette", help="bảng màu, độ sáng từng cảnh, dải màu mỗi video (specs/042)")
+    pl.add_argument("set"); pl.add_argument("--only", nargs="*"); pl.set_defaults(fn=cmd_palette)
+
+    cu = sub.add_parser("cuts", help="cắt chỉ một bộ tách cảnh thấy: xem, hoặc --decide vNN:<giây>=keep|drop (specs/042)")
+    cu.add_argument("set"); cu.add_argument("--decide", nargs="*"); cu.set_defaults(fn=cmd_cuts)
+
+    wh = sub.add_parser("whole", help="học lại cả bộ trên toàn bộ video: sao lưu số đo cũ, đặt whole (specs/042)")
+    wh.add_argument("set"); wh.set_defaults(fn=cmd_whole)
 
     m = sub.add_parser("measure", help="đo mọi khung của phần được đo")
     m.add_argument("set"); m.add_argument("--only", nargs="*")
@@ -355,8 +450,10 @@ def main(argv=None) -> int:
     sx.add_argument("--stems", help="thư mục ghi các lớp tách ra (mặc định không ghi)")
     sx.set_defaults(fn=cmd_sfx)
 
-    bt = sub.add_parser("beats", help="kiểm profile/beats.json (specs/023)")
-    bt.add_argument("set"); bt.add_argument("--check", action="store_true", required=True); bt.set_defaults(fn=cmd_beats)
+    bt = sub.add_parser("beats", help="nhịp kịch bản: --auto chia nhịp bằng Opus (specs/042), --check kiểm profile/beats.json (specs/023)")
+    bt.add_argument("set"); bg = bt.add_mutually_exclusive_group(required=True)
+    bg.add_argument("--check", action="store_true"); bg.add_argument("--auto", action="store_true")
+    bt.add_argument("--only", nargs="*"); bt.set_defaults(fn=cmd_beats)
 
     pr = sub.add_parser("pairs", help="bảng so bộ dựng | kênh mẫu (specs/023)")
     pr.add_argument("set"); pr.add_argument("--batch", type=int, required=True, choices=(1, 2, 3, 4))

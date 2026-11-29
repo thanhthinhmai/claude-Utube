@@ -140,7 +140,12 @@ def depth_refs(name: str) -> dict:
     for v in shotmod._videos_with_shots(name):
         d = refset.read_json(shotmod.shots_file(name, v["id"]))
         rows += [{**r, "_vid": v["id"]} for r in d.get("shots", [])]
-    return depth_block(rows)
+    out = depth_block(rows)
+    from .depth import measured_block                        # specs/042 US3: measured depth per shot size
+    m = measured_block([r for r in rows if r.get("depth_m")])
+    if m:
+        out = {**(out or {"version": 1, "by_size": {}}), "measured": m}
+    return out
 
 
 def write_camera(name: str, dest) -> int:
@@ -257,6 +262,9 @@ def save(name: str, slug: str, en: str, cn: str, based_on: str, accept_proof: bo
         refs["depth"] = dep
     if refs:
         refset.write_json(tmp / "shots.json", refs)
+    col = refset.set_dir(name) / "profile" / "color.json"     # specs/042 US5: set palette and colour by part
+    if col.exists():
+        shutil.copy2(col, tmp / "color.json")
     write_camera(name, tmp)                                  # specs/039: reference-shot library + camera summary
     if update:                                               # the demo film stays with the style (specs/021 FR-015)
         keep_cam = () if (tmp / "camera.json").exists() else ("camera.json", "camera")
@@ -298,7 +306,7 @@ def clean(name: str, keep: bool = False) -> int:
     targets = [d / "videos", d / "stems", d / "proof" / "compare.jpg"]   # stems: layers split by learn sfx (specs/037)
     targets += list((d / "profile").glob("*/words.json")) + list((d / "profile").glob("*/sheets"))
     # specs/021: full-size shot frames and the unlabelled sheets; the small labelled shot sheets and the labels stay
-    targets += list((d / "profile").glob("*/shot-frames")) + list((d / "profile").glob("*/label-sheets")) + [d / "profile" / "pass2"]
+    targets += list((d / "profile").glob("*/shot-frames")) + list((d / "profile").glob("*/label-sheets")) + list((d / "profile").glob("*/strip-sheets")) + [d / "profile" / "pass2"]
     # frames taken from the reference videos (anything in proof/out that we did not draw ourselves)
     targets += [f for f in (d / "proof" / "out").glob("*") if not f.name.startswith("ours_")]
     total = 0

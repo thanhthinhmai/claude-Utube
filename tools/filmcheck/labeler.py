@@ -278,3 +278,120 @@ def runs(rows: list) -> list:
     if len(cur) > 1:
         out.append(cur)
     return out
+
+
+# ---------- specs/042: strips of 3–5 frames per shot, two passes, agreement (research R2) ----------
+FRAMINGS = ["single", "two", "group", "crowd", "none", "unknown"]
+LIGHTINGS = ["day", "night", "interior", "dusk", "flat", "unknown"]
+COMPOSITIONS = ["center", "thirds", "symmetric", "off", "unknown"]
+STRIP_SYSTEM = SYSTEM.split("Each shot may come with measured lines")[0] + """
+specs/042: each listed shot is shown as a STRIP of 3 to 5 frames of that one shot, left to right, captioned with its
+id and the frame order. Judge the whole strip:
+- scale (= scale at the start of the shot) and scale_end (at the end); equal unless the framing really changes
+- framing: single (one figure), two, group (3-6), crowd (more), none (no figure), unknown
+- lighting: day, night, interior, dusk, flat (a card, a void), unknown
+- composition: where the main subject sits: center, thirds (on a third line), symmetric, off (near an edge), unknown
+- gestures: how many distinct gestures or expression changes the figures make across the strip (0 when still)
+The camera move of each shot was MEASURED (optical flow) and is given as a fact: never contradict it; when it says
+push, the end is tighter; pull, wider; static or drift, the scale does not change from the camera.
+Each shot may also come with measured lines (horizon 0 top, 1 bottom) and a measured focus share; use them to check
+yourself, not to replace looking. Answer every listed id exactly once."""
+STRIP_SCHEMA = json.loads(json.dumps(SCHEMA))
+_item = STRIP_SCHEMA["properties"]["shots"]["items"]
+_item["required"] += ["scale_end", "framing", "lighting", "composition", "gestures"]
+_item["properties"].update({"scale_end": {"enum": SCALES}, "framing": {"enum": FRAMINGS},
+                            "lighting": {"enum": LIGHTINGS}, "composition": {"enum": COMPOSITIONS},
+                            "gestures": {"type": "integer", "minimum": 0, "maximum": 20}})
+STRIPS_PER_CALL = 4          # sheets of strips per call (each sheet holds up to STRIP_ROWS shots)
+
+
+def strip_version() -> str:
+    import hashlib
+    return hashlib.sha256((STRIP_SYSTEM + json.dumps(STRIP_SCHEMA, sort_keys=True)).encode()).hexdigest()[:12]
+
+
+def strip_prompt(sheets: list, ids: list, hints: dict, order: str) -> str:
+    guide = [f"* {GUIDE} (the guide: read it first; it is not a shot)"] if GUIDE.is_file() else []
+    lines = ["Read these images:", *guide, *[f"* {Path(s).resolve()}" for s in sheets], "",
+             f"Frame order in every strip: {order}.",
+             "Label these shots (id, measured camera move, focus share, measured lines):"]
+    for i in ids:
+        h = hints.get(i) or {}
+        v = h.get("vanish") or {}
+        cam = h.get("camera") or "not measured"
+        vl = f" horizon={v['horizon']}" if v.get("horizon") is not None else ""
+        lines.append(f"- {i} camera={cam} focus={h.get('focused_share', '?')}{vl}")
+    return "\n".join(lines) + "\n"
+
+
+def _valid_strip(ans, ids: list):
+    base = _valid(ans, ids)
+    if base is None:
+        return None
+    for s in ans["shots"]:
+        b = base[s["id"]]
+        b["scale_end"] = s.get("scale_end") if s.get("scale_end") in SCALES else b["scale"]
+        b["framing"] = s.get("framing") if s.get("framing") in FRAMINGS else "unknown"
+        b["lighting"] = s.get("lighting") if s.get("lighting") in LIGHTINGS else "unknown"
+        b["composition"] = s.get("composition") if s.get("composition") in COMPOSITIONS else "unknown"
+        try:
+            b["gestures"] = max(0, min(20, int(s.get("gestures") or 0)))
+        except (TypeError, ValueError):
+            b["gestures"] = 0
+    return base
+
+
+def _call_strips(sheets: list, ids: list, hints: dict, order: str, timeout: int) -> tuple:
+    import subprocess
+    args = [editor.claude_bin(), "-p", "--system-prompt", STRIP_SYSTEM, "--tools", "Read", "--allowedTools", "Read",
+            "--json-schema", json.dumps(STRIP_SCHEMA), "--output-format", "json", "--no-session-persistence",
+            "--model", models.current()]
+    for _ in range(2):
+        try:
+            p = subprocess.run(args, input=strip_prompt(sheets, ids, hints, order), capture_output=True, text=True,
+                               timeout=timeout, env=_env(), cwd=str(Path(sheets[0]).resolve().parent))
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise LabelError(f"the labeler did not finish: {e}") from None
+        try:
+            out = json.loads(p.stdout or "{}")
+        except ValueError:
+            out = {}
+        if p.returncode != 0 and not out:
+            raise LabelError(f"the labeler could not run: {(p.stderr or '').strip()[-300:]}")
+        got = _valid_strip(out.get("structured_output"), ids)
+        if got is not None:
+            return got, models.main_model(out, models.current()), out.get("usage") or {}
+    raise LabelError("the labeler did not answer every shot in the asked form (twice)")
+
+
+def label_strips(groups: list, hints: dict, order: str = "time order, left = start", timeout: int = 900,
+                 workers: int = 3) -> dict:
+    """groups: [(strip sheet, [ids])]. One pass. Calls run `workers` at a time. Returns like label()."""
+    from concurrent.futures import ThreadPoolExecutor
+    chunks = []
+    for k in range(0, len(groups), STRIPS_PER_CALL):
+        part = groups[k:k + STRIPS_PER_CALL]
+        ids = [i for g in part for i in g[1]]
+        if ids:
+            chunks.append(([g[0] for g in part], ids))
+    labels, usage, model = {}, {"input_tokens": 0, "output_tokens": 0}, None
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
+        for got, m, u in ex.map(lambda c: _call_strips(c[0], c[1], hints, order, timeout), chunks):
+            labels.update(got)
+            model = m
+            for key in usage:
+                usage[key] += int(u.get(key) or 0)
+    return {"labels": labels, "model": model, "usage": usage, "calls": len(chunks)}
+
+
+def agree(a: dict, b: dict) -> bool:
+    """Two passes agree: same angle; start and end scale the same or one step apart (insert/unknown must match)."""
+    if not a or not b or a.get("angle") != b.get("angle"):
+        return False
+    for k in ("scale", "scale_end"):
+        d = steps_apart(a.get(k), b.get(k))
+        if d is None and a.get(k) != b.get(k):
+            return False
+        if d is not None and d > 1:
+            return False
+    return True

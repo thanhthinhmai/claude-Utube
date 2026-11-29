@@ -3,7 +3,9 @@
 #   sh bin/studio setup                 đưa thư viện về đúng phiên bản trong library.lock, báo công cụ còn thiếu
 #   sh bin/studio status [--json]       trạng thái xưởng (không dùng mạng, không ghi file)
 #   sh bin/studio deps [voice] [music]  cài gói của thư viện (Node, Python, giọng, nhạc) vào lib/lemo-opuscar
-#   sh bin/studio deps learn [--extra]  cài công cụ học phong cách vào tools/.venv (--extra: tải video, chép lời)
+#   sh bin/studio deps learn [--extra] [--depth]  cài công cụ học phong cách vào tools/.venv (--extra: tải video, chép lời;
+#                                       --depth: onnxruntime + mô hình độ sâu Depth Anything V2 Small;
+#                                       --shots2: bộ tách cảnh thứ hai TransNetV2, torch CPU; specs/042)
 #   sh bin/studio learn <lệnh> …        học phong cách: fetch | measure | shots | label | transcribe | summary | check-names | compare | save | clean | camera
 #   sh bin/studio deps ui               cài giao diện web (tools/.venv)
 #   sh bin/studio deps sound            cài công cụ học tiếng (torch CPU, demucs, transformers) vào tools/.venv (specs/037)
@@ -401,12 +403,32 @@ find_py() {
   return 1
 }
 
+DEPTH_URL="https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx"
+DEPTH_SHA="afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c"
+
 deps_learn() {
-  extra=0
+  extra=0 depth=0 shots2=0
   for a in "$@"; do
-    case $a in --extra) extra=1 ;; *) echo "✗ không hiểu \"$a\" (dùng: deps learn [--extra])" >&2; exit 2 ;; esac
+    case $a in --extra) extra=1 ;; --depth) depth=1 ;; --shots2) shots2=1 ;;
+      *) echo "✗ không hiểu \"$a\" (dùng: deps learn [--extra] [--depth] [--shots2])" >&2; exit 2 ;; esac
   done
-  if [ "$extra" -eq 1 ]; then deps_tiers learn learn-extra; else deps_tiers learn; fi
+  tiers=learn
+  [ "$extra" -eq 1 ] && tiers="$tiers learn-extra"
+  [ "$shots2" -eq 1 ] && tiers="$tiers learn-shots2"
+  [ "$depth" -eq 1 ] && tiers="$tiers learn-depth"
+  # shellcheck disable=SC2086
+  deps_tiers $tiers
+  [ "$depth" -eq 1 ] || return 0
+  # Mô hình độ sâu (Apache-2.0, ~99 MB, chạy CPU): ~/.cache/claude-utube/models/
+  m="$HOME/.cache/claude-utube/models/depth-anything-v2-small.onnx"
+  if [ -f "$m" ] && [ "$(sha256sum "$m" | cut -d' ' -f1)" = "$DEPTH_SHA" ]; then echo "✓ mô hình độ sâu đã có"; return 0; fi
+  mkdir -p "$(dirname "$m")"
+  echo "↓ tải mô hình độ sâu (~99 MB)…"
+  curl -fL --retry 3 -o "$m.part" "$DEPTH_URL" || { rm -f "$m.part"; echo "✗ không tải được mô hình độ sâu" >&2; exit 1; }
+  if [ "$(sha256sum "$m.part" | cut -d' ' -f1)" != "$DEPTH_SHA" ]; then
+    rm -f "$m.part"; echo "✗ mô hình độ sâu tải về sai mã kiểm (sha256)" >&2; exit 1
+  fi
+  mv "$m.part" "$m"; echo "✓ đã tải mô hình độ sâu"
 }
 
 # Cài các tầng tools/requirements-<tầng>.txt vào venv riêng của xưởng
