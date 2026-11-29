@@ -56,6 +56,16 @@ class Names(unittest.TestCase):
         self.assertEqual(self.check("The camera rests on the hero."), [])   # "The" is mostly lower case
         self.assertTrue(self.check("A heroine like alice walks in."))
 
+    def test_transcript_name_vs_accented_or_ordinary_word(self):
+        words = "we met May at noon . Later May said Miss Lane was out . Later Miss Lane left . I miss it".split()
+        refset.write_json(refset.profile_dir("names-set", "v02") / "words.json",
+                          {"words": [{"word": w, "start": i, "end": i + .5} for i, w in enumerate(words)]})
+        self.assertEqual(self.check("## Chuyển động máy\nTỉ lệ máy động 92 %.\n"), [])   # "máy" is not "May"
+        self.assertEqual(self.check("Labels can miss a cut."), [])                        # "miss" is lower case there too
+        self.assertTrue(self.check("A heroine like May walks in."))
+        self.assertTrue(self.check("A heroine like may walks in."))                       # never lower case there
+        self.assertTrue(self.check("Ask Miss about it."))
+
     def test_strings_and_cli_exit(self):
         self.assertTrue(names.check_strings("names-set", ["meo-luoi-studio"]))
         self.f.write_text("clean\n", encoding="utf-8")

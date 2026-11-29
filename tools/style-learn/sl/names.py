@@ -68,6 +68,17 @@ def proper_nouns(name: str) -> list:
     return [list(k) for k, n in counts.items() if n >= 2 and lower.get(k, 0) < n]
 
 
+def lower_words(name: str) -> set:
+    """Words the transcripts also write in lower case ("miss" beside "Miss"): an ordinary word there too."""
+    out = set()
+    for f in (refset.set_dir(name) / "profile").glob("*/words.json"):
+        for w in refset.read_json(f).get("words", []):
+            core = w.get("word", "").strip().strip("\"'“”‘’()[],;:.!?")
+            if core[:1].islower():
+                out.add(tuple(tokens(core)))
+    return out
+
+
 def transcript_grams(name: str) -> set:
     grams = set()
     pdir = refset.set_dir(name) / "profile"
@@ -79,17 +90,28 @@ def transcript_grams(name: str) -> set:
     return grams
 
 
-def _scan(text: str, terms: list, grams: set) -> list:
-    """[(line, phrase, reason)] over the whole text, so a quote split across lines is still caught."""
+def _name_like(raw: str, ordinary: bool) -> bool:
+    """A written word that can be a name from the transcripts: without accents (the Vietnamese "máy" is not the
+    name "May"), and capitalised when the transcripts also use the word in lower case ("miss" is not "Miss")."""
+    return norm(raw) == raw.lower() and (raw[:1].isupper() or not ordinary)
+
+
+def _scan(text: str, terms: list, grams: set, proper: list = (), ordinary: set = frozenset()) -> list:
+    """[(line, phrase, reason)] over the whole text, so a quote split across lines is still caught.
+    proper: names guessed from the transcripts; they match only name-like written words (_name_like)."""
     seq = []
     for ln, line in enumerate(text.splitlines(), 1):
-        seq += [(t, ln) for t in tokens(line)]
-    words = [t for t, _ in seq]
+        for raw in re.findall(r"\w+", line):
+            seq += [(t, ln, raw) for t in tokens(raw)]
+    words = [t for t, _, _ in seq]
     found, seen, covered = [], set(), set()
-    terms = sorted(terms, key=len, reverse=True)          # report the longest match only
+    proper = [list(t) for t in proper if list(t) not in terms]
+    terms = sorted([(t, False) for t in terms] + [(t, True) for t in proper], key=lambda x: len(x[0]), reverse=True)
     for i in range(len(words)):
-        for tk in terms:
+        for tk, pn in terms:                              # report the longest match only
             span = set(range(i, i + len(tk)))
+            if pn and not all(_name_like(seq[j][2], tuple(tk) in ordinary) for j in span if j < len(seq)):
+                continue
             if words[i:i + len(tk)] == tk and not span & covered:
                 covered |= span
                 found.append((seq[i][1], " ".join(tk), "tên kênh, tiêu đề hoặc tên bị cấm"))
@@ -103,24 +125,23 @@ def _scan(text: str, terms: list, grams: set) -> list:
 def _context(name: str):
     data = refset.load(name)
     terms = deny_terms(data)
-    terms += [t for t in proper_nouns(name) if t not in terms]
-    return terms, transcript_grams(name)
+    return terms, (proper_nouns(name), lower_words(name)), transcript_grams(name)
 
 
 def check_files(name: str, files) -> list:
-    terms, grams = _context(name)
+    terms, proper, grams = _context(name)
     out = []
     for f in files:
         f = Path(f)
-        for ln, phrase, why in _scan(f.read_text(encoding="utf-8", errors="replace"), terms, grams):
+        for ln, phrase, why in _scan(f.read_text(encoding="utf-8", errors="replace"), terms, grams, *proper):
             out.append({"file": str(f), "line": ln, "phrase": phrase, "reason": why})
     return out
 
 
 def check_strings(name: str, strings) -> list:
-    terms, grams = _context(name)
+    terms, proper, grams = _context(name)
     return [{"file": "(tên)", "line": 1, "phrase": p, "reason": r}
-            for s in strings if s for _, p, r in _scan(s.replace("-", " "), terms, grams)]
+            for s in strings if s for _, p, r in _scan(s.replace("-", " "), terms + [t for t in proper[0] if t not in terms], grams)]
 
 
 def report(violations) -> None:
