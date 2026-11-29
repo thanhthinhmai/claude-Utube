@@ -27,6 +27,15 @@ def strip_frames(path: Path) -> list:
     return [im.crop((i * (W + GAP), 0, i * (W + GAP) + W, H)) for i in idx]
 
 
+def _merge_write(f: Path, got: dict) -> None:
+    """Write depth_m into the file as it is now: other steps (labels) may write the same shots.json meanwhile."""
+    d = refset.read_json(f)
+    for r in d["shots"]:
+        if r["id"] in got:
+            r["depth_m"] = got[r["id"]]
+    refset.write_json(f, d)
+
+
 def depth_set(name: str, only=None, log=print) -> int:
     if not dm.available():
         raise dm.DepthMissing("the depth model is not installed: sh bin/studio deps learn --depth")
@@ -38,13 +47,14 @@ def depth_set(name: str, only=None, log=print) -> int:
         d = refset.read_json(f)
         prof = refset.profile_dir(name, v["id"])
         todo = [r for r in d["shots"] if r.get("strip") and (prof / r["strip"]).exists() and not r.get("depth_m")]
+        got_m = {}
         for k, r in enumerate(todo):
-            r["depth_m"] = dm.measure(strip_frames(prof / r["strip"]))
+            got_m[r["id"]] = dm.measure(strip_frames(prof / r["strip"]))
             n += 1
             if k % 25 == 24:
-                refset.write_json(f, d)                    # resume point
-        refset.write_json(f, d)
-        got = sum(1 for r in d["shots"] if r.get("depth_m"))
+                _merge_write(f, got_m)                     # resume point
+        _merge_write(f, got_m)
+        got = sum(1 for r in refset.read_json(f)["shots"] if r.get("depth_m"))
         log(f"✓ {v['id']}: depth on {got} shot(s) ({len(todo)} new)")
     return n
 
