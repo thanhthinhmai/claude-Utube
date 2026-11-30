@@ -184,6 +184,12 @@ def cmd_render(a) -> int:
         for w in why:
             print(f"✗ depth: {w}", file=sys.stderr)
         return 1
+    from filmcheck import angles
+    why = angles.gate(code)                                # specs/043 clarify Q1: the line of action and the 30° rule
+    if why:
+        for w in why:
+            print(f"✗ angles: {w}", file=sys.stderr)
+        return 1
     try:
         doc = filmdoc.require_ae(code)
         r = do_build(code, None)

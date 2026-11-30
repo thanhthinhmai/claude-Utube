@@ -14,7 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from filmcheck import camcli, editor, eleven, report, script, soundcli, speakers, voicecat, voicefx, webfetch  # noqa: E402
+from filmcheck import anglecli, camcli, editor, eleven, report, script, soundcli, speakers, voicecat, voicefx, webfetch  # noqa: E402
 
 NORMAL_ROUNDS = 3        # the first review and at most 2 fix rounds (FR-010)
 EDITOR_PASS = 8.0
@@ -786,7 +786,7 @@ def cmd_render_setting(a) -> int:
 
 
 # ---------- QC tiers (specs/020) ----------
-QC_SUBS = ("voice", "plan", "shots", "except", "accept-style", "final", "depth", "camera")
+QC_SUBS = ("voice", "plan", "shots", "except", "accept-style", "final", "depth", "camera", "angles")
 
 
 def lib_dir() -> str:
@@ -948,7 +948,12 @@ def cmd_qc_except(a) -> int:
         cr = camcheck.recompute(d)
         if cr:
             t = {**t, "camera": cr}
-    keys = [k for k in ("plan", "shots", "depth", "camera") if t.get(k)]
+    if a.rule in tiers.ANGLE_RULES:                   # specs/043
+        from filmcheck import angles
+        ar = angles.recompute(d)
+        if ar:
+            t = {**t, "angles": ar}
+    keys = [k for k in ("plan", "shots", "depth", "camera", "angles") if t.get(k)]
     lines += [f"  {k}: {'pass' if t[k]['pass'] else 'fail'}" for k in keys]
     out(a, {"exceptions": tiers.load_exceptions(d), "tiers": {k: t[k] for k in keys}}, lines)
     return 0
@@ -2246,6 +2251,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("film")
     s.add_argument("--shots", help="S2,S6 (default: every shot with a chosen camera)")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("qc-angles", help="every cut: line of action, 30° rule, eyeline, the style's grammar (specs/043)")
+    s.add_argument("film")
+    s.add_argument("--style")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("qc-voice", help="tier 0: check the voice lines (specs/020)")
     s.add_argument("film")
     s.add_argument("--json", action="store_true")
@@ -2521,6 +2530,7 @@ def parser() -> argparse.ArgumentParser:
     n.add_argument("--base")
     soundcli.add_parser(sub)                                     # specs/037
     camcli.add_parser(sub)                                       # specs/039
+    anglecli.add_parser(sub)                                     # specs/043
     fm = sub.add_parser("film", help="the film's video (specs/029)").add_subparsers(dest="cmd", required=True)
     s = fm.add_parser("replace", help="put a new video in place, keeping one previous")
     s.add_argument("film"); s.add_argument("video"); s.add_argument("--shots"); s.add_argument("--dir")
@@ -2567,6 +2577,7 @@ COMMANDS = {("script", "check"): cmd_check, ("script", "review"): cmd_review, ("
             ("topics", "usage"): cmd_topics_usage, ("config", "youtube-key"): cmd_youtube_key}
 COMMANDS.update(soundcli.COMMANDS)
 COMMANDS.update(camcli.COMMANDS)
+COMMANDS.update(anglecli.COMMANDS)
 
 
 def main(argv=None) -> int:
