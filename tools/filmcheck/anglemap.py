@@ -8,6 +8,7 @@ from pathlib import Path
 from filmcheck import blocking as bk
 
 MAP_W, MAP_H = 1000, 800
+RIG_M = {"kid": 1.3, "adult": 1.3, "toddler": 0.88}   # ball@3 at scale 1: kid and adult 1260 px (head top 100), toddler 856 px
 PAD = 60
 RED = (214, 39, 40)
 SIDE_A = (198, 219, 239)
@@ -130,10 +131,12 @@ def place(b: bk.Blocking, shot: str, scale: float = 1.0) -> dict:
         p = v.person(c["at"], c.get("h", bk.KID_M)) if c.get("at") else None
         if not p:
             continue
-        rig = p["px"] / bk.KID_PX * (bk.KID_M / c.get("h", bk.KID_M))
+        rig = p["px"] / bk.KID_PX * (bk.KID_M / RIG_M.get(c.get("age", "kid"), bk.KID_M))
         e = {"x": round(p["foot"][0], 1), "y": round(p["foot"][1], 1), "px": round(p["px"], 1),
              "scale": round(rig, 4), "flip": (-1 if c.get("face") and v.screen_side(c["face"]) < 0 else 1),
              "in_frame": who in (r.get("frame") or [])}
+        if c.get("face") and bk.dot(bk.norm(c["face"]), v.floor_dir) > 0.5:
+            e["view"] = "back"                         # faces away from the camera: the back of the head (a dirty shoulder)
         if not -0.1 * bk.W <= p["foot"][0] <= 1.1 * bk.W:
             e["off_frame"] = True
         out[who] = e

@@ -343,8 +343,12 @@ SCALE_MAX = 1.6                       # start zoom of a 1920 plate before it sof
 NEW_PLATE_COST = 0.3                  # clarify Q2: a new plate is fine in the test phase when the set can render
 HIGH_COST = 3.0                       # camera-042: high cameras are almost only huge shots
 OPEN_COST = {"huge": 0.3, "wide": 0.0, "med": 1.2, "cu": 2.0, "ecu": 3.0}       # a scene opens wide
-END_COST = {"huge": 0.0, "wide": 0.0, "med": 1.0, "cu": 2.0, "ecu": 3.0}        # the film ends wide, pulling out
+END_COST = {"huge": 0.0, "wide": 0.0, "med": 3.0, "cu": 5.0, "ecu": 6.0}        # the film ends wide, pulling out (outweighs run and pair costs)
 OTS_BONUS = 0.25                      # camera-042 §2: dirty singles / over-the-shoulder in dialogue
+OTS_BACK = 1.15                       # metres behind the near person: the shoulder fills about a third, not half
+PAIR_W = 0.25                         # the (size, height, framing) pair table is sparse for ots (4 % of shots)
+HINT_BONUS = 1.0                      # the writer's size wish for a shot (blocking.json shots.<S>.size)
+RUN_COST = 2.0                        # each shot past the style's run_p95 of one size (camera-042 §3)
 REPEAT_VIEW_COST = 0.6                # same camera across a cut (a punch-in) is allowed but not the habit
 MERGE_M, MERGE_DEG = 0.5, 10.0        # R8: a made view this close to a plate uses the plate
 
@@ -385,15 +389,14 @@ def made_views(b: bk.Blocking, scene: dict, shot: str) -> list:
             for X, Y, px, py in ((A, B, pa, pb), (B, A, pb, pa)):
                 hy = cast[Y].get("h", 1.3)
                 ux = bk.norm((py[0] - px[0], py[1] - px[1]))
-                frm = (px[0] - ux[0] * 0.8 + n[0] * 0.4, px[1] - ux[1] * 0.8 + n[1] * 0.4, 0.82 * cast[X].get("h", 1.3) + 0.05)
+                frm = (px[0] - ux[0] * OTS_BACK + n[0] * 0.45, px[1] - ux[1] * OTS_BACK + n[1] * 0.45, 0.82 * cast[X].get("h", 1.3) + 0.05)
                 look = (py[0], py[1], 0.75 * hy)
                 for size in ("med", "cu"):
                     dd = math.dist(frm[:2], py)
                     nm = f"{sid}_ots_{X}_{side}_{size}"
                     out.append((nm, bk.View(nm, frm, look, _lens_for(dd, hy, size)), "ots", [Y, X]))
                 hx = cast[X].get("h", 1.3)
-                turn = 35 if side == "A" else -35
-                dirc = _rot(ux, turn if cross_sign(ux, n) > 0 else -turn)
+                dirc = max((_rot(ux, 35), _rot(ux, -35)), key=lambda q: q[0] * n[0] + q[1] * n[1])   # toward this side
                 for size in ("med", "cu"):
                     frm = (px[0] + dirc[0] * 2.0, px[1] + dirc[1] * 2.0, 0.82 * hx + 0.05)
                     nm = f"{sid}_single_{X}_{side}_{size}"
@@ -417,10 +420,6 @@ def made_views(b: bk.Blocking, scene: dict, shot: str) -> list:
                 nm = f"{sid}_back_{X}_{side}"
                 out.append((nm, bk.View(nm, frm, (p[0] + f[0] * 3, p[1] + f[1] * 3, 0.7 * hx), 28), "back", [X]))
     return out
-
-
-def cross_sign(a, b) -> float:
-    return a[0] * b[1] - a[1] * b[0]
 
 
 def _visible(b, scene, shot, v: bk.View) -> list:
@@ -450,7 +449,11 @@ def candidates(b: bk.Blocking, scene: dict, shot: str, can_render: bool) -> list
     want = list((b.shot_rows.get(shot) or {}).get("intent") or (b.shot_rows.get(shot) or {}).get("frame") or [])
     have = b.views(scene["set"])
     pool = [(k, v, "plate", None) for k, v in have.items()]
+    fl = b.sets[scene["set"]].get("floor")
     for nm, v, kind, ppl in made_views(b, scene, shot):
+        if fl and not (min(fl[0][0], fl[1][0]) + 0.15 <= v.frm[0] <= max(fl[0][0], fl[1][0]) - 0.15
+                       and min(fl[0][1], fl[1][1]) + 0.15 <= v.frm[1] <= max(fl[0][1], fl[1][1]) - 0.15):
+            continue                                   # R8: a made camera stands inside the room
         near = [k for k, hv in have.items() if bk.floor_dist(hv, v) < MERGE_M and bk.angle_between(hv, v) < MERGE_DEG
                 and abs(hv.lens - v.lens) / v.lens < 0.25]
         if not near:
@@ -546,7 +549,7 @@ def _cost_step(g, sa, sc_):
     pairs = g.get("pairs") or {}
     if pairs:
         e = pairs.get(f"{_pair_key(sa)}>{_pair_key(sc_)}")
-        cost += 0.5 * -math.log((e or {}).get("p", 0.0) + 0.002)
+        cost += PAIR_W * -math.log((e or {}).get("p", 0.0) + 0.01)
     if sa["view"] == sc_["view"]:
         cost += REPEAT_VIEW_COST          # camera-042 §2: cuts in one set change the angle (reverse, side, behind)
     return cost
@@ -576,10 +579,16 @@ def _cost_state(g, s, first: bool, last: bool, dialogue: bool):
 
 
 def _viterbi(b, scene, shots, states, g, last_shot, fixed):
+    """Best sequence over (state, same-size run length): a run longer than the style's run_p95 costs RUN_COST per
+    extra shot (R7). Returns the path of state indexes and per-shot min costs through each state (fwd, bwd)."""
     n = len(shots)
+    R = int(g.get("run_p95") or 3) + 1
     dialogue = bool(b.pair(scene, shots[0]))
     unary = [[_cost_state(g, s, i == 0, shots[i] == last_shot, dialogue) for s in states[i]] for i in range(n)]
     for i, s in enumerate(shots):
+        hint = (b.shot_rows.get(s) or {}).get("size")
+        if hint:
+            unary[i] = [u - HINT_BONUS if st["size"] == hint else u for u, st in zip(unary[i], states[i])]
         if s in fixed:
             unary[i] = [u if (st["view"], st["size"]) == fixed[s] else math.inf for u, st in zip(unary[i], states[i])]
     trans = []
@@ -590,31 +599,57 @@ def _viterbi(b, scene, shots, states, g, last_shot, fixed):
                 if _trans_ok(b, scene, shots[i - 1], sa, shots[i], sc_):
                     m[x][y] = _cost_step(g, sa, sc_)
         trans.append(m)
-    fwd = [unary[0][:]]
-    back = [[None] * len(states[0])]
+
+    def step(i, x, r, y):
+        """(cost, new run) of going from (x, r) at shot i-1 to y at shot i."""
+        same = states[i - 1][x]["size"] == states[i][y]["size"]
+        r2 = min(R, r + 1) if same else 1
+        extra = RUN_COST if same and r + 1 >= R else 0.0
+        return trans[i - 1][x][y] + extra, r2
+
+    INF = math.inf
+    f = [[[INF] * (R + 1) for _ in states[i]] for i in range(n)]
+    bp = [[[None] * (R + 1) for _ in states[i]] for i in range(n)]
+    for y in range(len(states[0])):
+        f[0][y][1] = unary[0][y]
     for i in range(1, n):
-        row, bp = [], []
-        for y in range(len(states[i])):
-            best, arg = math.inf, None
-            for x in range(len(states[i - 1])):
-                v = fwd[i - 1][x] + trans[i - 1][x][y]
-                if v < best:
-                    best, arg = v, x
-            row.append(best + unary[i][y])
-            bp.append(arg)
-        fwd.append(row)
-        back.append(bp)
-    bwd = [None] * n
-    bwd[n - 1] = [0.0] * len(states[n - 1])
-    for i in range(n - 2, -1, -1):
-        bwd[i] = [min((trans[i][x][y] + unary[i + 1][y] + bwd[i + 1][y] for y in range(len(states[i + 1]))),
-                      default=math.inf) for x in range(len(states[i]))]
-    end = min(range(len(states[-1])), key=lambda y: fwd[-1][y])
-    if fwd[-1][end] == math.inf:
-        return None, fwd, bwd
-    path = [end]
+        for x in range(len(states[i - 1])):
+            for r in range(1, R + 1):
+                base = f[i - 1][x][r]
+                if base == INF:
+                    continue
+                for y in range(len(states[i])):
+                    c, r2 = step(i, x, r, y)
+                    v = base + c + unary[i][y]
+                    if v < f[i][y][r2]:
+                        f[i][y][r2], bp[i][y][r2] = v, (x, r)
+    g_ = [[[INF] * (R + 1) for _ in states[i]] for i in range(n)]
+    for y in range(len(states[-1])):
+        g_[-1][y] = [0.0] * (R + 1)
     for i in range(n - 1, 0, -1):
-        path.append(back[i][path[-1]])
+        for x in range(len(states[i - 1])):
+            for r in range(1, R + 1):
+                best = INF
+                for y in range(len(states[i])):
+                    c, r2 = step(i, x, r, y)
+                    v = c + unary[i][y] + g_[i][y][r2]
+                    if v < best:
+                        best = v
+                g_[i - 1][x][r] = best
+    fwd = [[min(f[i][y][1:]) for y in range(len(states[i]))] for i in range(n)]
+    bwd = [[min((g_[i][y][r] for r in range(1, R + 1) if f[i][y][r] < INF), default=INF) for y in range(len(states[i]))]
+           for i in range(n)]
+    best, end = INF, None
+    for y in range(len(states[-1])):
+        for r in range(1, R + 1):
+            if f[-1][y][r] < best:
+                best, end = f[-1][y][r], (y, r)
+    if end is None:
+        return None, fwd, bwd
+    path, cur = [end[0]], end
+    for i in range(n - 1, 0, -1):
+        cur = bp[i][cur[0]][cur[1]]
+        path.append(cur[0])
     path.reverse()
     return path, fwd, bwd
 
@@ -764,7 +799,7 @@ def choose(d: Path, shot: str, n: int, by: str = "claude") -> dict:
     doc = json.loads(fp.read_text(encoding="utf-8"))
     pl = doc.setdefault("shot_plan", {}).setdefault(shot, {})
     pl["angle"] = {"view": o["view"], "size": o["size"], "height": o["height"], "framing": o["framing"], "option": n,
-                   "by": by}
+                   "start_scale": o.get("start_scale", 1.0), "by": by}
     pl["size"] = o["size"]
     pl["cam_height"] = o["height"]
     fp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
