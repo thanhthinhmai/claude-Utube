@@ -66,6 +66,28 @@ class Camlib(unittest.TestCase):
         tot = camlib.camera_set("cam-set", log=lambda *_: None)
         self.assertEqual(tot["videos"], 0)
 
+    def test_labels_written_after_the_measure_are_joined(self):
+        """Labels written after learn camera (whatif-long, 2026-11-29: every size was null) are joined on the next run
+        without measuring again."""
+        sf = self.d / "profile" / "v01" / "shots.json"
+        doc = json.loads(sf.read_text())
+        for r in doc["shots"]:
+            r.pop("scale", None)
+        refset.write_json(sf, doc)
+        camlib.camera_set("cam-set", log=lambda *_: None)
+        cam_f = self.d / "profile" / "v01" / "camera.json"
+        self.assertIsNone(json.loads(cam_f.read_text())["shots"][0]["size"])
+        for i, r in enumerate(doc["shots"][:-1]):
+            r.update({"scale": SIZES[i], "angle": "ots", "framing": "two", "place": "kitchen"})
+        refset.write_json(sf, doc)
+        measured_at = json.loads(cam_f.read_text())["measured_at"]
+        tot = camlib.camera_set("cam-set", log=lambda *_: None)
+        self.assertEqual((tot["videos"], tot.get("relabelled")), (0, 1))
+        r = json.loads(cam_f.read_text())["shots"][0]
+        self.assertEqual((r["size"], r["angle"], r["framing"], r["set"]), ("med", "ots", "two", "kitchen"))
+        self.assertEqual(json.loads(cam_f.read_text())["measured_at"], measured_at)
+        self.assertEqual(camlib.summary(camlib.library("cam-set"))["by_size"]["med"]["n"], 4)
+
     def test_missing_labels_and_video(self):
         (self.d / "profile" / "craft-labels.json").unlink()
         tot = camlib.camera_set("cam-set", log=lambda *_: None)

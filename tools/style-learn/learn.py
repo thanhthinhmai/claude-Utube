@@ -245,6 +245,8 @@ def cmd_camera(a):
         print(f"✗ {e}", file=sys.stderr)
         return 2
     print(f"Camera: {tot['shots']} shot(s) measured now in {tot['videos']} video(s), {tot['skipped']} skipped.")
+    if tot.get("relabelled"):
+        print(f"Labels joined again in {tot['relabelled']} already measured video(s).")
     for n in tot["need"]:
         print(f"! left empty until you run: {n} {a.set}")
     if a.write:
