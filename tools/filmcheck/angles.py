@@ -563,7 +563,8 @@ def _cost_state(g, s, first: bool, last: bool, dialogue: bool):
     if s["height"] == "low":
         c += 1.5
     if first:
-        c += OPEN_COST.get(s["size"], 1.0)
+        op = g.get("open_share") or {}
+        c += 0.8 * -math.log(op.get(s["size"], 0.0) + 0.03) if op else OPEN_COST.get(s["size"], 1.0)
     if last:
         c += END_COST.get(s["size"], 1.0)
     if dialogue and s["framing"] == "ots":

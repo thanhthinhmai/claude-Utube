@@ -260,6 +260,20 @@ def cmd_camera(a):
     return 0
 
 
+def cmd_grammar(a):
+    """specs/043 R6: the cutting grammar of a reference set; --write puts grammar.json into an existing style."""
+    from sl import grammar
+    g = grammar.learn(a.set)
+    print("\n".join(grammar.lines(g)))
+    if a.write:
+        dest = refset.root() / "my-styles" / refset.check_slug(a.write, "mã phong cách")
+        if not dest.is_dir():
+            raise UsageError(f"--write: chưa có my-styles/{a.write}/")
+        grammar.write(g, dest)
+        print(f"✓ my-styles/{a.write}/grammar.json")
+    return 0
+
+
 def cmd_evidence(a):
     from sl import craft
     print(craft.evidence(a.set, a.vid, a.t, a.name))
@@ -432,6 +446,10 @@ def main(argv=None) -> int:
     ca.add_argument("set"); ca.add_argument("--videos", help="v01,v02"); ca.add_argument("--force", action="store_true")
     ca.add_argument("--write", metavar="STYLE", help="ghi thư viện vào my-styles/<STYLE>/ đã có (giữ phần khác)")
     ca.set_defaults(fn=cmd_camera)
+
+    gr = sub.add_parser("grammar", help="ngữ pháp cắt: bước đổi cỡ, góc, khung, cặp chuyển (specs/043)")
+    gr.add_argument("set"); gr.add_argument("--write", metavar="STYLE", help="ghi grammar.json vào my-styles/<STYLE>/")
+    gr.set_defaults(fn=cmd_grammar)
 
     ev = sub.add_parser("evidence", help="trích một khung 640 px làm bằng chứng (video phải còn)")
     ev.add_argument("set"); ev.add_argument("vid"); ev.add_argument("t", type=float); ev.add_argument("--name", required=True)

@@ -69,6 +69,13 @@ class ShotPlan(unittest.TestCase):
         self.assertIn("occluder", self.bad({"S1": {"occluder": "yes"}}))
         self.assertIn("default_engine", self.bad({}, default="page"))
 
+    def test_angle(self):                                              # specs/043 FR-012
+        ok = {"view": "kitchen_two_A", "size": "med", "height": "eye", "framing": "ots", "option": 1, "by": "claude"}
+        film.load(make(self.d, {"S1": {"angle": ok, "size": "med"}}))
+        self.assertIn("angle.size", self.bad({"S1": {"angle": {**ok, "size": "giant"}}}))
+        self.assertIn("angle.by", self.bad({"S1": {"angle": {**ok, "by": "editor"}}}))
+        self.assertIn("view", self.bad({"S1": {"angle": {**ok, "view": ""}}}))
+
     def test_blender_shot_needs_set_and_script(self):
         doc = film.load(make(self.d, {"S2": {"engine": "blender"}}))
         with self.assertRaises(film.FilmError) as c:
