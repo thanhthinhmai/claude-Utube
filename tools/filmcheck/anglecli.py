@@ -217,6 +217,55 @@ def board(d: Path, scene=None) -> list:
     return out
 
 
+BOARD_DIRS = ("angles/", "camera/stills/")
+
+
+def view(d: Path) -> dict:
+    """The storyboard of the app (specs/043 US4): per scene the map, the board and the shots in order with the issues
+    at the cut into each; boards are drawn again when blocking.json, film.json or timing.json is newer."""
+    from filmcheck import angles
+    if not (d / "blocking.json").is_file():
+        return {"scenes": [], "map_missing": True}
+    srcs = [d / n for n in ("blocking.json", "film.json", "timing.json", "camera/options.json") if (d / n).is_file()]
+    newest = max(p.stat().st_mtime for p in srcs)
+    doc, b = _load(d)
+    for sc in b.scenes:
+        bp = d / "angles" / f"board-{sc.get('id')}.jpg"
+        if not bp.is_file() or bp.stat().st_mtime < newest:
+            board(d, sc.get("id"))
+    rs = {x["shot"]: x for x in rows(d)}
+    out = []
+    for sc in b.scenes:
+        sid = sc.get("id")
+        shots = []
+        for s in sc.get("shots") or []:
+            x = dict(rs.get(s) or {"shot": s})
+            st = next((f"{p}" for p in (f"angles/stills/{s}.jpg", f"camera/stills/{s}-o1.jpg") if (d / p).is_file()), None)
+            x["still"] = st
+            x["bad_cut"] = any(not i["excepted"] for i in x.get("issues") or []
+                               if i["rule"] in ("cut_180", "cut_jump", "eyeline_flip", "travel_flip"))
+            shots.append(x)
+        out.append({"id": sid, "set": sc["set"], "map": f"angles/map-{sid}.png", "board": f"angles/board-{sid}.jpg",
+                    "shots": shots})
+    try:
+        warn = [i for i in angles.check(d)["issues"] if i["severity"] != "block"]
+    except angles.AnglesError:
+        warn = []
+    return {"scenes": out, "map_missing": False, "warnings": [{"rule": i["rule"], "shot": i.get("shot")} for i in warn]}
+
+
+def board_file(d: Path, rel: str) -> Path:
+    """A file of the storyboard: only under angles/ or camera/stills/ of the film, never outside it."""
+    from filmcheck import angles
+    if not rel or rel.startswith("/") or "\\" in rel or ".." in rel.split("/") or not rel.startswith(BOARD_DIRS):
+        raise angles.AnglesError(f"not a storyboard file: {rel}")
+    p = (d / rel).resolve()
+    root = d.resolve()
+    if root not in p.parents or not p.is_file():
+        raise angles.AnglesError(f"not a storyboard file: {rel}")
+    return p
+
+
 def cmd_angles(a) -> int:
     from filmcheck import angles, blocking as bk, tiers
     from filmcheck.cli import film_dir

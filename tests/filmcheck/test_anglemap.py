@@ -84,6 +84,18 @@ class Draw(Base):
         self.assertEqual(self.cli("angles", "place", "m", "--write")[0], 0)
         self.assertEqual(sorted(json.loads((d / "ae" / "data" / "place.json").read_text())), ["S1", "S2", "S3"])
 
+    def test_board_has_one_cell_per_shot(self):
+        from PIL import Image
+        from filmcheck import anglecli
+        shots = [("S1", "wide", TWO), ("S2", "ots_kid", TWO), ("S3", "ots_mom", TWO), ("S4", "two", TWO),
+                 ("S5", "wide", TWO)]
+        d = syn.make(self.root, "b", shots, style="sty")
+        anglecli.board(d)
+        im = Image.open(d / "angles" / "board-A.jpg")
+        self.assertEqual(im.size, (600 + 40 + 4 * (360 + 16) + 20, max(480 + 80, 70 + 2 * (203 + 56))))   # 5 cells: 2 rows of 4
+        v = anglecli.view(d)
+        self.assertEqual([x["shot"] for x in v["scenes"][0]["shots"]], ["S1", "S2", "S3", "S4", "S5"])
+
     def test_no_blocking_is_exit_2(self):
         d = syn.make(self.root, "n", [("S1", "wide", TWO)], style="sty")
         (d / "blocking.json").unlink()
