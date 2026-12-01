@@ -44,6 +44,15 @@ class QcBridge(unittest.TestCase):
         self.assertAlmostEqual(nar["lines"][1]["words"][0][1], 1.6)      # absolute seconds again
         self.assertEqual(nar["lines"][0]["para"], "cold open")
 
+    def test_narration_without_beat_index(self):
+        """wi voice.py writes words without "b": beats come from the script's word counts."""
+        (self.d / "episode" / "words.json").write_text(json.dumps([{k: v for k, v in w.items() if k != "b"} for w in WORDS]))
+        rmfilm.write_narration(self.d)
+        from filmcheck import qc
+        nar = qc.load_narration(self.d)
+        self.assertEqual([ln["id"] for ln in nar["lines"]], ["b000", "b001"])
+        self.assertAlmostEqual(nar["lines"][1]["at"], 1.6)
+
     def test_fingerprint_skips_stage(self):
         fp = tiers.fingerprint(self.d)
         (self.d / ".rm").mkdir()
