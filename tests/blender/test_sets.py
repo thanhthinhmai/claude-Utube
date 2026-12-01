@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 
 SETS = Path(__file__).resolve().parents[2] / "tools" / "blender" / "kit" / "sets"
-NEW = ("kitchen", "livingroom")
+NEW = ("kitchen", "livingroom", "canteen", "classroom_vn", "hallway_vn", "bedroom", "dental", "bus", "park", "tvstudio",
+       "village_school")
 ALLOWED = {"kit", "bpy", "mathutils", "math", "random"}
 KEYS = {"look", "cam_dir", "floor", "walk"}
 

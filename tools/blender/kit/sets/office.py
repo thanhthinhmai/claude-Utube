@@ -45,7 +45,7 @@ def _swim(k, fo, ft, tx, ty, wm):
             b.keyframe_insert("location", frame=f)
 
 
-def build(k, light: str = "day", seed: int = 7):
+def build(k, light: str = "day", seed: int = 7, flag: bool = True):
     random.seed(seed)
     w, d0, d1, h = 4.0, -1.5, 7.0, 3.0
     wall, wains, trim = toon.mat("owall", "#eadfca"), toon.mat("owains", "#9a6a44"), toon.mat("otrim", "#6b4a32")
@@ -145,14 +145,15 @@ def build(k, light: str = "day", seed: int = 7):
     _swim(k, fo, ft, tx, ty, wm)
     mesh.box("photo", (dx - 0.62, dy - 0.1, 0.89), (0.16, 0.02, 0.2), gold, outline=0.005, rot=(0.2, 0, 0.3))   # photo
     mesh.box("photopic", (dx - 0.62, dy - 0.112, 0.89), (0.12, 0.005, 0.15), toon.mat("ophoto", "#9fd0e8"), rot=(0.2, 0, 0.3))
-    pole = toon.mat("opole", "#c9a24a")                                      # flag right of the window
-    fx = 1.95
-    mesh.tube("flagpole", (fx, d1 - 0.25, 0), (fx, d1 - 0.25, 2.6), 0.02, pole)
-    mesh.sphere("flagtop", (fx, d1 - 0.25, 2.63), 0.04, pole, seg=10)
-    for i in range(7):
-        mesh.box("flagstripe", (fx + 0.33, d1 - 0.25, 2.5 - i * 0.07), (0.62, 0.01, 0.07),
-                 toon.mat("ored" if i % 2 == 0 else "owhite", "#c8443c" if i % 2 == 0 else "#ffffff"))
-    mesh.box("flagcanton", (fx + 0.16, d1 - 0.26, 2.39), (0.28, 0.01, 0.28), toon.mat("oblue", "#2f4a8a"))
+    if flag:
+        pole = toon.mat("opole", "#c9a24a")                                      # flag right of the window
+        fx = 1.95
+        mesh.tube("flagpole", (fx, d1 - 0.25, 0), (fx, d1 - 0.25, 2.6), 0.02, pole)
+        mesh.sphere("flagtop", (fx, d1 - 0.25, 2.63), 0.04, pole, seg=10)
+        for i in range(7):
+            mesh.box("flagstripe", (fx + 0.33, d1 - 0.25, 2.5 - i * 0.07), (0.62, 0.01, 0.07),
+                     toon.mat("ored" if i % 2 == 0 else "owhite", "#c8443c" if i % 2 == 0 else "#ffffff"))
+        mesh.box("flagcanton", (fx + 0.16, d1 - 0.26, 2.39), (0.28, 0.01, 0.28), toon.mat("oblue", "#2f4a8a"))
     seat = toon.mat("ovisit", "#8a2e34")
     chairs = []
     for s in (-1, 1):                                                      # visitor chairs
