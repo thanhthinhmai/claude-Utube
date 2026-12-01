@@ -59,6 +59,12 @@ def export(film_dir, lib=None) -> tuple:
         return 2, [f"✗ {e.message}"]
     if not p["video"].is_file():
         return 2, [f"✗ {p['video'].name} is not there yet: render and mux the film first"]
+    from filmcheck import rmfilm
+    if rmfilm.is_remotion(d):                    # specs/044: the marks of episode/timeline.json
+        try:
+            return write_from_rows(d, rmfilm.marks(d), source="timeline")
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            return 1, [f"✗ episode/timeline.json cannot be read: {e}"]
     lib = lib or os.environ.get("STUDIO_LIB") or str(HERE.parents[1] / "lib" / "lemo-opuscar")
     try:
         page = page_plan(d, lib)

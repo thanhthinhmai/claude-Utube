@@ -1,0 +1,103 @@
+"""Remotion films (specs/044 T029, T030): the shot list, the plan input and the narration the tiers read.
+
+A Remotion film keeps its shots in episode/timeline.json (frames [a, b)) and its word times in episode/words.json
+({w, s, e, p, b}: seconds in the film, b = the script beat). The tiers read the same shapes as for a page film:
+  - shots [{id, t0, t1, set}] in seconds;
+  - narration.json + .check/rm-words.json (one line per script beat, words relative to the line).
+Frames for tier 2 are drawn by `sh bin/studio remotion frames` (tools/remotion/cli.py).
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+
+
+def is_remotion(d: Path) -> bool:
+    try:
+        return json.loads((Path(d) / "film.json").read_text(encoding="utf-8")).get("engine") == "remotion"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def timeline(d: Path) -> dict:
+    return json.loads((Path(d) / "episode" / "timeline.json").read_text(encoding="utf-8"))
+
+
+def shots(d: Path) -> list:
+    tl = timeline(d)
+    fps = float(tl.get("fps") or 30)
+    meta = {s.get("id"): s for s in tl.get("shots") or [] if isinstance(s, dict)}
+    return [{"id": s["shot"], "t0": round(s["a"] / fps, 4), "t1": round(s["b"] / fps, 4),
+             "set": str((meta.get(s["shot"]) or {}).get("set") or (meta.get(s["shot"]) or {}).get("size") or "")}
+            for s in tl["segments"]]
+
+
+def marks(d: Path) -> list:
+    """[[t0, t1, set, id]] as window.SHOTS / out/shots.json."""
+    return [[s["t0"], s["t1"], s["set"], s["id"]] for s in shots(d)]
+
+
+def write_narration(d: Path) -> bool:
+    """narration.json from episode/words.json (one line per script beat). False when there are no words yet."""
+    d = Path(d)
+    src = d / "episode" / "words.json"
+    try:
+        words = json.loads(src.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not words:
+        return False
+    try:
+        script = json.loads((d / "episode" / "episode.json").read_text(encoding="utf-8")).get("script") or []
+    except (OSError, ValueError):
+        script = []
+    lines, per, order = [], {}, []
+    for w in words:
+        b = int(w.get("b") or 0)
+        if b not in per:
+            per[b] = []
+            order.append(b)
+        per[b].append(w)
+    for b in order:
+        ws = per[b]
+        at = float(ws[0]["s"])
+        lid = f"b{b:03d}"
+        beat = script[b].get("beat") if b < len(script) and isinstance(script[b], dict) else None
+        lines.append({"id": lid, "at": round(at, 3), "para": beat or f"beat {b + 1}",
+                      "words": [[x["w"], round(float(x["s"]) - at, 3), round(float(x["e"]) - at, 3)] for x in ws],
+                      "text": script[b].get("text") if beat else None})
+    chk = d / ".check"
+    chk.mkdir(exist_ok=True)
+    (chk / "rm-words.json").write_text(json.dumps({ln["id"]: ln["words"] for ln in lines}), encoding="utf-8")
+    (chk / "rm-lines.json").write_text(json.dumps([{"id": ln["id"], "text": ln["text"]} for ln in lines if ln["text"]],
+                                                  ensure_ascii=False), encoding="utf-8")
+    nar = {"source": "episode/words.json", "words_file": ".check/rm-words.json", "lines_file": ".check/rm-lines.json",
+           "lines": [{"id": ln["id"], "at": ln["at"], "para": ln["para"]} for ln in lines]}
+    p = d / "narration.json"
+    new = json.dumps(nar, ensure_ascii=False, indent=1)
+    if not p.is_file() or p.read_text(encoding="utf-8") != new:
+        p.write_text(new, encoding="utf-8")
+    return True
+
+
+def plan_input(d: Path, fp: str) -> dict:
+    tl = timeline(d)
+    dur = tl["total"] / float(tl.get("fps") or 30)
+    write_narration(d)
+    return {"fingerprint": fp, "dur": dur, "shots": shots(d), "cues": [], "cues_from": "timeline.json", "cards": [],
+            "cards_from": "timeline.json", "warnings": [], "cast": {}, "craft": None, "engine": "remotion"}
+
+
+def frames(d: Path, job: dict) -> dict:
+    """Draw the tier-2 frames with Remotion (or cut them from the current raw video). {mode, renderer, frames, motion}."""
+    jf = Path(d) / ".check" / "rm-frames-job.json"
+    jf.write_text(json.dumps(job), encoding="utf-8")
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "remotion" / "cli.py"), "frames", str(Path(d).resolve()), str(jf)],
+                       capture_output=True, text=True)
+    jf.unlink(missing_ok=True)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout).strip()[-400:] or f"remotion frames exited {r.returncode}")
+    return json.loads(r.stdout.strip().splitlines()[-1])

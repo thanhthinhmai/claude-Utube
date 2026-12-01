@@ -16,7 +16,7 @@ import re
 import sys
 from pathlib import Path
 
-NAMED = ["Python", "Node.js", "Chromium", "FFmpeg", "Kokoro", "Whisper", "espeak-ng", "lemo-opuscar", "Electron"]
+NAMED = ["Python", "Node.js", "Chromium", "FFmpeg", "Kokoro", "Whisper", "espeak-ng", "lemo-opuscar", "Electron", "Remotion", "FreshStack"]
 
 
 def norm(name: str) -> str:

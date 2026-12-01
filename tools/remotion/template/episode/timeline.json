@@ -1,0 +1,16 @@
+{
+ "slug": "starter",
+ "title": "STARTER",
+ "fps": 30,
+ "total": 120,
+ "segments": [
+  {"shot": "S1", "a": 0, "b": 60, "t0": 0, "t1": 60, "line": ""},
+  {"shot": "S2", "a": 60, "b": 120, "t0": 0, "t1": 60, "line": ""}
+ ],
+ "shots": [
+  {"id": "S1", "size": "wide", "key": 30, "len": 60, "first": 0},
+  {"id": "S2", "size": "med", "key": 30, "len": 60, "first": 60}
+ ],
+ "fx": [],
+ "audio": {}
+}

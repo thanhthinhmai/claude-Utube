@@ -174,7 +174,7 @@ class JobIn(BaseModel):
     seconds: Optional[int] = Field(default=None, ge=1, le=3600)
     review_treatment: bool = False
     reviews: Optional[List[Literal["script", "cast", "camera", "voice", "animatic", "shots", "mix", "publish"]]] = Field(default=None, max_length=8)   # 026
-    engine: Optional[Literal["page", "ae"]] = None     # specs/032: who draws the picture (After Effects needs the desktop app)
+    engine: Optional[Literal["page", "ae", "remotion"]] = None     # specs/032, 044: who draws the picture (After Effects needs the desktop app)
     revise_of: Optional[str] = Field(default=None, max_length=60)
     note: Optional[str] = Field(default=None, max_length=2000)
     # learn
@@ -284,8 +284,8 @@ def make_job(body: JobIn, a) -> dict:
     name = film_name(body.idea)
     inp = {"kind": "film", "style": body.style, "idea": body.idea, "seconds": body.seconds,
            "review_treatment": body.review_treatment, "film": name, "reviews": body.reviews}
-    if body.engine == "ae":
-        inp["engine"] = "ae"
+    if body.engine in ("ae", "remotion"):
+        inp["engine"] = body.engine
     if slug:
         inp["channel"] = slug
     if body.topic is not None:                         # a topic of the channel's queue (specs/013 FR-009)

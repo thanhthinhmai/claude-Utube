@@ -99,9 +99,56 @@ def _issue(rule, ref, at, measure, limit, text="", fix="", severity="block"):
             "measure": measure, "limit": limit, "text": text, "fix": fix, "excepted": None}
 
 
+def run_remotion(d: Path) -> dict:
+    """specs/044 FR-017: a Remotion film has one public/voice.wav and episode/words.json ({w, s, e, p, b}, b = the
+    script beat of episode/episode.json). Each beat must have words that say its text, without a long pause inside."""
+    t0 = time.time()
+    try:
+        words = json.loads((d / "episode" / "words.json").read_text(encoding="utf-8"))
+        script = json.loads((d / "episode" / "episode.json").read_text(encoding="utf-8")).get("script") or []
+    except (OSError, ValueError) as e:
+        raise VoiceError(f"episode/words.json or episode/episode.json cannot be read: {e} "
+                         "(run: sh bin/studio remotion wi <film> voice)") from None
+    issues, skipped, m = [], [], {"lines": 0, "pauses": []}
+    if not (d / "public" / "voice.wav").is_file():
+        issues.append(_issue("asr_mismatch", "voice", 0.0, "no public/voice.wav", "the voice",
+                             fix="sh bin/studio remotion wi <film> voice"))
+    by = {}
+    for w in words if isinstance(words, list) else []:
+        if isinstance(w, dict) and "b" in w:
+            by.setdefault(int(w["b"]), []).append(w)
+    for b, row in enumerate(script):
+        text = (row.get("text") if isinstance(row, dict) else str(row)) or ""
+        lid = f"b{b:03d}"
+        m["lines"] += 1
+        ws = by.get(b) or []
+        if not ws:
+            issues.append(_issue("asr_mismatch", lid, 0.0, "no words", "the line's text",
+                                 fix="sh bin/studio remotion wi <film> voice"))
+            continue
+        said = re.sub(r"\s+([,.!?;:%])", r"\1", " ".join(f"{x['w']}{x.get('p') or ''}" for x in ws))
+        sim = round(similar(text, said), 3)
+        m["similarity_min"] = min(m.get("similarity_min", 1.0), sim)
+        if sim < SIMILAR:
+            issues.append(_issue("asr_mismatch", lid, float(ws[0]["s"]), sim, SIMILAR, text=said[:40],
+                                 fix="sh bin/studio remotion wi <film> voice"))
+        for a, c in zip(ws, ws[1:]):
+            gap = float(c["s"]) - float(a["e"])
+            if gap >= PAUSE - 1e-9:
+                m["pauses"].append({"line": lid, "at": round(float(a["e"]), 2), "length": round(gap, 2)})
+                issues.append(_issue("pause_in_line", lid, float(a["e"]), round(gap, 2), PAUSE,
+                                     fix="split the line in episode.json or make its voice again (long pauses belong between beats)"))
+    res = tiers.result("voice", issues, m, skipped, time.time() - t0, tiers.fingerprint(d, "voice"))
+    tiers.save_tier(d, "voice", res)
+    return res
+
+
 def run(film_dir: Path, lib=None, lang="en") -> dict:
     t0 = time.time()
     d = Path(film_dir)
+    from filmcheck import rmfilm
+    if rmfilm.is_remotion(d):
+        return run_remotion(d)
     try:
         rows = json.loads((d / "lines.json").read_text(encoding="utf-8"))
         words = json.loads((d / "voices" / "words.json").read_text(encoding="utf-8"))

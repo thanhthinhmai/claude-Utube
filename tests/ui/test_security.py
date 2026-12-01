@@ -15,6 +15,12 @@ class Security(unittest.TestCase):
     def tearDown(self):
         self.p.close()
 
+    def test_credits_page(self):  # specs/044 FR-024: the app shows Remotion and wi-skill licenses
+        r = self.c.get("/credits")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Remotion 4.0.530", r.text)
+        self.assertIn("FreshStack", r.text)
+
     def test_bad_host_rejected(self):  # DNS rebinding
         r = TestClient(create_app(), base_url="http://evil.example").get("/api/v1/jobs")
         self.assertEqual(r.status_code, 403)
