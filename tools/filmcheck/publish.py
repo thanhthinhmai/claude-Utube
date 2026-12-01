@@ -11,7 +11,7 @@ import subprocess
 import unicodedata
 from pathlib import Path
 
-from filmcheck import qc, report, script as scriptmod
+from filmcheck import qc, report, rmfilm, script as scriptmod
 
 ANGLES = ("curiosity", "number", "question")
 ANGLE_LABEL = {"curiosity": "Curiosity", "number": "Number or benefit", "question": "Question"}
@@ -318,6 +318,57 @@ def film_subtitles(d: Path):
     return [{"start": float(a), "end": float(b), "lines": wrap(str(t)) or [str(t)]} for a, b, t in inp["cues"]]
 
 
+def _merge_short(cues: list) -> list:
+    """specs/046 FR-004: a cue the next one follows in under CUE_MIN joins its neighbour in the same paragraph (the
+    next one first, then the one before) when the joined text still fits CUE_LINES × CUE_UNITS and lasts ≤ CUE_MAX.
+    cues are sorted, each with "line" (its paragraph) and "join"; a cue that cannot join stays short and the pack check reports it."""
+    cues = [dict(c) for c in cues]
+    changed = True
+    while changed:
+        changed = False
+        for i, c in enumerate(cues):
+            nxt = cues[i + 1]["start"] if i + 1 < len(cues) else float("inf")
+            if nxt - c["start"] >= CUE_MIN - TOL:
+                continue
+            for a, b in ((i, i + 1), (i - 1, i)):
+                if a < 0 or b >= len(cues) or cues[a]["line"] != cues[b]["line"]:
+                    continue
+                j = cues[a]["join"]
+                lines = wrap(j.join([j.join(cues[a]["lines"]), j.join(cues[b]["lines"])]))
+                if lines is None or cues[b]["end"] - cues[a]["start"] > CUE_MAX + TOL:
+                    continue
+                cues[a:b + 1] = [dict(cues[a], end=cues[b]["end"], lines=lines)]
+                changed = True
+                break
+            if not changed and i > 0 and cues[i - 1]["line"] == c["line"]:
+                got = _rebalance(cues[i - 1], c, nxt)
+                if got:
+                    cues[i - 1:i + 1] = got
+                    changed = True
+            if changed:
+                break
+    return cues
+
+
+def _rebalance(p: dict, c: dict, nxt: float):
+    """The cue before is too full to take the short one whole: move its last sentence over to the short cue
+    ("…a free throw. Twelve in a row." + "Swish." → "…a free throw." + "Twelve in a row. Swish."). Times split by
+    word count, as _cues_for_line does. None when no split leaves both cues readable."""
+    j = p["join"]
+    toks = tokens(j.join(p["lines"]))
+    span = p["end"] - p["start"]
+    for k in range(len(toks) - 1, 0, -1):
+        if not re.search(r"[.!?。！？][\"'”’)]*$", toks[k - 1]):
+            continue
+        cut = p["start"] + span * k / len(toks)
+        a, b = wrap(j.join(toks[:k])), wrap(j.join(toks[k:] + tokens(j.join(c["lines"]))))
+        if a is None or b is None or cut - p["start"] < CUE_MIN - TOL or min(nxt, c["end"] + CUE_MIN) - cut < CUE_MIN - TOL \
+                or c["end"] - cut > CUE_MAX + TOL:
+            continue
+        return [dict(p, end=cut, lines=a), dict(c, start=cut, lines=b)]
+    return None
+
+
 def subtitle_cues(d: Path, nar=None):
     """Cues [{start, end, lines}]: the film's own passed subtitles (specs/020 FR-018), else cut from lines.json text
     and words.json timing; None when the film has neither."""
@@ -329,9 +380,11 @@ def subtitle_cues(d: Path, nar=None):
     if not nar or not text_of:
         return None
     cues = []
-    for ln in nar["lines"]:
-        cues += _cues_for_line(text_of.get(ln["id"], ""), ln["words"])
+    for n, ln in enumerate(nar["lines"]):
+        text = text_of.get(ln["id"], "")
+        cues += [dict(c, line=ln.get("para") or n, join=joiner(text)) for c in _cues_for_line(text, ln["words"])]
     cues.sort(key=lambda c: c["start"])
+    cues = [{k: v for k, v in c.items() if k not in ("line", "join")} for c in _merge_short(cues)]
     for i, c in enumerate(cues):            # at least 1 s on screen, never over the next cue
         nxt = cues[i + 1]["start"] if i + 1 < len(cues) else float("inf")
         if c["end"] - c["start"] < CUE_MIN:
@@ -524,6 +577,43 @@ def write_publish_md(d: Path, pack: dict, notes: list, problems: list) -> None:
     (d / "publish" / "PUBLISH.md").write_text("\n".join(rows) + "\n", encoding="utf-8")
 
 
+REMOTION_PAGE = """<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@800&display=block">
+<style>html,body{margin:0;background:#000;overflow:hidden;font-family:"Bricolage Grotesque",sans-serif}
+img{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}</style></head>
+<body><img id="f" alt=""><script>
+const FR = __FRAMES__, keys = Object.keys(FR).map(Number), cache = {}, el = document.getElementById('f');
+const load = (u) => new Promise((ok) => { const i = new Image(); i.onload = i.onerror = () => ok(i); i.src = u; cache[u] = i; });
+window.render = (t) => {
+  const k = keys.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a), keys[0]);
+  el.src = cache[FR[k]] ? cache[FR[k]].src : FR[k];
+};
+const fonts = document.fonts.load('800 100px "Bricolage Grotesque"').catch(() => null).then(() => document.fonts.ready);
+const wait = new Promise((ok) => setTimeout(ok, 8000));
+Promise.race([Promise.all([fonts, ...Object.values(FR).map(load)]), wait]).then(() => {
+  window.render(keys[0]);
+  (el.decode ? el.decode().catch(() => null) : Promise.resolve()).then(() => { window.READY = true; });
+});
+</script></body></html>
+"""
+
+
+def _remotion_page(pack: dict, mp4: Path, page: Path, w: int, h: int) -> Path:
+    """specs/046: a page for thumbs.mjs made of the master's frames at each title's t (the Remotion kit draws no
+    subtitles of the voice, so a master frame is a clean picture, specs/020 FR-019). window.render(t) shows that frame."""
+    page.mkdir(parents=True, exist_ok=True)
+    dur = qc.probe_duration(mp4)
+    frames = {}
+    for i, t in enumerate(sorted({float(x["thumb"]["t"]) for x in pack["titles"]}), 1):
+        at = max(0.0, min(t, dur - 0.05))
+        name = f"frame-{i}.png"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{at:.3f}", "-i", str(mp4), "-frames:v", "1",
+                        "-vf", f"scale={w}:{h}", str(page / name)], check=True)
+        frames[repr(t)] = name
+    (page / "index.html").write_text(REMOTION_PAGE.replace("__FRAMES__", json.dumps(frames)), encoding="utf-8")
+    return page
+
+
 def render_thumbs(d: Path, pack: dict, lib) -> tuple:
     """Write thumbnail-1..3 and thumbs.json (R2, R3). Returns (rows, problem or None)."""
     pub = d / "publish"
@@ -534,24 +624,29 @@ def render_thumbs(d: Path, pack: dict, lib) -> tuple:
     tw, th = thumb_size((fw, fh))
     js = Path(__file__).resolve().parent / "thumbs.mjs"
     why = None
-    if not (d / "index.html").is_file():
+    src = d
+    raw = pub / ".raw"
+    shutil.rmtree(raw, ignore_errors=True)
+    if not (d / "index.html").is_file() and rmfilm.is_remotion(d):
+        raw.mkdir()
+        src = _remotion_page(pack, mp4, raw / "page", fw, fh)       # specs/046 FR-001
+    if not (src / "index.html").is_file():
         why = "the film has no index.html to draw from"
     elif not lib or not Path(lib, "core/render/page.mjs").is_file():
         why = "the film library is not installed"
     elif not shutil.which("node"):
         why = "node is not installed"
     if why:
+        shutil.rmtree(raw, ignore_errors=True)
         (pub / "thumbs.json").write_text(json.dumps({"error": why}), encoding="utf-8")
         return [], f"thumb_not_rendered: {why}"
-    raw = pub / ".raw"
-    shutil.rmtree(raw, ignore_errors=True)
-    raw.mkdir()
+    raw.mkdir(exist_ok=True)
     job = {"w": fw, "h": fh, "thumbs": [{k: t["thumb"].get(k) for k in
                                         ("t", "text", "position", "color", "plate", "plate_opacity", "font")}
                                        for t in pack["titles"]]}
     (raw / "job.json").write_text(json.dumps(job), encoding="utf-8")
     try:
-        p = subprocess.run(["node", str(js), str(d), str(lib), str(raw / "job.json"), str(raw)],
+        p = subprocess.run(["node", str(js), str(src), str(lib), str(raw / "job.json"), str(raw)],
                            capture_output=True, text=True, timeout=300)
         got = json.loads(p.stdout.strip().splitlines()[-1])["thumbs"]
     except (subprocess.TimeoutExpired, ValueError, IndexError, KeyError) as e:
