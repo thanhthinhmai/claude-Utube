@@ -1,0 +1,366 @@
+"""sh bin/studio remotion new|status|build|render|fix|uses|wi … (specs/044 contracts/cli.md).
+Exit: 0 ok · 1 check failed · 2 bad input · 3 software where a GPU is needed · 4 missing deps · 5 waiting for a review point.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))
+
+import counter  # noqa: E402
+import engine  # noqa: E402
+import film as F  # noqa: E402
+import fixer  # noqa: E402
+import stage  # noqa: E402
+import uses as U  # noqa: E402
+
+WI = ("voice", "plan", "sfx", "mixcheck", "master", "board", "motiongrid", "stills")
+
+
+def say(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def load(name: str) -> dict:
+    d = F.film_dir(name)
+    if not d.is_dir():
+        raise F.RmError("bad", f"film folder not found: {d}")
+    doc = F.load(d)
+    say(f"film: {d}")
+    return doc
+
+
+# ------------------------------------------------------------------ new
+def _set_slug(film: Path, slug: str) -> None:
+    for f in ("episode/timeline.json", "episode/episode.json", "film.json"):
+        p = film / f
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        doc["slug"] = slug
+        p.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def cmd_new(a) -> int:
+    if not F.SLUG.fullmatch(a.film):
+        raise F.RmError("bad", f"bad film name: {a.film!r}")
+    d = F.ROOT / "films" / a.film
+    if (d / "film.json").is_file():
+        raise F.RmError("bad", f"{d} already has a film.json")
+    if (d / "episode").exists():
+        raise F.RmError("bad", f"{d}/episode already exists")
+    d.mkdir(parents=True, exist_ok=True)
+    if not a.source:
+        shutil.copytree(HERE / "template" / "episode", d / "episode")
+        (d / "public").mkdir(exist_ok=True)
+        shutil.copy(HERE / "template" / "film.json", d / "film.json")
+        _set_slug(d, a.film)
+        say(f"✓ new Remotion film {a.film} (2 shots). Next: sh bin/studio remotion build {a.film}")
+        return 0
+    src = Path(a.source).expanduser().resolve()                      # research R12: an episode of an old What If studio
+    slug = a.slug or a.film
+    ep = src / "src" / "episodes" / slug
+    if not (ep / "timeline.json").is_file():
+        raise F.RmError("bad", f"no episode {slug} in {src} (looked for {ep}/timeline.json)")
+    shutil.copytree(ep, d / "episode", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(src / "public" / slug, d / "public", dirs_exist_ok=True, symlinks=False) if (src / "public" / slug).is_dir() else (d / "public").mkdir(exist_ok=True)
+    fps = json.loads((ep / "timeline.json").read_text())["fps"]
+    (d / "film.json").write_text(json.dumps({"engine": "remotion", "slug": slug, "fps": fps}, indent=1) + "\n")
+    old = src / "out" / slug / f"{slug}-raw.mp4"
+    if old.is_file():
+        (d / "out").mkdir(exist_ok=True)
+        shutil.copy2(old, d / "out" / old.name)               # a copy: the delivered final stays untouched (FR-013)
+    say(f"✓ {a.film} made from {ep} (the old folder is kept). Next: sh bin/studio remotion build {a.film}")
+    return 0
+
+
+# ------------------------------------------------------------------ status
+def _changed_kit_shots(doc: dict, rec: dict) -> dict:
+    old = rec.get("kit_files") or {}
+    now = F.kit_hashes()
+    changed = [f for f in now if old.get(f) != now[f]] + [f for f in old if f not in now]
+    if not changed or not old:
+        return {}
+    names = {n for n, f in U.kit_names().items() if f in changed}
+    used = U.uses(doc["dir"] / "episode" / "shots.tsx", names) if (doc["dir"] / "episode" / "shots.tsx").is_file() else {}
+    return {"files": changed, "shots": {s: n for s, n in used.items() if n}}
+
+
+def cmd_status(a) -> int:
+    if not a.film:
+        ok = (HERE / "node_modules" / "@remotion" / "renderer").is_dir()
+        ver = "?"
+        try:
+            ver = json.loads((HERE / "node_modules" / "remotion" / "package.json").read_text())["version"]
+        except (OSError, ValueError, KeyError):
+            pass
+        say(f"node: {shutil.which('node') or 'missing'}")
+        say(f"remotion: {ver if ok else 'missing (sh bin/studio deps remotion)'} (pinned {json.loads((HERE / 'package.json').read_text())['dependencies']['remotion']})")
+        p = engine.probe()
+        say(f"gpu: {'yes' if p.get('mode') == 'gpu' else 'no'} ({p.get('renderer') or p.get('reason')})")
+        sfx = stage.data_dir() / "remotion" / "sfx"
+        say(f"sound library: {len(list(sfx.glob('*'))) if sfx.is_dir() else 0} clips in {sfx}")
+        s = counter.summary()
+        say(f"renders this month: {s['renders']} ({s['online']} online, {s['frames']} frames)")
+        return 0 if ok else 4
+    doc = load(a.film)
+    rec = F.build_record(doc)
+    raw = F.raw(doc)
+    tl = doc["timeline"]
+    say(f"shots: {len(tl['segments'])}, frames: {tl['total']} ({tl['total'] / doc['fps']:.1f} s)")
+    say(f"video: {raw.name + ' (' + rec.get('kind', '?') + ' ' + rec.get('at', '') + ')' if raw.is_file() else 'not rendered'}")
+    if rec:
+        h = F.hashes(doc)
+        say(f"kit: {'same as the last build' if rec.get('kit_hash') == h['kit_hash'] else 'CHANGED since the last build'}")
+        ch = _changed_kit_shots(doc, rec)
+        if ch:
+            say(f"  kit files changed: {', '.join(ch['files'])}")
+            for s, n in ch["shots"].items():
+                say(f"  {s} uses {', '.join(n)}")
+        shots = fixer.changed_shots(doc)
+        say(f"shot code changed: {', '.join(shots) if shots else 'none'}")
+    try:
+        from filmcheck import points
+        st = points.status(doc["dir"])
+        waiting = [p for p, v in (st.get("points") or st).items() if isinstance(v, dict) and v.get("state") == "waiting"]
+        say(f"review points waiting: {', '.join(waiting) if waiting else 'none'}")
+    except Exception:                                          # noqa: BLE001  the film may have no checks yet
+        pass
+    return 0
+
+
+# ------------------------------------------------------------------ build
+def cmd_build(a) -> int:
+    doc = load(a.film)
+    engine.typecheck(doc)
+    say("types: ok")
+    want = [s for s in (a.shots or "").split(",") if s] or F.shots(doc)
+    rows = F.ranges(doc, want)
+    st = F.out_dir(doc) / ".stills"
+    st.mkdir(exist_ok=True)
+    br = engine.browser() if not a.cpu else {"browser": "", "gl": "swangle", "renderer": "software"}
+    jobs = [{"kind": "still", "frame": (a0 + b0) // 2, "out": str(st / f"{s}.png"), "scale": a.scale} for s, a0, b0 in rows]
+    t0 = time.time()
+    engine.run(doc, jobs, br)
+    rec = F.build_record(doc)
+    rec.update({"stills": {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "shots": [s for s, _, _ in rows], **F.hashes(doc)}})
+    F.write_record(doc, rec)
+    say(f"✓ {len(jobs)} stills in {st} ({time.time() - t0:.0f} s)")
+    return 0
+
+
+def _from_raw(doc: dict, rows: list, w: int) -> bool:
+    """Frames cut from the current raw video (same kit and film as the last render or fix): no drawing needed."""
+    raw, rec = F.raw(doc), F.build_record(doc)
+    if not raw.is_file() or rec.get("kind") not in ("render", "fix") or any(rec.get(k) != v for k, v in F.hashes(doc).items()):
+        return False
+    fps = doc["timeline"].get("fps") or 30
+    for frame, out in rows:
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{frame / fps:.4f}", "-i", str(raw), "-frames:v", "1",
+                        "-vf", f"scale={w}:-2", "-q:v", "3", out], check=True)
+    return True
+
+
+def cmd_frames(a) -> int:
+    """Frames for qc (tier 2, specs/044 T030): job {frames|motion: [{key, t}], out, w} → the files, one JSON line."""
+    doc = F.load(Path(a.film) if os.sep in a.film and Path(a.film).is_dir() else F.film_dir(a.film))
+    job = json.loads(Path(a.job).read_text(encoding="utf-8"))
+    fps, total = doc["timeline"].get("fps") or 30, doc["timeline"]["total"]
+    out, w = Path(job["out"]), int(job.get("w") or 960)
+    fr = lambda t: max(0, min(total - 1, int(round(float(t) * fps))))  # noqa: E731
+    mids = [dict(f, file=str(out / f"{f['key']}.jpg")) for f in job.get("frames") or []]
+    mot = [dict(f, file=str(out / "motion" / f"{f['key']}.jpg")) for f in job.get("motion") or []]
+    rows = [(fr(f["t"]), f["file"]) for f in mids + mot]
+    if _from_raw(doc, rows, w):
+        mode, renderer = "video", "raw"
+    else:
+        br = engine.browser()
+        engine.run(doc, [{"kind": "still", "frame": n, "out": o, "scale": w / 1920} for n, o in rows], br)
+        mode, renderer = ("software" if br["renderer"] == "software" else "gpu"), br["renderer"]
+    print(json.dumps({"mode": mode, "renderer": renderer, "frames": mids, "motion": mot}))
+    return 0
+
+
+# ------------------------------------------------------------------ render / fix
+def _gate(doc: dict) -> None:
+    try:
+        from filmcheck import points
+        why = points.gate(doc["dir"], "shots")
+    except ImportError:
+        return
+    if why:
+        raise F.RmError("review", "the Shots review point is not approved: " + "; ".join(why))
+
+
+def cmd_render(a) -> int:
+    doc = load(a.film)
+    _gate(doc)
+    rec = fixer.render(doc, fresh=a.fresh, scale=a.scale, log=say)
+    counter.add(doc["dir"].name, "render", doc["timeline"]["total"])
+    if rec.get("black"):
+        say(f"! black picture at {', '.join(f'{t:.1f}s' for t in rec['black'])}")
+    say(f"✓ {F.raw(doc)} ({doc['timeline']['total']} frames, {rec['renderer']})")
+    if not a.no_mix:
+        master(doc)
+    return 1 if rec.get("black") else 0
+
+
+def master(doc: dict) -> None:
+    """The What If master step, writing a new final file: a final shared by hard link with the app's store is unlinked
+    first, so the delivered copy keeps its content (FR-013, research R6). The app changes only by film replace."""
+    fin = F.final(doc)
+    if fin.is_file() and fin.stat().st_nlink > 1:
+        fin.unlink()
+        say(f"  {fin.name} was linked to a delivered copy: unlinked, the delivered copy is unchanged")
+    wi(doc, "mixcheck", [], check=False)
+    wi(doc, "master", ["--skip-render"])
+    sj = write_shots(doc)
+    poster(doc)
+    say(f"✓ {fin} (deliver with: sh bin/studio film replace {doc['dir'].name} {fin} --shots {sj} when approved)")
+
+
+def poster(doc: dict):
+    """films/<film>/poster.jpg for the app (specs/044 FR-015), only when the film has none: the middle frame of the
+    shot at the middle of the film, cut from the master. Returns the path, or None when nothing was written."""
+    out, fin = doc["dir"] / "poster.jpg", F.final(doc)
+    if out.is_file() or not fin.is_file():
+        return None
+    tl = doc["timeline"]
+    fps, total = tl.get("fps") or 30, tl["total"]
+    mid = total // 2
+    seg = next((g for g in tl.get("segments") or [] if g["a"] <= mid < g["b"]), {"a": mid, "b": mid + 1})
+    at = (seg["a"] + seg["b"]) // 2
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{at / fps:.4f}", "-i", str(fin), "-frames:v", "1",
+                        "-q:v", "2", str(out)], capture_output=True, text=True)
+    if r.returncode != 0 or not out.is_file():       # a missing poster never fails the master
+        out.unlink(missing_ok=True)
+        say(f"! no poster: {(r.stderr.strip().splitlines() or ['ffmpeg failed'])[-1]}")
+        return None
+    say(f"✓ {out} (poster: frame {at}, {seg.get('shot', '')})")
+    return out
+
+
+def write_shots(doc: dict) -> Path:
+    """out/shots.json for the app's shot notes and Fix with Claude (specs/044 T028): the shot marks of timeline.json."""
+    from filmcheck import shotsexport
+    tl = doc["timeline"]
+    fps = tl.get("fps") or 30
+    rows = [[s["a"] / fps, s["b"] / fps, "", s["shot"]] for s in tl["segments"]]
+    out = F.out_dir(doc) / "shots.json"
+    out.write_text(json.dumps(shotsexport.doc_from(rows, tl["total"] / fps, fps, f"{doc['dir'].name}.mp4", "timeline"),
+                              ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return out
+
+
+def cmd_fix(a) -> int:
+    doc = load(a.film)
+    want = [s for s in (a.shots or "").replace(" ", ",").split(",") if s]
+    if not want:
+        ch = fixer.changed_shots(doc)
+        if not ch:
+            say("no shot code changed since the last render or fix; name the shots: remotion fix <film> S3,S7")
+        else:
+            say(f"shots whose code changed: {', '.join(ch)}\n→ sh bin/studio remotion fix {doc['dir'].name} {','.join(ch)}")
+        return 2
+    t0 = time.time()
+    rec = fixer.fix(doc, want, log=say)
+    frames = sum(b - a0 for _, a0, b in F.ranges(doc, want))
+    counter.add(doc["dir"].name, "fix", frames)
+    say(f"✓ fixed {', '.join(rec['shots'])} in {time.time() - t0:.0f} s; previous video in {rec['prev']}")
+    if not a.no_mix:
+        master(doc)
+    return 0
+
+
+# ------------------------------------------------------------------ uses / wi
+def cmd_uses(a) -> int:
+    kit = U.kit_names()
+    bad = [n for n in a.names if n not in kit]
+    if bad:
+        raise F.RmError("bad", f"not in the kit: {', '.join(bad)}")
+    films = [F.film_dir(a.film)] if a.film != "--all" else [p.parent for p in (F.ROOT / "films").glob("*/film.json")]
+    for d in films:
+        try:
+            doc = F.load(d)
+        except F.RmError:
+            continue
+        for s, n in U.uses(doc["dir"] / "episode" / "shots.tsx", a.names).items():
+            if n:
+                say(f"{d.name} {s} {' '.join(n)}")
+    return 0
+
+
+def _voice_engine(doc: dict) -> str:
+    """episode.json voice.engine: "kokoro" is the free local voice; anything else is ElevenLabs (wi/voice.py)."""
+    try:
+        ep = json.loads((doc["dir"] / "episode" / "episode.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "elevenlabs"
+    return str((ep.get("voice") or {}).get("engine") or "elevenlabs").lower()
+
+
+def wi(doc: dict, script: str, args: list, check: bool = True) -> int:
+    """Run one What If step unchanged, from the stage (research R2). ElevenLabs keys are read by name only."""
+    rm = stage.build(doc["dir"], doc["slug"])
+    py = sys.executable
+    if script == "voice" and _voice_engine(doc) == "kokoro":    # the free voice: Kokoro with the library's Python
+        script = "take"
+        lib = Path(os.environ.get("STUDIO_LIB") or HERE.parents[1] / "lib" / "lemo-opuscar")
+        if (lib / ".venv" / "bin" / "python").is_file():
+            py = str(lib / ".venv" / "bin" / "python")
+        args = [x for x in args if x != "--force"]
+    if script == "stills":
+        cmd = ["node", str(HERE / "wi" / "stills.mjs"), doc["slug"], *args]
+    else:
+        cmd = [py, str(HERE / "wi" / f"{script}.py"), doc["slug"], *args]
+    env = dict(os.environ)
+    if script in ("sfx",) and os.environ.get("STUDIO_RM_PAID") != "1":
+        env.pop("ELEVENLABS_API_KEY", None)                   # sounds from the library only, unless paid runs are allowed
+    r = subprocess.run(cmd, cwd=rm, env=env)
+    if check and r.returncode:
+        raise F.RmError("check", f"{script} failed (exit {r.returncode})")
+    return r.returncode
+
+
+def cmd_wi(a) -> int:
+    if a.script not in WI:
+        raise F.RmError("bad", f"no step {a.script!r}; steps: {', '.join(WI)}")
+    doc = load(a.film)
+    if a.script == "voice" and "--yes" not in a.args and _voice_engine(doc) != "kokoro":
+        raise F.RmError("bad", "this voice uses ElevenLabs (paid): add --yes after the user agrees "
+                               "(or set episode.json voice.engine to \"kokoro\" for the free voice)")
+    args = [x for x in a.args if x != "--yes"]
+    return wi(doc, a.script, args, check=False)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="sh bin/studio remotion")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("new"); p.add_argument("film"); p.add_argument("--from", dest="source"); p.add_argument("--slug")
+    p = sub.add_parser("status"); p.add_argument("film", nargs="?")
+    p = sub.add_parser("build"); p.add_argument("film"); p.add_argument("--shots"); p.add_argument("--scale", type=float, default=0.25)
+    p.add_argument("--cpu", action="store_true", help="stills on the CPU (quick looks; not for the film)")
+    p = sub.add_parser("render"); p.add_argument("film"); p.add_argument("--fresh", action="store_true")
+    p.add_argument("--scale", type=float, default=1); p.add_argument("--no-mix", action="store_true")
+    p = sub.add_parser("fix"); p.add_argument("film"); p.add_argument("shots", nargs="?"); p.add_argument("--no-mix", action="store_true")
+    p = sub.add_parser("uses"); p.add_argument("film"); p.add_argument("names", nargs="+")
+    p = sub.add_parser("frames"); p.add_argument("film"); p.add_argument("job")
+    p = sub.add_parser("wi"); p.add_argument("film"); p.add_argument("script"); p.add_argument("args", nargs=argparse.REMAINDER)
+    a = ap.parse_args(argv)
+    try:
+        return {"new": cmd_new, "status": cmd_status, "build": cmd_build, "render": cmd_render, "fix": cmd_fix,
+                "uses": cmd_uses, "wi": cmd_wi, "frames": cmd_frames}[a.cmd](a)
+    except F.RmError as e:
+        print(f"✗ {e.message}", file=sys.stderr)
+        return e.exit
+
+
+if __name__ == "__main__":
+    sys.exit(main())

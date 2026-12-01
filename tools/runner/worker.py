@@ -104,6 +104,14 @@ def compact_env(environ=None) -> dict:
 
 
 # ---------- runners ----------
+
+def _engine_of(film_dir) -> str:
+    """film.json → engine of a film folder: "page" (no file), "ae" or "remotion" (specs/032, 044)."""
+    try:
+        return json.loads((Path(film_dir) / "film.json").read_text(encoding="utf-8")).get("engine") or "page"
+    except (OSError, ValueError, AttributeError):
+        return "page"
+
 class LocalRunner:
     """The agent as a child process in the job folder. No sandbox: only for tests and trusted machines."""
     name = "local"
@@ -618,7 +626,8 @@ class Worker:
                         except OSError:
                             pass
                     return shutil.copy2(a, b)
-                skip = ("*.lock", ".shots") if inp.get("target") == "sound" else ("*.lock", ".shots", "out")
+                rm = _engine_of(src) == "remotion"      # specs/044: a Remotion fix splices into out/<slug>-raw.mp4
+                skip = ("*.lock", ".shots", ".rm") if inp.get("target") == "sound" or rm else ("*.lock", ".shots", "out")
                 shutil.copytree(src, dst, copy_function=link_or_copy,       # 037: a sound fix remixes onto out/render.mp4
                                 ignore=shutil.ignore_patterns(*skip))
             return {}, None
@@ -837,10 +846,21 @@ class Worker:
                     shutil.copy2(wf / name, lib / name)
             if (wf / "ae").is_dir():
                 shutil.copytree(wf / "ae", lib / "ae", dirs_exist_ok=True)
-            fix = wf / "out" / "fix.mp4"
+            fix, marks = wf / "out" / "fix.mp4", wf / "out" / "fix-shots.json"
+            if _engine_of(wf) == "remotion":          # specs/044 T033: the episode, the new raw and final, the marks
+                slug = json.loads((wf / "film.json").read_text(encoding="utf-8")).get("slug") or film
+                shutil.copytree(wf / "episode", lib / "episode", dirs_exist_ok=True)
+                (lib / "out").mkdir(exist_ok=True)
+                for name in (f"{slug}-raw.mp4", "build.json"):
+                    if (wf / "out" / name).is_file():
+                        (lib / "out" / name).unlink(missing_ok=True)       # a new file: links elsewhere keep the old one
+                        shutil.copy2(wf / "out" / name, lib / "out" / name)
+                fix, marks = wf / "out" / f"{slug}-final.mp4", wf / "out" / "shots.json"
+                old_fin = lib / "out" / fix.name
+                if fix.is_file() and old_fin.is_file() and os.path.samefile(fix, old_fin):
+                    fix = wf / "out" / ".none"        # still the linked old file: this run made no new film
             replaced = None
             if fix.is_file():
-                marks = wf / "out" / "fix-shots.json"
                 replaced = shotnotes.replace_video(lib, fix, marks if marks.is_file() else None)
             got = shotnotes.merge_lot_replies(lib, wf, j["id"])
             shotnotes.end_lot(lib, j["id"])

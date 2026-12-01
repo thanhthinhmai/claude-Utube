@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-ENGINES = ("page", "ae")
+ENGINES = ("page", "ae", "remotion")        # specs/044: remotion = second form of the web engine
 SHOT_ENGINES = ("ae", "blender")        # specs/038: engines one shot of an AE film can use
 SHOT_ID = re.compile(r"S([0-9]{1,3}[A-Z]?)")
 # specs/038 data-model.md "Shot plan": allowed values of each shot_plan field
@@ -171,6 +171,9 @@ def engine(film_dir) -> str:
 def require_ae(film_dir) -> dict:
     """The AE film's film.json, or FilmError naming the engine the film uses (FR-002)."""
     doc = load(film_dir)
+    if doc["engine"] == "remotion":
+        raise FilmError("not_ae", f"{Path(film_dir).name} is a Remotion film (engine \"remotion\"), not After Effects; "
+                                  "use sh bin/studio remotion build|render|fix for it")
     if doc["engine"] != "ae":
         raise FilmError("not_ae", f"{Path(film_dir).name} is drawn by the web page engine (engine \"{doc['engine']}\"), "
                                   "not After Effects; use sh bin/studio render for it")

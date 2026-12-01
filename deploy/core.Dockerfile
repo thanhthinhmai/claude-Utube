@@ -36,11 +36,14 @@ WORKDIR /home/studio/claude-Utube
 COPY --chown=studio:studio bin/ bin/
 COPY --chown=studio:studio library.lock ./
 COPY --chown=studio:studio tools/requirements-*.txt tools/
+COPY --chown=studio:studio tools/remotion/package.json tools/remotion/package-lock.json tools/remotion/
 RUN sh bin/studio setup || true \
     && test -f lib/lemo-opuscar/AGENTS.md \
     && sh bin/studio deps voice music \
     && sh bin/studio deps learn --extra \
     && sh bin/studio deps online \
+    && (cd tools/remotion && npm ci --omit=dev --no-audit --no-fund --loglevel=error \
+        && rm -rf node_modules/@remotion/compositor-linux-x64-musl) \
     && rm -f lib/lemo-opuscar/core/tts/*.onnx lib/lemo-opuscar/core/tts/*.bin \
     && rm -rf /home/studio/.cache/huggingface /home/studio/.cache/pip /home/studio/.cache/uv /home/studio/.npm
 

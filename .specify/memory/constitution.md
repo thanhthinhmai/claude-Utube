@@ -35,13 +35,15 @@ Các lệnh `/speckit-plan`, `/speckit-analyze` và `/speckit-converge` đều k
 
 ### VII. Ba bộ máy dựng hình, trộn theo shot cho phim nhân vật
 - Xưởng có **ba** bộ máy dựng hình chính thức:
-  - **Trang web dựng bằng code** (bộ máy đầu tiên, specs/019): giữ cho các phim và phong cách đang dùng nó.
+  - **Trang web dựng bằng code** (bộ máy đầu tiên, specs/019): giữ cho các phim và phong cách đang dùng nó. Bộ máy này có hai dạng, cùng là code React/HTML của xưởng dựng bằng Chrome trên GPU:
+    - **Trang phim** (`engine: "page"`): trang HTML của thư viện và bộ dựng của phong cách.
+    - **Remotion** (`engine: "remotion"`, từ 2026-12-01, specs/044): bộ dựng chung ở `tools/remotion/kit/`, mỗi shot một component, sửa và dựng lại được từng shot theo khung.
   - **Adobe After Effects** (từ 2026-11-23): dự án AE do script ExtendScript của xưởng sinh ra, dựng bằng hàng đợi render của chính AE (AE để mở giữa các lượt). Đây là hướng chính cho cận, biểu cảm, thoại và đồ hoạ chữ của phim hoạt hình nhân vật.
   - **Blender** (từ 2026-11-26, specs/038): bối cảnh 3D do script Python của xưởng sinh ra, dựng trên GPU. Dùng cho cảnh rộng có không gian, máy đi hay vòng quanh, đám đông, ánh sáng và bóng đổ.
-- Phim hoạt hình nhân vật (`engine: "ae"`) được trộn After Effects và Blender **theo từng shot**; mỗi shot ghi bộ máy của nó. Phim trang web chỉ dùng một bộ máy, không trộn.
+- Phim hoạt hình nhân vật (`engine: "ae"`) được trộn After Effects và Blender **theo từng shot**; mỗi shot ghi bộ máy của nó. Phim trang web (cả hai dạng) chỉ dùng một bộ máy, không trộn; phim Remotion **KHÔNG** có shot After Effects.
 - Nhân vật của phim trộn có **một** bản code (rig AE đã duyệt ở Cast); shot Blender dùng lớp nhân vật do chính rig đó xuất.
 - Mọi hình của mọi bộ máy **PHẢI** do code của xưởng hoặc do Claude Code viết sinh ra. **KHÔNG ĐƯỢC** dùng mô hình AI tạo ảnh hay video.
-- After Effects là phần mềm thương mại của người dùng; Blender là phần mềm miễn phí người dùng tự cài. Xưởng **KHÔNG ĐƯỢC** cài, tải, đóng gói, phân phối, bẻ khoá hay mua thay. Thiếu bộ máy nào thì báo rõ, không âm thầm đổi shot sang bộ máy khác.
+- After Effects là phần mềm thương mại của người dùng; Blender là phần mềm miễn phí người dùng tự cài. Xưởng **KHÔNG ĐƯỢC** cài, tải, đóng gói, phân phối, bẻ khoá hay mua thay. Remotion là gói npm ghim bản 4.x, xưởng được đóng gói nó theo Remotion License (miễn phí cho cá nhân và tổ chức ≤ 3 người; xưởng là bản nội bộ); xưởng **KHÔNG ĐƯỢC** mua, cấp hay giả lập giấy phép Remotion thay ai, và lên bản có điều khoản mới phải đi spec-kit. Thiếu bộ máy nào thì báo rõ, không âm thầm đổi shot sang bộ máy khác.
 - Thêm bộ máy thứ tư chỉ khi có lý do ghi trong "Complexity Tracking" và được người dùng duyệt.
 
 ### VIII. Học phong cách bằng đo, không bằng cảm nhận
@@ -62,7 +64,7 @@ Các lệnh `/speckit-plan`, `/speckit-analyze` và `/speckit-converge` đều k
   - Video **PHẢI** bị xoá khi học xong (đạt, dừng hoặc lỗi). Chỉ giữ số đo và vài khung hình làm bằng chứng cho bản phong cách.
   - Chủ xưởng chịu rủi ro pháp lý (điều khoản YouTube, bản quyền). Nên hỏi luật sư trước khi mở cho công chúng.
 - Phim làm ra chỉ học **phong cách**. Câu chuyện, nhân vật, giọng đọc và nhạc **PHẢI** là của mình. Không nêu tên kênh tham chiếu trong phim.
-- Tài sản bên thứ ba (font, hình, nhạc, mô hình, dữ liệu) chỉ dùng loại có giấy phép rõ ràng (CC0, CC BY, OFL, MIT) và **PHẢI** ghi vào `CREDITS`.
+- Tài sản bên thứ ba (font, hình, nhạc, mô hình, dữ liệu) chỉ dùng loại có giấy phép rõ ràng (CC0, CC BY, OFL, MIT) và **PHẢI** ghi vào `CREDITS`. Phần mềm có giấy phép riêng được nêu tên trong hiến pháp (Remotion, nguyên tắc VII) cũng ghi vào `CREDITS` cùng điều khoản.
 - Không commit secret, API key hay file media nặng vào repo.
 
 ## Phần mềm hệ thống
@@ -85,9 +87,10 @@ Các lệnh `/speckit-plan`, `/speckit-analyze` và `/speckit-converge` đều k
 - Hiến pháp này có hiệu lực cao hơn mọi hướng dẫn khác trong dự án.
 - Muốn sửa hiến pháp thì phải ghi lý do, được người dùng duyệt và tăng số phiên bản.
 
-**Version**: 4.0.0 | **Ratified**: 2026-11-05 | **Last Amended**: 2026-11-26
+**Version**: 4.1.0 | **Ratified**: 2026-11-05 | **Last Amended**: 2026-12-01
 
 ### Lịch sử sửa đổi
+- 4.1.0: Nguyên tắc VII: Remotion là dạng thứ hai của bộ máy "trang web dựng bằng code" (vẫn ba bộ máy), phim Remotion không trộn AE; xưởng được đóng gói Remotion 4.x theo Remotion License (bản nội bộ), không mua hay giả lập giấy phép thay ai. Mục bản quyền cho phép phần mềm có giấy phép riêng được nêu tên trong hiến pháp. Người dùng chọn "cách A" ngày 2026-12-01 (specs/044).
 - 4.0.0: Đổi nguyên tắc VII thành "Ba bộ máy dựng hình, trộn theo shot cho phim nhân vật": thêm Blender (người dùng tự cài, dựng trên GPU); phim hoạt hình nhân vật trộn After Effects và Blender theo từng shot, một bản code nhân vật; mọi hình bằng code, không AI tạo ảnh; sửa chữ `aerender` thành hàng đợi render của AE. Người dùng chọn "Trộn theo cảnh" ngày 2026-11-26 (specs/038).
 - 3.0.0: Đổi nguyên tắc VII từ "Một bộ máy dựng hình" thành "Hai bộ máy dựng hình, mỗi phim một bộ": thêm Adobe After Effects làm bộ máy chính thức thứ hai (phần mềm thương mại của người dùng, xưởng không cài hay mua thay), mỗi phim dùng đúng một bộ máy.
 - 2.2.0: Thêm mục "Phần mềm hệ thống": xưởng không tự cài phần mềm hệ thống; ngoại lệ cho app desktop bật tính năng của hệ điều hành (WSL2) khi người dùng bấm và đồng ý quyền quản trị.

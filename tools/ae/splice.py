@@ -87,7 +87,7 @@ def frame_count(video) -> int:
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
                         "stream=nb_read_packets", "-of", "csv=p=0", str(video)], capture_output=True, text=True)
     try:
-        return int(r.stdout.strip())
+        return int(r.stdout.strip().split(",")[0])    # some muxers (Remotion) print "120," with an empty field
     except ValueError:
         return -1
 

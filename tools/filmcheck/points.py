@@ -64,6 +64,9 @@ def fingerprint(film_dir: Path, point: str) -> str:
         return animatic_fingerprint(d)
     if point == "camera":
         return camera_fingerprint(d)
+    if point == "mix" and is_remotion(d):           # specs/044: the master and its loudness report
+        fin = rm_final(d)
+        return _hash(d, ([fin] if fin else []) + [d / "out" / "report.json"])
     files = {"script": ["SCRIPT.md", "SOURCES.md"], "mix": ["mix.json", "out/mix.wav"],
              "publish": ["publish/pack.json"]}[point]
     if point == "mix" and is_ae(d):                 # specs/037: the sound plan and its notes are part of the mix point
@@ -195,6 +198,39 @@ def _save(film_dir: Path, fn) -> dict:
     return report.update(Path(film_dir), put)["reviews"]
 
 
+def is_remotion(film_dir) -> bool:
+    from ae import film as filmdoc
+    return filmdoc.engine(film_dir) == "remotion"
+
+
+def rm_final(d: Path):
+    """out/<slug>-final.mp4 of a Remotion film (the master), or None."""
+    try:
+        slug = json.loads((d / "film.json").read_text(encoding="utf-8")).get("slug") or d.name
+    except (OSError, ValueError, AttributeError):
+        slug = d.name
+    p = d / "out" / f"{slug}-final.mp4"
+    return p if p.is_file() else None
+
+
+def rm_mix_problems(d: Path) -> list:
+    """specs/044 FR-017: the master exists, its loudness was measured, and it is newer than the voice, music, effects
+    and episode.json."""
+    fin = rm_final(d)
+    if fin is None:
+        return ["there is no master yet (sh bin/studio remotion render <film>)"]
+    try:
+        rep = json.loads((d / "out" / "report.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        rep = {}
+    why = [] if isinstance(rep, dict) and rep.get("lufs") is not None else ["out/report.json has no loudness"]
+    srcs = sorted((d / "public").glob("*.wav")) + [d / "episode" / "episode.json"]
+    newer = [p for p in srcs if p.is_file() and p.stat().st_mtime > fin.stat().st_mtime]
+    if newer:
+        why.append(f"the master is older than {newer[0].relative_to(d).as_posix()}: render again")
+    return why
+
+
 def narrated(film_dir: Path) -> bool:
     d = Path(film_dir)
     if (report.load(d).get("script") or {}).get("verdict") == "skipped":
@@ -205,6 +241,8 @@ def narrated(film_dir: Path) -> bool:
 def reached(film_dir: Path, point: str) -> bool:
     """The point's work exists, so it can be reviewed."""
     d = Path(film_dir)
+    if point in ("voice", "mix") and is_remotion(d):     # specs/044 FR-017
+        return (d / "public" / "voice.wav").is_file() if point == "voice" else rm_final(d) is not None
     return {"script": (d / "SCRIPT.md").is_file(),
             "voice": (d / "voices").is_dir() and any((d / "voices").glob("*.wav")),
             "shots": tiers.load_tier(d, "shots") is not None,
@@ -368,6 +406,8 @@ def checks_pass(film_dir: Path, point: str) -> list:
         why = [f"no camera options or still for: {', '.join(miss)} (sh bin/studio camera suggest|stills {d.name})"] if miss else []
         why += [f"{s}: {len(ns)} open camera note(s)" for s, ns in camnotes.open_notes(d).items()]
         return why
+    if point == "mix" and is_remotion(d):
+        return rm_mix_problems(d)
     if point == "mix":
         mix = d / "out" / "mix.wav"
         if not mix.is_file():

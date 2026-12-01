@@ -157,7 +157,19 @@ def run(film_dir: Path, lib, say=print) -> dict:
         json.dump({"frames": frames, "out": str(out), "w": 960, "h": 540, "motion": mframes}, fh)
         job = fh.name
     try:
-        got = _node([HERE / "shots.mjs", d, job], timeout=7200)
+        if inp.get("engine") == "remotion":         # specs/044: Remotion draws the frames, the page only measures them
+            from filmcheck import rmfilm
+            try:
+                drawn = rmfilm.frames(d, {"frames": frames, "motion": mframes, "out": str(out), "w": 960})
+            except RuntimeError as e:
+                raise ShotError(f"Remotion could not draw the frames: {e}") from None
+            with open(job, "w") as fh:
+                json.dump({"frames": drawn["frames"], "motion": drawn["motion"], "out": str(out), "w": 960, "h": 540,
+                           "given": True}, fh)
+            got = _node([HERE / "shots.mjs", d, job], timeout=7200)
+            got.update(mode=drawn["mode"], renderer=drawn["renderer"])
+        else:
+            got = _node([HERE / "shots.mjs", d, job], timeout=7200)
         for f in got["frames"]:                          # specs/021: the shared focus measure
             try:
                 f["focus"] = focus.measure(f["file"])
@@ -214,6 +226,12 @@ def preview(film_dir: Path, lib, ids: list) -> list:
     frames = frames_for(shots, [k for k in inp.get("cards") or [] if inside(k)])   # only the cards of these shots
     out = d / ".check" / "shots"
     out.mkdir(parents=True, exist_ok=True)
+    if inp.get("engine") == "remotion":             # specs/044
+        from filmcheck import rmfilm
+        try:
+            return [str(Path(f["file"]).relative_to(d)) for f in rmfilm.frames(d, {"frames": frames, "out": str(out), "w": 960})["frames"]]
+        except RuntimeError as e:
+            raise ShotError(str(e)) from None
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
         json.dump({"frames": frames, "out": str(out), "w": 960, "h": 540}, fh)
         job = fh.name
