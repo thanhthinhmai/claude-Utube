@@ -12,9 +12,11 @@ TIERS = ("voice", "plan", "shots", "render", "final")
 EXCEPTABLE = ("flat", "dark", "blown", "still", "shot_long", "text_over_subtitle", "blurred",   # blurred: specs/021
               "craft_action",   # specs/027: the shot leaves the action share at the next qc plan
               "depth_close", "depth_shallow", "card_angle",   # specs/038: qc depth, by the user only (FR-014)
-              "cam_zoom", "cam_dir", "cam_ease", "cam_parallax", "cam_transition")   # specs/039: qc camera (FR-019)
+              "cam_zoom", "cam_dir", "cam_ease", "cam_parallax", "cam_transition",   # specs/039: qc camera (FR-019)
+              "motion")   # specs/045: the motion gate, the whole film (shot "*"), by the user only (FR-020)
 DEPTH_RULES = ("depth_close", "depth_shallow", "card_angle")
 CAMERA_RULES = ("cam_zoom", "cam_dir", "cam_ease", "cam_parallax", "cam_transition")
+FILM_RULES = ("motion",)          # excepted for the whole film only: shot "*"
 SKIP_DIRS = {"out", "stills", "publish", ".check", "node_modules", "compare"}   # as tools/render/lib.mjs; compare/: specs/023 sheets
 SKIP_SUFFIX = (".mp4", ".log", ".pyc")
 SKIP_NAMES = {"checks.json", "CHECKS.md", "qc-exceptions.json", ".job", ".job.out", "mix.json"}   # .job: the job id is not the film (specs/023); mix.json: the mix is not the picture (specs/026)
@@ -124,17 +126,22 @@ def add_exception(film_dir: Path, shot: str, rule: str, reason: str) -> dict:
     if rule in CAMERA_RULES and os.environ.get("STUDIO_JOB"):
         raise TierError(f"\"{rule}\" is excepted by the user only, never inside a job (specs/039 FR-019): build the shot "
                         "with the chosen camera, or ask the user")
+    if rule in FILM_RULES and os.environ.get("STUDIO_JOB"):
+        raise TierError(f"\"{rule}\" is waived by the user only, never inside a job (specs/045 FR-020): add motion to "
+                        "the weak shots, or ask the user")
+    if rule in FILM_RULES and shot != "*":
+        raise TierError(f"\"{rule}\" is waived for the whole film: use the shot \"*\"")
     if not reason:
         raise TierError("an exception needs a reason (--reason \"…\")")
     if len(reason) > REASON_MAX:
         raise TierError(f"the reason is {len(reason)} characters; at most {REASON_MAX}")
-    ids = shot_ids(film_dir)
+    ids = shot_ids(film_dir) if rule not in FILM_RULES else {"*"}
     if ids is None:
         raise TierError("no shot list yet: run sh bin/studio qc plan <film> first")
     if shot not in ids:
         raise TierError(f"no shot \"{shot}\" in the film's shot list (window.SHOTS)")
     exc = [e for e in load_exceptions(film_dir) if not (e.get("shot") == shot and e.get("rule") == rule)]
-    e = {"shot": shot, "rule": rule, "reason": reason, "at": now(), **({"by": "user"} if rule in DEPTH_RULES + CAMERA_RULES else {})}
+    e = {"shot": shot, "rule": rule, "reason": reason, "at": now(), **({"by": "user"} if rule in DEPTH_RULES + CAMERA_RULES + FILM_RULES else {})}
     exc.append(e)
     report._write(Path(film_dir) / EXC_FILE, json.dumps(exc, ensure_ascii=False, indent=1))
     return e

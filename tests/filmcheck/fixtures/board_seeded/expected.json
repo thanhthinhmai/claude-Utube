@@ -1,0 +1,17 @@
+{"about": "Board seeded film (specs/045 T054, SC-003/SC-004). Faults put in on purpose; the Board must catch ≥ 90 %. `by: machine` faults are caught by the studio on any build (tests/filmcheck/test_board_seeded.py); `by: claude` faults need a real build (AE + Blender) and Claude's look at the stills — see quickstart.md 'Board seeded film'.",
+ "faults": [
+  {"id": "f01", "shots": ["S1", "S2"], "item": "same_size_angle", "by": "machine", "seeded": "S1 and S2 both med at eye level"},
+  {"id": "f02", "shots": ["S6", "S7"], "item": "same_size_angle", "by": "machine", "seeded": "S6 and S7 both med, high angle"},
+  {"id": "f03", "shots": ["S4"], "item": "little_text", "by": "machine", "seeded": "four text layers in CU.shot4"},
+  {"id": "f04", "shots": ["S3"], "item": "float_or_shadow", "by": "machine", "seeded": "the cup floats with no contact shadow (blender/check/S3.json)"},
+  {"id": "f05", "shots": ["S3"], "item": "enough_objects", "by": "machine", "seeded": "a wide kitchen with 12 things"},
+  {"id": "f06", "shots": ["S3"], "item": "light_source", "by": "machine", "seeded": "area light Key with no lamp or window near it"},
+  {"id": "f07", "shots": ["S8"], "item": "light_source", "by": "machine", "seeded": "point light Fill with no visible source"},
+  {"id": "f08", "shots": ["S2"], "item": "perspective", "by": "claude", "seeded": "on a real build: the desk drawn on a second horizon"},
+  {"id": "f09", "shots": ["S4"], "item": "hands_face_hero", "by": "claude", "seeded": "on a real build: the hero's face behind the caption box"},
+  {"id": "f10", "shots": ["S6", "S7"], "item": "continuity", "by": "claude", "seeded": "on a real build: the hero walks left in S6, right in S7"},
+  {"id": "f11", "shots": ["S7"], "item": "our_character", "by": "claude", "seeded": "on a real build: the second person is not a Cast rig"},
+  {"id": "f12", "shots": ["S1"], "item": "depth", "by": "claude", "seeded": "on a real build: flat colour background, no foreground or middle"}],
+ "clean": ["S5"],
+ "fg_blur_share": [1, 3],
+ "build_seconds_per_shot_max": 15}

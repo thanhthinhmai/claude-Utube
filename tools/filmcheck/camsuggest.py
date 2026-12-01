@@ -473,6 +473,9 @@ def suggest(d: Path, style: str = None, refset: str = None, shots=None, keep_oth
                     out["shots"][s] = olds[s]
                 continue
             row = options_for(s, plans.get(s) or {}, durs[s], lib)
+            if doc.get("method") == "whatif":
+                for o in row["options"]:
+                    whatif_defaults(o)
             prev = (olds.get(s) or {}).get("choice")
             ns = {o["n"] for o in row["options"]}
             if prev and prev.get("n") in ns and prev.get("source") != "auto":
@@ -485,6 +488,8 @@ def suggest(d: Path, style: str = None, refset: str = None, shots=None, keep_oth
 
 
 CAM_KEYS = ("size", "move", "start", "zoom_pct", "rate_pct_s", "ease", "ease_ae", "drift_px", "transition")
+PLAN_MOVE = {"run-in": "push", "follow": "pan"}
+NEW_KEYS = ("runin_p", "path", "path_len", "lag", "float", "hits", "seed", "source", "evidence")   # specs/045, only when set
 
 
 def _write_film(d: Path, fn):
@@ -503,6 +508,7 @@ def _write_film(d: Path, fn):
 
 def camera_block(opt: dict) -> dict:
     b = {k: opt.get(k) for k in CAM_KEYS}
+    b.update({k: opt[k] for k in NEW_KEYS if opt.get(k) is not None})
     if opt.get("by_user_request"):
         b["by_user_request"] = True
     return b
@@ -527,7 +533,7 @@ def choose(d: Path, sid: str, n: int, by: str = "owner", source: str = "user") -
         def put(raw):
             sp = raw.setdefault("shot_plan", {}).setdefault(sid, {})
             sp["camera"] = camera_block(opt)
-            sp["move"] = opt["move"]
+            sp["move"] = PLAN_MOVE.get(opt["move"], opt["move"])   # the plan's move keeps its specs/038 names
         _write_film(d, put)
         shotnotes.write_atomic(opath(d), _dump(o))
     return {"shot": sid, "choice": row["choice"], "camera": camera_block(opt)}
@@ -595,3 +601,122 @@ def line(sid: str, opt: dict, chosen: bool) -> str:
     pick = "▶" if chosen else " "
     return (f"{pick}{sid:<4} {opt['n']}{mark} {opt['size']:<6} {opt['move']:<6} {opt['zoom_pct']:+.1f}% ease {e} "
             f"drift {dr}{ref}" + (f"  ! {opt['note']}" if opt.get("note") else ""))
+
+
+# ---------- specs/045 US2: the moves learned from the Remotion films ----------
+FLOAT_DEFAULT = 0.25
+
+
+def whatif_defaults(opt: dict) -> dict:
+    """A What If film's option (user rule, contracts/camera-block.md): a push already moves on frame 0 (run-in) and
+    every camera holds a small hand-held float. The film maker's own block (ref "film") and a block asked for by the
+    user are left as they are."""
+    if opt.get("ref") == "film" or opt.get("by_user_request"):
+        return opt
+    if opt.get("move") == "push":
+        opt["move"] = "run-in"
+        opt["runin_p"] = 1.6
+    if opt.get("float") is None:
+        opt["float"] = {"amp": FLOAT_DEFAULT}
+    opt.setdefault("source", "evidence" if opt.get("ref_frames") else "user-rule")
+    if opt["source"] == "evidence":
+        opt["evidence"] = opt["ref_frames"]
+    return opt
+
+
+def cue_ids(d: Path) -> set:
+    try:
+        return {c.get("id") for c in json.loads((Path(d) / "sound" / "plan.json").read_text())["cues"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
+def validate(d: Path, sid: str, block: dict, dur: float = None) -> list:
+    """Problems of a camera block (contracts/camera-block.md): the fields, then hits whose cue the sound plan lacks."""
+    sys.path.insert(0, str(HERE.parent))
+    from ae import campath
+    why = campath.check(block, dur)
+    have = cue_ids(d) if block.get("hits") else set()
+    for h in block.get("hits") or []:
+        if isinstance(h, dict) and h.get("cue") not in have:
+            why.append(f"{sid}: hit cue {h.get('cue')} is not in sound/plan.json")
+    return why
+
+
+def exposed(block: dict, dur: float, bounds=None) -> dict:
+    """Does the move (path + float + shakes) leave the drawn picture? Worked out in Python before any build:
+    {"frames": n exposed, "first": t, "fix": advice} or {} when it stays inside."""
+    sys.path.insert(0, str(HERE.parent))
+    from ae import campath
+    if not block or not block.get("start"):
+        return {}
+    probe = dict(block, seed=block.get("seed") or 1,
+                 hits=[dict(h, t=h.get("t", 0.0)) for h in block.get("hits") or []])
+    fr = campath.frames(probe, W, H, dur, 30)
+    bad = campath.exposed(fr, W, H, bounds)
+    if not bad:
+        return {}
+    amp = (block.get("float") or {}).get("amp") if block.get("float") else None
+    need = campath.margin_scale(block)
+    fix = (f"lower float.amp (now {amp}) or " if amp else "") + \
+        f"start at scale ≥ {need:.3f} or draw a wider plate (overscan)"
+    return {"frames": len(bad), "first": fr[bad[0]][0], "fix": fix}
+
+
+def _set_cam(d: Path, sid: str, fn) -> dict:
+    """Change the chosen camera block of one shot (film.json, checked) and the chosen option (options.json)."""
+    d = Path(d)
+    doc = _require(d)
+    if sid not in doc["shots"]:
+        raise CameraError(f"{sid} is not a shot of this film")
+    cam = ((doc.get("shot_plan") or {}).get(sid) or {}).get("camera")
+    if not cam:
+        raise CameraError(f"{sid} has no chosen camera: run `sh bin/studio camera choose {d.name} {sid} <n>` first")
+    out = {}
+
+    def put(raw):
+        c = raw["shot_plan"][sid]["camera"]
+        fn(c)
+        out.update(c)
+    _write_film(d, put)
+    why = validate(d, sid, out)
+    with shotnotes.locked(opath(d)):
+        o = load(d)
+        row = ((o or {}).get("shots") or {}).get(sid)
+        if row:
+            opt = next((x for x in row["options"] if x["n"] == (row.get("choice") or {}).get("n")), None)
+            if opt is not None:
+                for k in NEW_KEYS:
+                    opt.pop(k, None)
+                opt.update({k: out[k] for k in NEW_KEYS if k in out})
+                shotnotes.write_atomic(opath(d), _dump(o))
+    return {"shot": sid, "camera": out, "problems": why}
+
+
+def set_float(d: Path, sid: str, amp) -> dict:
+    """`camera float <film> S# <amp|off>`: the hand-held float of one shot (% of the width, 0–1)."""
+    def fn(c):
+        if amp is None:
+            c["float"] = False
+        else:
+            c["float"] = {"amp": float(amp)}
+    return _set_cam(d, sid, fn)
+
+
+def set_hit(d: Path, sid: str, cue: str, kind: str = None, amp: float = None, decay: float = None) -> dict:
+    """`camera hit <film> S# <cue> shake|flash [--amp --decay] | off`: anchor a shake or a flash to a sound cue."""
+    if kind is not None and cue not in cue_ids(d):
+        raise CameraError(f"{cue} is not a cue of sound/plan.json (sh bin/studio sound plan {Path(d).name})")
+
+    def fn(c):
+        hits = [h for h in c.get("hits") or [] if h.get("cue") != cue]
+        if kind is not None:
+            h = {"cue": cue, "kind": kind}
+            if kind == "shake":
+                h.update(amp=0.6 if amp is None else float(amp), decay=0.25 if decay is None else float(decay))
+            hits.append(h)
+        if hits:
+            c["hits"] = hits
+        else:
+            c.pop("hits", None)
+    return _set_cam(d, sid, fn)

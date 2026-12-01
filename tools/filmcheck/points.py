@@ -7,12 +7,13 @@ from pathlib import Path
 
 from filmcheck import report, tiers
 
-POINTS = ("script", "cast", "camera", "voice", "animatic", "shots", "mix", "publish")
+POINTS = ("script", "cast", "camera", "board", "voice", "animatic", "shots", "mix", "publish")
 DEFAULT_ON = ["script", "shots"]
 AE_ON = ("cast", "camera", "animatic")  # on by default for After Effects films unless turned off (specs/034, 035, 039)
-STEP = {"script": "Script", "cast": "Cast", "camera": "Camera", "voice": "Voice", "animatic": "Animatic", "shots": "Shots", "mix": "Mix",
+STEP = {"script": "Script", "cast": "Cast", "camera": "Camera", "board": "Board", "voice": "Voice", "animatic": "Animatic", "shots": "Shots", "mix": "Mix",
         "publish": "Publish"}
-AE_ONLY = ("cast", "camera", "animatic")  # skipped for web page films
+AE_ONLY = ("cast", "camera", "board", "animatic")  # skipped for web page films
+WHATIF_ON = ("board",)                  # specs/045: on by default only for AE films made the What If way (film.json method)
 WEB_ONLY = ("shots",)                   # skipped for AE films: they review the animatic (specs/035 R10)
 LOCKED = {"approved", "waiting"}            # a point in these states cannot be turned on or off (data-model)
 
@@ -64,6 +65,9 @@ def fingerprint(film_dir: Path, point: str) -> str:
         return animatic_fingerprint(d)
     if point == "camera":
         return camera_fingerprint(d)
+    if point == "board":                            # specs/045
+        from filmcheck import board
+        return board.fingerprint(d)
     files = {"script": ["SCRIPT.md", "SOURCES.md"], "mix": ["mix.json", "out/mix.wav"],
              "publish": ["publish/pack.json"]}[point]
     if point == "mix" and is_ae(d):                 # specs/037: the sound plan and its notes are part of the mix point
@@ -166,10 +170,21 @@ def is_ae(film_dir: Path) -> bool:
     return filmdoc.engine(film_dir) == "ae"
 
 
+def whatif(film_dir: Path) -> bool:
+    """specs/045 R13: an AE film made after the What If method came (film.json "method": "whatif"); older films keep
+    the points they had, so they build and gate exactly as before (FR-017)."""
+    try:
+        return json.loads((Path(film_dir) / "film.json").read_text(encoding="utf-8")).get("method") == "whatif"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def _with_ae(film_dir: Path, on: list, off: list) -> list:
     """AE films have the cast point on unless it was turned off for the film (FR-002)."""
     if is_ae(film_dir):
         on = on + [p for p in AE_ON if p not in on and p not in off]
+        if whatif(film_dir):
+            on = on + [p for p in WHATIF_ON if p not in on and p not in off]
     return [p for p in POINTS if p in on]
 
 
@@ -212,7 +227,13 @@ def reached(film_dir: Path, point: str) -> bool:
             "publish": (d / "publish" / "pack.json").is_file(),
             "cast": _cast_reached(d),
             "camera": point == "camera" and (d / "camera" / "options.json").is_file() and not camera_missing(d),
+            "board": point == "board" and _board_reached(d),
             "animatic": point == "animatic" and _animatic_reached(d)}[point]
+
+
+def _board_reached(d: Path) -> bool:
+    from filmcheck import board
+    return board.reached(d)
 
 
 def _animatic_reached(d: Path) -> bool:
@@ -236,7 +257,7 @@ def skip_reason(film_dir: Path, point: str):
         return cast_skip_reason(film_dir)
     if point == "camera":
         return camera_skip_reason(Path(film_dir))
-    if point == "animatic" and not is_ae(film_dir):
+    if point in ("animatic", "board") and not is_ae(film_dir):
         return "not an After Effects film"
     if point in WEB_ONLY and is_ae(film_dir):
         return "AE films review the animatic"
@@ -315,9 +336,9 @@ def set_on(film_dir: Path, points, origin: str = None, pending: set = frozenset(
 
     def f(rv):
         rv["on"] = want
-        known = set(AE_ON) if chosen is True or is_ae(d) else set(chosen or ())
+        known = set(AE_ON + WHATIF_ON) if chosen is True or is_ae(d) else set(chosen or ())
         prev = list(rv.get("off") or [])
-        rv["off"] = [p for p in AE_ON if p not in want and (p in known or p in prev)]
+        rv["off"] = [p for p in AE_ON + WHATIF_ON if p not in want and (p in known or p in prev)]
         if origin:
             rv["from"] = origin
     return _save(d, f)["on"]
@@ -362,6 +383,9 @@ def checks_pass(film_dir: Path, point: str) -> list:
     if point == "animatic":
         from filmcheck import animatic
         return animatic.problems(d)
+    if point == "board":                            # specs/045 FR-004: no blocking item failing, every shot checked
+        from filmcheck import board
+        return board.problems(d)
     if point == "camera":
         from filmcheck import camnotes
         miss = camera_missing(d)
@@ -456,6 +480,8 @@ def gate(film_dir: Path, point: str) -> list:
     """[] when the step after this point may run; else the reasons, each with the command to run."""
     d = Path(film_dir)
     st = state(d, point)
+    if point == "board" and st == "not_reached":                 # specs/045 FR-006: the Board is on but not drawn yet
+        return [f"no Board yet (sh bin/studio board build {d.name}, then board check)"]
     if point == "camera" and st == "not_reached":                # specs/039: the style has a camera library
         miss = camera_missing(d)
         return [f"no camera options or stills yet for {', '.join(miss) if miss else 'this film'} "

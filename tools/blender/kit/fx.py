@@ -105,3 +105,64 @@ def ball(k, frm=(0, 0, 1.2), to=(0, 5, 3), t0: float = 0.5, t1: float = 1.2, r: 
         o.keyframe_insert("hide_render", frame=f)
         o.keyframe_insert("hide_viewport", frame=f)
     return o
+
+
+# ---------- specs/045 US3 (T044): still-camera plates that move ----------
+def _light(k, name=None):
+    for o in bpy.context.scene.objects:
+        if o.type == "LIGHT" and (o.name == name or (name is None and o.data.type != "SUN")):
+            return o
+    return None
+
+
+def flicker(k, light: str = None, seed: int = 7, depth: float = 0.35):
+    """A tired lamp: the light's energy dips for a few frames now and then (fxcurve.flicker, same every build)."""
+    from kit import fxcurve
+    o = _light(k, light)
+    if o is None:
+        raise ValueError("flicker: the shot has no lamp (only a sun) — add one with k.light(...) or name it")
+    e0 = o.data.energy
+    for f, m in enumerate(fxcurve.flicker(seed, k.frames, k.fps, depth), start=1):
+        o.data.energy = e0 * m
+        o.data.keyframe_insert("energy", frame=f)
+    return o
+
+
+def dust_beam(k, box=None, count: int = 120, seed: int = 11, r: float = 0.006, col: str = "#fff4d6"):
+    """Motes drifting slowly in a beam of light (box x0,x1,y0,y1,z0,z1 in metres, default a 1.5 m column in front
+    of the set's look point); keyed every 3rd frame, emissive so they read in the beam."""
+    from kit import fxcurve, mesh
+    lx, ly, lz = (k.objects.get("look") or (0, 0, 1.2))[:3]
+    box = box or (lx - 0.75, lx + 0.75, ly - 1.2, ly - 0.3, 0.4, 2.4)
+    mat = toon.mat("dust", col, emit=True)
+    path = fxcurve.dust(seed, count, k.frames, k.fps, box)
+    obs = [mesh.sphere(f"dust{i}", path[0][i], r, mat, outline=0, seg=6, layer="mid") for i in range(count)]
+    for f in range(0, k.frames, 3):
+        for i, o in enumerate(obs):
+            o.location = path[f][i]
+            o.keyframe_insert("location", frame=f + 1)
+    return obs
+
+
+def window_weather(k, kind: str = "snow", box=None, count: int = 300, seed: int = 5):
+    """Snow or rain falling behind a window (box behind the glass), keyed every frame (a flake wraps from the bottom
+    back to the top between two frames, never across one)."""
+    from kit import fxcurve, mesh
+    win = k.objects.get("window")
+    if box is None:
+        x, y, z = (win or (0, 4, 1.6))[:3]
+        box = (x - 1.6, x + 1.6, y + 0.3, y + 1.2, z - 1.2, z + 1.4)
+    mat = toon.mat("snow" if kind == "snow" else "rain", "#ffffff" if kind == "snow" else "#cfe3ff", emit=True)
+    path = fxcurve.weather(seed, count, k.frames, k.fps, box, kind)
+    size = 0.012 if kind == "snow" else 0.004
+    obs = []
+    for i in range(count):
+        o = mesh.sphere(f"{kind}{i}", path[0][i], size, mat, outline=0, seg=6, layer="bg")
+        if kind == "rain":
+            o.scale = (1, 1, 12)
+        obs.append(o)
+    for f in range(k.frames):
+        for i, o in enumerate(obs):
+            o.location = path[f][i]
+            o.keyframe_insert("location", frame=f + 1)
+    return obs

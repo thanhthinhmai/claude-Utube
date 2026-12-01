@@ -173,9 +173,38 @@ def _word_t(ws: list, word: str, end: bool = False):
     return None
 
 
+AFTER_WORD = (4, 6)        # specs/045 US5: a sound that illustrates a word sits 4–6 frames after it, 5 by default
+AFTER_DEFAULT = 5
+
+
+def after_word_rule(d: Path) -> bool:
+    """The 4–6 frames rule is on for What If films (film.json method: whatif); a cue with offset_frames always uses it."""
+    doc = _read(Path(d) / "film.json", {}) or {}
+    return doc.get("method") == "whatif"
+
+
+def _after_word(ws: list, word: str, fps: float, frames) -> tuple:
+    """(time in the line, offset frames used, warn) of a sound after `word`: end + 4–6 frames, never on the next word.
+    No gap of 4 frames before the next word → +4 and warn "no_gap" (it is not moved onto the speech)."""
+    want = re.sub(r"[^\w']", "", word or "").lower()
+    for i, w in enumerate(ws or []):
+        if re.sub(r"[^\w']", "", str(w[0])).lower() != want:
+            continue
+        end = float(w[2] if len(w) > 2 else w[1])
+        n = min(AFTER_WORD[1], max(AFTER_WORD[0], int(frames if frames is not None else AFTER_DEFAULT)))
+        nxt = float(ws[i + 1][1]) if i + 1 < len(ws) else None
+        if nxt is not None and end + n / fps >= nxt - 1e-9:
+            fit = math.ceil((nxt - end) * fps - 1e-9) - 1  # the last frame before the next word starts
+            if fit < AFTER_WORD[0]:
+                return end + AFTER_WORD[0] / fps, AFTER_WORD[0], "no_gap"
+            n = fit
+        return end + n / fps, n, None
+    return None, None, None
+
+
 # ---------- resolve ----------
-def _anchor_time(c: dict, tm: dict, t0: dict, ks, lines: dict, wds: dict):
-    """(time in film or None, why). Times are not yet rounded."""
+def _anchor_time(c: dict, tm: dict, t0: dict, ks, lines: dict, wds: dict, after: bool = False):
+    """(time in film or None, why). Times are not yet rounded. after: the specs/045 word rule (end + 4–6 frames)."""
     a = c.get("anchor") or {}
     shot = c["shot"]
     length = tm["frames"][shot] / tm["fps"]
@@ -196,6 +225,12 @@ def _anchor_time(c: dict, tm: dict, t0: dict, ks, lines: dict, wds: dict):
         if not ln:
             return None, f"line {a['line']} is gone"
         at = float(ln.get("at", 0))
+        if a.get("word") and (after or c.get("offset_frames") is not None):
+            wt, n, warn = _after_word(wds.get(a["line"]), a["word"], tm["fps"], c.get("offset_frames"))
+            if wt is None:
+                return None, f"word '{a['word']}' is not in line {a['line']} any more"
+            c["offset_used"], c["warn"] = n, warn
+            return at + wt, ""
         if a.get("word"):
             wt = _word_t(wds.get(a["line"]), a["word"], end=a.get("edge") == "end")
             if wt is None:
@@ -241,13 +276,16 @@ def resolve(d: Path, plan: dict = None, save: bool = False) -> dict:
     plan["profile"] = "style" if sfx else "default"
     plan["off"] = [s for s in tm["shots"] if s in set(plan.get("off") or [])]
     off = set(plan["off"])
+    after = after_word_rule(d)
     for c in plan["cues"]:
         c.pop("at", None)
         c.pop("why", None)
+        c.pop("warn", None)
+        c.pop("offset_used", None)
         if c["shot"] not in tm["frames"]:
             c.update(state="dropped", why=f"shot {c['shot']} is gone")
             continue
-        at, why = _anchor_time(c, tm, t0, ks, lines, wds)
+        at, why = _anchor_time(c, tm, t0, ks, lines, wds, after)
         if at is None:
             c.update(state="dropped", why=why)
             continue

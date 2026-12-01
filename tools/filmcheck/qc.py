@@ -351,6 +351,10 @@ def measure(d: Path, lib=None) -> dict:
                 warnings.append({"rule": "loudness_range", "measure": lra, "limit": f"{rng[0]:g}–{rng[1]:g}",
                                  "text": f"style: the loudness range is {lra:.1f} LU; the style's is {rng[0]:g}–{rng[1]:g} LU"})
     warnings += motion_warnings(d, mp4, shots, duration, measures)
+    from filmcheck import motionmeter                # specs/045 US4: the four motion numbers (FR-020)
+    mg, mp, mw = motionmeter.tier4(d, mp4)
+    measures["motion_gate"], warnings = mg, warnings + mw
+    problems += mp
     return {"pass": not problems, "narration": bool(nar), "duration": round(duration, 2), "measures": measures,
             "problems": problems, "warnings": warnings}
 

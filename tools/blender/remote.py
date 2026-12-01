@@ -127,7 +127,7 @@ def build(film_dir, req: dict, progress=None) -> dict:
                     t.extractall(frames, filter="data")
                 out["shots"][sh["id"]] = str(local.pack(frames, fps, dest / f"{name}.mp4"))
             else:
-                ext = {"render": ".mp4", "plate": ".png", "plan": ".json"}[kind]
+                ext = {"render": ".mp4", "plate": ".png", "plan": ".json", "check": ".json"}[kind]
                 target = dest / f"{name}{ext}" if kind == "render" else dest / f"{sh['id']}-{kind}{ext}"
                 shutil.move(str(got), target)
                 out["shots"][sh["id"]] = str(target)

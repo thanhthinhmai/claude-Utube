@@ -227,7 +227,31 @@ def animatic_block(d: Path, j: dict = None):
             "draft": {"url": f"animatic/draft.mp4?v={v}", "current": animatic.draft_current(d), "built_at": info.get("built_at"),
                       "seconds": info.get("seconds"), "prev": (a / "draft.prev.mp4").is_file()}
             if info and (a / "draft.mp4").is_file() else None,
-            "timing_base": timing.base(d), "can_undo": animatic.can_undo(d), "problems": animatic.problems(d)}
+            "timing_base": timing.base(d), "can_undo": animatic.can_undo(d), "problems": animatic.problems(d),
+            "motion": motion_block(d)}
+
+
+def motion_block(d: Path):
+    """specs/045 US4: the four numbers of the draft (animatic/motion.json), the gate, the waiver and the style's own
+    numbers to compare (my-styles/<s>/motion.json); None when nothing was measured and the film is not gated."""
+    from filmcheck import motionmeter as mm, stylerefs
+    r = mm.animatic_result(d)
+    gate = mm.blocks(d)
+    if r is None and not gate:
+        return None
+    style = None
+    try:
+        slug = stylerefs.slug_of(d)
+        style = json.loads((stylerefs.style_dir(d, slug) / "motion.json").read_text(encoding="utf-8"))["summary"] if slug else None
+    except (OSError, ValueError, KeyError):
+        style = None
+    out = {"gate": gate, "exempt": mm.exempt(d), "style": style, "thresholds": mm.THRESHOLDS, "measured": r is not None}
+    if r:
+        out.update({k: r[k] for k in ("mean", "still_pct", "shot_median", "weak", "weak_pct", "pass", "failed", "stale",
+                                      "mean_nocut", "measured_at")}, line=mm.line(r),
+                   shots={s: {"mean": x["mean"], "weak": x["weak"], "short": x["short"], "hint": x["hint"]}
+                          for s, x in r["shots"].items()})
+    return out
 
 
 def _sound_meta(d: Path) -> dict:
@@ -278,6 +302,33 @@ def camera_block(d: Path, pending: bool = False):
             "recommended": rec, "open_notes": open_n.get(sid, 0), "note": row.get("note"),
             "options": [{**{k: x.get(k) for k in keys}, "still": x.get("still"),
                          "ref_frames": x.get("ref_frames") or []} for x in opts]})
+    return out
+
+
+def board_block(d: Path, pending: bool = False):
+    """The Board panel of an AE film (specs/045 contracts/api.md); None for a page film or when the point is off."""
+    from filmcheck import board, boardcheck, points
+    try:
+        if not points.is_ae(d) or "board" not in points.load(d)["on"]:
+            return None
+    except Exception:                             # noqa: BLE001 — no film.json: not an AE film
+        return None
+    st = points.state(d, "board", pending)
+    out = {"state": {"ready": "waiting", "stale": "must_run_again"}.get(st, st), "board": None, "shots": [],
+           "items": {k: {"level": v[0], "machine": v[1], "what": v[2]} for k, v in boardcheck.all_items().items()},
+           "notes": None, "notes_base": None, "summary": "", "problems": [], "error": None}
+    try:
+        s = board.summary(d)
+        out["notes"], out["notes_base"], out["summary"] = board.notes_load(d), board.notes_base(d), board.notes_summary(d)
+        out["problems"] = board.problems(d)
+    except Exception as e:                        # noqa: BLE001 — a broken file: the panel says why
+        out["error"] = str(getattr(e, "message", e))[:300]
+        return out
+    out["board"] = {k: s[k] for k in ("state", "round", "sent_at", "fg_blur")}
+    for sid, r in s["shots"].items():
+        out["shots"].append({"id": sid, "state": r["state"], "still": r["still"], "missing": r.get("missing"),
+                             "block": r["block"], "remind": r["remind"], "pending": r["pending"], "items": r["items"],
+                             "open_notes": s["open_notes"].get(sid, 0)})
     return out
 
 
@@ -392,7 +443,8 @@ def view(j: dict) -> dict:
                          "reason": None if cat is not None else ("no scene table" if has_kit else "style has no kit")},
             "catalog": cat, "voices": voices() + [v["id"] for v in el_voices()], "voice_rows": voice_rows(),
             "voice_cost": voice_cost(d), "speakers": speaker_rows(d), "emotions": emotions(d), "narrator_voice": narrator_now(d), "mix_ranges": mix_ranges(d), "review": rv, "cast": cast_block(d),
-            "animatic": animatic_block(d, j), "sound": sound_block(d, sound_scope(j)), "camera": camera_block(d, "camera" in pending)}
+            "animatic": animatic_block(d, j), "sound": sound_block(d, sound_scope(j)), "camera": camera_block(d, "camera" in pending),
+            "board": board_block(d, "board" in pending)}
 
 
 def etag(v: dict) -> str:

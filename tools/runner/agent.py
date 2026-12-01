@@ -192,11 +192,23 @@ no `qc shots`). For the picture:
 4. Test a few shots: `sh {st}/bin/studio ae build {film} --shots S1,S2`; every CHECK line must be fixed. Look at
    out/build.mp4 frames (ffmpeg) before going on.
    Read every shot length with `CU.shotFrames("S<n>")` ({st}/tools/ae/ANIMATIC.md), never a list of your own.
+   Board (specs/045), after the Camera and before the voice, when the board point is on: read {st}/tools/ae/TRAPS.md,
+   then `sh {st}/bin/studio job run {job} --step Board -- sh {st}/bin/studio board build {film}` (one key frame per
+   shot, no motion; exit 3: After Effects is not ready, say so and wait). Look at every board/S<n>.jpg like a viewer and
+   record each of the 11 items: `sh {st}/bin/studio board check {film} S<n> --item <id> --pass` or
+   `--fail "<what is wrong>" --at x,y` (`board check {film} S<n>` lists them). Fix the shots that fail a blocking item,
+   build only those again and check them again until `board status {film}` is clean, then send
+   `review request --kind board --film {film}` and end your turn. Never approve the Board; `voice make` and `ae draft`
+   refuse until it is approved.
 5. Animatic (specs/035), after the voice and before the sound: `sh {st}/bin/studio animatic start {film}`, then
    `sh {st}/bin/studio job run {job} --step Animatic -- sh {st}/bin/studio ae draft {film}` (quarter size with the real
    voice; exit 3: After Effects is not ready or the voice is not approved, say so in the log and wait). Read
    `sh {st}/bin/studio animatic fit {film}`: it says how much of the film is silent and which shots to shorten or
-   lengthen. When the animatic point is on, send `review request --kind animatic --film {film}` with a short summary
+   lengthen. Then `sh {st}/bin/studio animatic motion {film}` (specs/045: the four motion numbers of the draft, the
+   user's rule mean > 4 · still frames ≤ 2 % · shot median ≥ 3 · weak shots ≤ 5 %; on the master also −14 ± 1 LUFS and true peak ≤ −1 dBTP); exit 2 means the Animatic cannot be
+   sent: add motion to the weak shots as each hint says (camera run-in or float, one strong action plus small life),
+   `ae draft {film} --shots …`, measure again. Never waive the motion rule (only the user can). When the animatic point
+   is on, send `review request --kind animatic --film {film}` with a short summary
    (silence, the suggestions) and end your turn: the customer accepts suggestions and approves on the page. When it is
    off, still make the draft and write the silence in the log, then go on. Never pass `--anyway` and never approve the
    animatic yourself. The final render uses the lengths in timing.json, so the mix must read narration.json as it is now.
@@ -285,7 +297,8 @@ notes written later wait for another round: do not answer them.
    read-only, a fix goes in ae/kit_fixes.jsx). A shot length comes from timing.json (`CU.shotFrames`): to change one use
    `sh {st}/bin/studio animatic accept {d} <shot> --base <b>` or ask in your answer, never a list of your own.
 3. Build those shots again: `sh {st}/bin/studio job run {job} --step Animatic -- sh {st}/bin/studio ae draft {film} --dir {d}
-   --shots <shots>` (exit 3: After Effects is not ready; say so and stop). Look at the new clips.
+   --shots <shots>` (exit 3: After Effects is not ready; say so and stop). Look at the new clips, then
+   `sh {st}/bin/studio animatic motion {d}` (the draft must still pass the motion gate, specs/045).
 4. Answer every note with one short line in English: `sh {st}/bin/studio animatic notes {d} reply <note id> --text
    "<what you changed>" --done --base <base>` (not done: without --done, saying why).
 5. Never approve the animatic. Finish with `sh {st}/bin/studio job done {job}`; the customer reviews the draft again.

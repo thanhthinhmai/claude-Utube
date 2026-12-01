@@ -51,6 +51,24 @@ Then `sh bin/studio sound mix <film>` (prints `cues P placed · D dropped · M m
 read what happened. A `missing` cue found nothing: try other words once; if it is still missing, leave it — the
 studio never puts a made-up sound in its place. A `dropped` cue says why.
 
+## Two rules for What If films (specs/045)
+
+In a film with `film.json` `"method": "whatif"`:
+- **A sound for a word comes 4–6 frames after the word ends** (default 5), not on it: the ear hears the word first,
+  then the thing. `cue add --line l03 --word crash` is placed at the end of "crash" + 5 frames;
+  `--offset-f` does not apply here; a cue's `offset_frames` (4–6) in `sound/plan.json` picks other frames, and the
+  plan shows the frames used as `offset_used`. When the next word starts sooner, the sound
+  moves earlier (never onto the next word); with less than 4 frames of room it stays at +4 and the plan says
+  `warn: no_gap` — pick another word or accept it. Other films keep the old rule (the word's start + `--offset-f`).
+- **The voice is at least 3 dB over the sounds and the music in every word.** `sound mix` measures it on 50 ms
+  windows inside each word (voice RMS against sounds + music as they are in the mix, after ducking) and writes
+  `sound/mix_report.json` `{words: [{line, word, t, voice_db, bed_db, margin_db}], low, ok}`; it prints
+  `voice margin: N từ < 3 dB`. Fix a low word by lowering that cue's `--gain` or moving it off the word.
+  This is the studio's own arithmetic on the samples: no model ever hears the mix (the Sonniss rule).
+
+`sh bin/studio sound check <film> [--json]` shows both: every word sound with its frames and `no_gap` warnings, and
+the words under 3 dB from the last mix. Exit 0 when every word has 3 dB, 1 when a word is under or no mix was made.
+
 ## Music
 
 The film's own `mix.py` (if any) only makes the music: `out/music.wav`, 48 kHz stereo, the length of the film, no

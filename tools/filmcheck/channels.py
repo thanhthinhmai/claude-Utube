@@ -181,7 +181,7 @@ def normal(ch: dict) -> dict:
     return out
 
 
-REVIEW_POINTS = ("script", "cast", "camera", "voice", "animatic", "shots", "mix", "publish")   # specs/026, 034, 035, 039; = points.POINTS
+REVIEW_POINTS = ("script", "cast", "camera", "board", "voice", "animatic", "shots", "mix", "publish")   # specs/026, 034, 035, 039; = points.POINTS
 DEFAULT_REVIEWS = ["script", "shots"]
 
 

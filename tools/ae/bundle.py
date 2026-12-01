@@ -19,7 +19,7 @@ from ae import film as filmdoc
 from ae import rigs
 
 KIT = Path(__file__).resolve().parent / "kit"
-KIT_FILES = ("lib.jsx", "chars.jsx", "scene.jsx", "persp.jsx", "build_core.jsx")
+KIT_FILES = ("lib.jsx", "chars.jsx", "scene.jsx", "persp.jsx", "motion.jsx", "build_core.jsx")
 SHEET_FILE = "castsheet.jsx"
 SHEET_DATA = "data/cast_sheet.json"
 LAYER_FILE = "castlayer.jsx"
@@ -164,6 +164,7 @@ def make(film_dir, shots=None, out=None, proj: str = PROJ, sheet: dict = None, d
                     _add(tar, rel, p.read_bytes()); files.append(rel)
         cams = {s: (doc.get("shot_plan") or {}).get(s, {}).get("camera") for s in shots}
         cams = {s: c for s, c in cams.items() if c}
+        cams, cam_warn = cam_data(d, cams)
         if cams and not sheet and not layers:                # specs/039 R7: CU.planCam reads it
             _add(tar, CAMERA_DATA, json.dumps(cams, ensure_ascii=False, sort_keys=True).encode()); files.append(CAMERA_DATA)
         tj = d / "timing.json"
@@ -177,7 +178,45 @@ def make(film_dir, shots=None, out=None, proj: str = PROJ, sheet: dict = None, d
         _add(tar, "entry.jsx", entry_text(doc, shots, d.name, proj, rig_list, cast, bool(sheet), draft,
                                              bool(layers)).encode())
         files += ["bundle.json", "entry.jsx"]
-    return {"path": str(out), "shots": shots, "proj": proj, "files": files}
+    return {"path": str(out), "shots": shots, "proj": proj, "files": files, "warnings": cam_warn}
+
+
+def cam_data(d: Path, cams: dict):
+    """specs/045 US2: what the kit needs on top of the chosen camera blocks — a seed for the float (from film + shot, so
+    two builds bake the same keys) and the time in the shot of every hit (its sound cue, from the sound plan and
+    timing.json). A hit whose cue is dropped, missing or outside its shot is left out and said. Old blocks pass as is."""
+    from ae import campath
+    out, warn, plan = {}, [], None
+    for sid, c in cams.items():
+        if not campath.is_new(c):
+            out[sid] = c
+            continue
+        c = json.loads(json.dumps(c))
+        if c.get("float") and not c.get("seed"):
+            c["seed"] = campath.seed_of(d.name, sid)
+        if c.get("hits"):
+            if plan is None:
+                try:
+                    from filmcheck import soundplan
+                    plan = soundplan.resolve(d)
+                except Exception as e:                       # no sound plan yet: the hits wait for it
+                    plan = {"cues": [], "t0": {}, "t1": {}, "_why": str(e).splitlines()[0] if str(e) else "no sound plan"}
+            by_id = {x.get("id"): x for x in plan.get("cues") or []}
+            keep = []
+            for h in c["hits"]:
+                cue = by_id.get(h.get("cue"))
+                t0, t1 = (plan.get("t0") or {}).get(sid), (plan.get("t1") or {}).get(sid)
+                if not cue or cue.get("at") is None or t0 is None:
+                    why = (cue or {}).get("why") or plan.get("_why") or "no such cue in sound/plan.json"
+                    warn.append(f"{sid}: hit on {h.get('cue')} left out ({why})")
+                    continue
+                if not t0 <= cue["at"] < t1:
+                    warn.append(f"{sid}: hit on {h.get('cue')} left out (the cue at {cue['at']:.2f} s is outside the shot)")
+                    continue
+                keep.append({**h, "t": round(cue["at"] - t0, 4)})
+            c["hits"] = keep
+        out[sid] = c
+    return out, warn
 
 
 def extract(tar_path, dest) -> Path:

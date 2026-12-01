@@ -1,0 +1,4 @@
+{"shot": "S3", "objects": 12, "wide": true, "unshadowed": ["cup"],
+ "lights": [{"name": "Key", "kind": "AREA", "visible_source": false, "by": null},
+            {"name": "Sun", "kind": "SUN", "visible_source": true, "by": "window"}],
+ "foreground_blur": false, "issues": []}

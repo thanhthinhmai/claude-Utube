@@ -1,6 +1,8 @@
 # The cast of an After Effects film (specs/034)
 
-`films/<film>/cast/cast.json`, written by Claude after the script is approved, before the voice:
+`films/<film>/cast/cast.json`, written by Claude after the script is approved, before the voice. In a What If film
+(`film.json` `method: "whatif"`, specs/045) the order after Cast is Camera → Board → Voice: the characters are drawn
+once here and every Board key frame reuses the approved cast (no new look per shot).
 
 ```json
 {"version": 1, "channel": "<channel or null>", "save_to_library": true,

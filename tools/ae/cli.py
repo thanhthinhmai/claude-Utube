@@ -149,6 +149,12 @@ def cmd_draft(a) -> int:
     from ae import draft
     from filmcheck import animatic, rhythm
     code, _ = film_dirs(a.film, a.dir)
+    from filmcheck import points
+    why = points.gate(code, "board")                       # specs/045 FR-006: the Animatic waits for the Board
+    for w in why:
+        print(f"✗ ae draft: {w}", file=sys.stderr)
+    if why:
+        return 2
     try:
         doc = filmdoc.require_ae(code)
         shots = filmdoc.pick_shots(doc, a.shots.split(",")) if a.shots else None
@@ -381,7 +387,7 @@ def cmd_new(a) -> int:
     (d / "ae").mkdir(parents=True, exist_ok=True)
     if not (d / "ae" / "shots.jsx").exists():
         (d / "ae" / "shots.jsx").write_text(SHOTS_TEMPLATE)
-    (d / "film.json").write_text(json.dumps({"engine": "ae", "fps": a.fps, "size": [1920, 1080], "shots": ["S1"],
+    (d / "film.json").write_text(json.dumps({"engine": "ae", "method": "whatif", "fps": a.fps, "size": [1920, 1080], "shots": ["S1"],
                                              "ae_files": ["shots.jsx"]}, indent=2) + "\n")
     print(f"✓ {d / 'film.json'} · {d / 'ae' / 'shots.jsx'}")
     return 0

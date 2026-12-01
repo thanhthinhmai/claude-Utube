@@ -588,9 +588,110 @@ CU.planFrames = function (comp, c) {
   var fx = st.cx / 100 * W, fy = st.cy / 100 * H, d = c.drift_px || [0, 0];
   return [[0, fx, fy, z0], [comp.duration, fx + d[0] / z1, fy + d[1] / z1, z1]];
 };
+// specs/045 US2: the moves learned from the Remotion films (run-in, follow, float, hits). The same arithmetic as
+// tools/ae/campath.py, number for number (tests/ae/test_campath.py runs both). A block without these fields keeps the
+// specs/039 path above, unchanged.
+CU.CP = { RUNIN: 1.6, FLOAT: 0.25, HZ: 18, FLASH_N: 4, FLASH_OP: 60, YS: 0.6,
+  FX: [[0.55, 0.13], [0.30, 0.31], [0.15, 0.71]], FY: [[0.55, 0.17], [0.30, 0.37], [0.15, 0.83]] };
+CU.camNew = function (c) {
+  return !!(c && (c.float || (c.hits && c.hits.length) || c.path || c.move === "run-in" || c.move === "follow"));
+};
+CU.camPhases = function (seed) {
+  var out = [], x = Math.floor(seed || 1) % 2147483647, i;
+  if (!x) { x = 1; }
+  for (i = 0; i < 6; i++) { x = (x * 48271) % 2147483647; out.push(x / 2147483647 * 2 * Math.PI); }
+  return out;
+};
+CU.camEase = function (c, s) {
+  s = Math.min(1, Math.max(0, s));
+  if (c.move === "run-in") { return 1 - Math.pow(1 - s, c.runin_p || CU.CP.RUNIN); }
+  if (c.move === "static") { return 0; }
+  if (c.ease_ae) { return s * s * (3 - 2 * s); }
+  return s;
+};
+CU._cr = function (p0, p1, p2, p3, u) {
+  return 0.5 * (2 * p1 + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u * u * u);
+};
+CU.camFollow = function (c, t, dur) {
+  var pts = c.path, k = c.path_len ? dur / c.path_len : 1, i = 1, n = pts.length, q, out = [];
+  t = Math.max(0, t - (c.lag || 0)) / k;
+  if (t <= pts[0].t) { return [pts[0].cx, pts[0].cy, pts[0].scale]; }
+  if (t >= pts[n - 1].t) { return [pts[n - 1].cx, pts[n - 1].cy, pts[n - 1].scale]; }
+  while (pts[i].t < t) { i++; }
+  var a = pts[i - 1], b = pts[i], p0 = pts[Math.max(0, i - 2)], p3 = pts[Math.min(n - 1, i + 1)], u = (t - a.t) / (b.t - a.t);
+  var keys = ["cx", "cy", "scale"];
+  for (q = 0; q < 3; q++) { out.push(CU._cr(p0[keys[q]], a[keys[q]], b[keys[q]], p3[keys[q]], u)); }
+  return out;
+};
+CU.camOffsets = function (c, t, W, ph) {
+  var ox = 0, oy = 0, j, h, A;
+  if (c.float) {
+    A = (c.float.amp === undefined ? CU.CP.FLOAT : c.float.amp) / 100 * W;
+    var sx = 0, sy = 0;
+    for (j = 0; j < 3; j++) { sx += CU.CP.FX[j][0] * Math.sin(2 * Math.PI * CU.CP.FX[j][1] * t + ph[j]); }
+    for (j = 0; j < 3; j++) { sy += CU.CP.FY[j][0] * Math.sin(2 * Math.PI * CU.CP.FY[j][1] * t + ph[3 + j]); }
+    ox += A * sx; oy += A * CU.CP.YS * sy;
+  }
+  for (j = 0; c.hits && j < c.hits.length; j++) {
+    h = c.hits[j];
+    if (h.kind !== "shake" || h.t === undefined || h.t === null || t < h.t) { continue; }
+    var dt = t - h.t, kk = (h.amp === undefined ? 0.6 : h.amp) / 100 * W * Math.exp(-dt / (h.decay === undefined ? 0.25 : h.decay)) * Math.sin(2 * Math.PI * CU.CP.HZ * dt);
+    ox += kk; oy += kk * CU.CP.YS;
+  }
+  return [ox, oy];
+};
+CU.camPathFrames = function (c, W, H, dur, fps) {
+  var st = c.start, z0 = st.scale, z1 = z0 * (1 + (c.zoom_pct || 0) * (c.fit_k || 1) / 100);
+  var f0 = [st.cx / 100 * W, st.cy / 100 * H], d = c.drift_px || [0, 0], f1 = [f0[0] + d[0] / z1, f0[1] + d[1] / z1];
+  var ph = CU.camPhases(c.seed || 1), n = Math.max(2, Math.floor(dur * fps + 0.5) + 1), out = [], i, j, h;
+  for (i = 0; i < n; i++) {
+    var t = Math.min(dur, i / fps), fx, fy, z;
+    if (c.path) { var p = CU.camFollow(c, t, dur); fx = p[0] / 100 * W; fy = p[1] / 100 * H; z = p[2]; }
+    else { var u = CU.camEase(c, dur ? t / dur : 1); fx = f0[0] + (f1[0] - f0[0]) * u; fy = f0[1] + (f1[1] - f0[1]) * u; z = z0 + (z1 - z0) * u; }
+    var o = CU.camOffsets(c, t, W, ph);
+    out.push([Math.floor(t * 1e6 + 0.5) / 1e6, fx + o[0] / z, fy + o[1] / z, z]);
+  }
+  var fl = [];
+  for (j = 0; c.hits && j < c.hits.length; j++) {
+    h = c.hits[j];
+    if (h.kind === "flash" && h.t !== undefined && h.t !== null) {
+      fl.push([Math.max(0, h.t - 1 / fps), 0]); fl.push([h.t, CU.CP.FLASH_OP]); fl.push([h.t + CU.CP.FLASH_N / fps, 0]);
+    }
+  }
+  return { frames: out, flash: fl };
+};
+CU.planCamNew = function (comp, id, c, skip) {
+  var r = CU.camPathFrames(c, comp.width, comp.height, comp.duration, comp.frameRate);
+  r.frames.fromMotion = true;                                  // the chosen move is the decision: no measured path over it
+  var cam = CU.camera(comp, r.frames, skip, 0);
+  if (r.flash.length) {
+    var L = CU.solid(comp, "FLASH", "#FFFFFF");
+    L.moveToBeginning();
+    CU.keys(CU.opa(L), r.flash, 0);
+  }
+  CU.say("camera " + id + ": " + c.move + (c.float ? " float " + c.float.amp + "%" : "") + (c.hits && c.hits.length ? " hits " + c.hits.length : "") + " (Camera review, " + r.frames.length + " keys)");
+  return cam;
+};
+// specs/045 R8: a still Blender plate (data/plates/S#.png from `blender plate`), scaled by the overscan it was drawn
+// with (S#.json) so the scene keeps its size and the 2D camera has room to move; CU.BOUNDS learns the wider area.
+CU.plate = function (comp, id) {
+  var f = new File(CU.WORK + "/data/plates/" + id + ".mp4");          // a moving plate (`blender plate --fx`) first
+  if (!f.exists) { f = new File(CU.WORK + "/data/plates/" + id + ".png"); }
+  if (!f.exists) { CU.say("CHECK plate " + id + ": data/plates/" + id + ".png is missing"); return null; }
+  var L = comp.layers.add(app.project.importFile(new ImportOptions(f))), ov = 1;
+  var j = new File(CU.WORK + "/data/plates/" + id + ".json");
+  if (j.exists) { try { ov = CU.readJSON(j.fsName).overscan || 1; } catch (e) { ov = 1; } }
+  L.moveToEnd();
+  CU.scl(L).setValue([100 * ov * comp.width / L.source.width, 100 * ov * comp.height / L.source.height]);
+  CU.pos(L).setValue([comp.width / 2, comp.height / 2]);
+  var mx = comp.width * (ov - 1) / 2, my = comp.height * (ov - 1) / 2;
+  CU.BOUNDS[comp.name] = [-mx, -my, comp.width + mx, comp.height + my];
+  return L;
+};
 CU.planCam = function (comp, id, skip) {
   var c = CU.planCamBlock(id || ("S" + CU.CUR_SHOT));
   if (!c) { return null; }
+  if (CU.camNew(c) && !CU.CAMSTILL) { return CU.planCamNew(comp, id || ("S" + CU.CUR_SHOT), c, (skip || []).concat(["FLASH"])); }
   var frames = CU.planFrames(comp, c), cam = CU.camera(comp, frames, skip, 0), k, p, e = c.ease_ae;
   if (!e || c.move === "static") { return cam; }
   var props = [CU.pos(cam), CU.scl(cam)];

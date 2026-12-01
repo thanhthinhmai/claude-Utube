@@ -30,6 +30,14 @@ def add_parser(sub) -> None:
     s = ca.add_parser("fit", help="after ae draft: scale each off shot's keyed zoom until the picture measures the option")
     s.add_argument("film"); s.add_argument("--shots"); s.add_argument("--rounds", type=int, default=3)
     s.add_argument("--json", action="store_true")
+    s = ca.add_parser("float", help="specs/045: the hand-held float of a shot (% of the width, 0–1) or off")
+    s.add_argument("film"); s.add_argument("shot"); s.add_argument("amp", help="0–1 or off")
+    s.add_argument("--json", action="store_true")
+    s = ca.add_parser("hit", help="specs/045: a shake or a flash on a sound cue of the shot, or off")
+    s.add_argument("film"); s.add_argument("shot"); s.add_argument("cue"); s.add_argument("kind", choices=["shake", "flash", "off"])
+    s.add_argument("--amp", type=float, help="shake size, %% of the width (default 0.6)")
+    s.add_argument("--decay", type=float, help="shake decay in seconds (default 0.25)")
+    s.add_argument("--json", action="store_true")
     s = ca.add_parser("show", help="options, choices and open notes")
     s.add_argument("film"); s.add_argument("--json", action="store_true")
     s = ca.add_parser("stills", help="a ¼ size first frame per option with the end-zoom box")
@@ -86,6 +94,27 @@ def cmd_camera(a) -> int:
             r = camsuggest.choose(d, a.shot, a.n, by=a.by, source=a.source)
             c = r["camera"]
             _out(a, r, [f"✓ {a.shot} option {a.n}: {c['size']} {c['move']} {c['zoom_pct']:+.1f}% → shot_plan.{a.shot}.camera"])
+            return 0
+        if a.cmd in ("float", "hit"):
+            if a.cmd == "float":
+                if a.amp == "off":
+                    amp = None
+                else:
+                    try:
+                        amp = float(a.amp)
+                    except ValueError:
+                        print("✗ amp must be a number from 0 to 1, or off", file=sys.stderr)
+                        return 2
+                r = camsuggest.set_float(d, a.shot, amp)
+                msg = f"✓ {a.shot} float " + ("off" if amp is None else f"{amp:g} % of the width")
+            else:
+                r = camsuggest.set_hit(d, a.shot, a.cue, None if a.kind == "off" else a.kind, a.amp, a.decay)
+                msg = f"✓ {a.shot} hit {a.cue}: {a.kind}"
+            ex = camsuggest.exposed(r["camera"], camsuggest.durations(d, camsuggest._require(d)).get(a.shot) or 4.0)
+            lines = [msg] + [f"  ! {w}" for w in r["problems"]]
+            if ex:
+                lines.append(f"  ! the view leaves the picture on {ex['frames']} frame(s) from {ex['first']:.2f} s: {ex['fix']}")
+            _out(a, {**r, "exposed": ex}, lines)
             return 0
         if a.cmd == "retime":
             ch = camsuggest.retime(d)
@@ -159,4 +188,4 @@ def cmd_camera(a) -> int:
     return 2
 
 
-COMMANDS = {("camera", k): cmd_camera for k in ("suggest", "choose", "retime", "show", "stills", "note", "fit")}
+COMMANDS = {("camera", k): cmd_camera for k in ("suggest", "choose", "retime", "show", "stills", "note", "fit", "float", "hit")}

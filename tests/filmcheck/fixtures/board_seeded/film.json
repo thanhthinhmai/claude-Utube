@@ -1,0 +1,11 @@
+{"engine": "ae", "method": "whatif", "fps": 30, "shots": ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"],
+ "ae_files": ["shots.jsx"],
+ "shot_plan": {
+  "S1": {"size": "med", "angle": "eye", "people": 1},
+  "S2": {"size": "med", "angle": "eye", "people": 1},
+  "S3": {"size": "wide", "people": 1, "engine": "blender", "set": "kitchen"},
+  "S4": {"size": "cu", "people": 1},
+  "S5": {"size": "wide", "people": 2, "engine": "blender", "set": "street"},
+  "S6": {"size": "med", "angle": "high", "people": 1},
+  "S7": {"size": "med", "angle": "high", "people": 2},
+  "S8": {"size": "wide", "angle": "low", "people": 1, "engine": "blender", "set": "office"}}}
