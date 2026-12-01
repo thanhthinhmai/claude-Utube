@@ -7,6 +7,7 @@ A Remotion film keeps its shots in episode/timeline.json (frames [a, b)) and its
 Frames for tier 2 are drawn by `sh bin/studio remotion frames` (tools/remotion/cli.py).
 """
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -40,6 +41,19 @@ def marks(d: Path) -> list:
     return [[s["t0"], s["t1"], s["set"], s["id"]] for s in shots(d)]
 
 
+def _beats_by_count(words: list, script: list) -> list:
+    """Words without a beat index (wi voice.py writes none): give each script beat as many words as its text has."""
+    counts = [len(re.sub(r"[^\w\s']", " ", (b.get("text") or "") if isinstance(b, dict) else "").split()) for b in script]
+    out, k = [], 0
+    for b, n in enumerate(counts):
+        for w in words[k:k + n]:
+            out.append(dict(w, b=b))
+        k += n
+    last = max(len(counts) - 1, 0)
+    out += [dict(w, b=last) for w in words[k:]]
+    return out
+
+
 def write_narration(d: Path) -> bool:
     """narration.json from episode/words.json (one line per script beat). False when there are no words yet."""
     d = Path(d)
@@ -54,6 +68,8 @@ def write_narration(d: Path) -> bool:
         script = json.loads((d / "episode" / "episode.json").read_text(encoding="utf-8")).get("script") or []
     except (OSError, ValueError):
         script = []
+    if not any("b" in w for w in words):
+        words = _beats_by_count(words, script)
     lines, per, order = [], {}, []
     for w in words:
         b = int(w.get("b") or 0)
@@ -87,7 +103,7 @@ def plan_input(d: Path, fp: str) -> dict:
     tl = timeline(d)
     dur = tl["total"] / float(tl.get("fps") or 30)
     write_narration(d)
-    return {"fingerprint": fp, "dur": dur, "shots": shots(d), "cues": [], "cues_from": "timeline.json", "cards": [],
+    return {"fingerprint": fp, "dur": dur, "shots": shots(d), "cues": None, "cues_from": "timeline.json", "cards": [],
             "cards_from": "timeline.json", "warnings": [], "cast": {}, "craft": None, "engine": "remotion"}
 
 
