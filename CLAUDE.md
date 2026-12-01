@@ -31,6 +31,11 @@ Mỗi yêu cầu đi đúng **một** luồng:
 - Tập What If dài (specs/049): một phim nhiều chương (`episode.json` → `chapters`). Giọng đọc theo chương, có cache, rồi ghép (`wi voice`). Luật nhịp dài: 90 s đầu ≥ 27 cắt/phút, phần sau ≥ 13, shot ≤ 12 s. Storyboard và tự soi theo chương (`--chapter`, `--pass C03`). Nhạc theo tâm trạng (`wi music`), `remotion holds`, `out/report-long.json`. Chi tiết: mục "Tập What If dài" của skill `film-make`.
 - Remotion 4.0.530 theo Remotion License (miễn phí cho tổ chức ≤ 3 người), ghi ở `CREDITS`; lên bản 5 phải đi spec-kit.
 
+### Phương pháp What If cho phim AE (specs/045)
+- Phim `film.json` `method: "whatif"`: điểm duyệt **Board** giữa Camera và Voice (ảnh khung chính mọi shot trên nền Blender thật, Claude tự soi 11 mục theo `tools/ae/TRAPS.md`, sửa đến sạch rồi người dùng duyệt; Animatic chờ Board): `sh bin/studio board build|check|status|send|note …`.
+- **Cổng chuyển động** đo như bảng của người dùng (snowed-in v3, draw-real v2): trung bình > 4, khung đứng yên ≤ 2 %, trung vị theo shot ≥ 3, shot yếu ≤ 5 %, master −14 ± 1 LUFS và đỉnh ≤ −1 dBTP; đo sớm ở `animatic motion`, chặn ở `qc motion` (tầng 4); chỉ người dùng được miễn.
+- Máy quay run-in, follow, float, rung/chớp neo vào tiếng (`camera float|hit`); máy Blender đứng yên, plate vẽ dư mép; `blender check` luật thế giới; `blender plate --fx`; kit chuyển động `tools/ae/kit/motion.jsx`; luật âm thanh 4–6 khung sau từ và giọng ≥ 3 dB (`sound check`). Chi tiết: `tools/CLAUDE.md`, `tools/ae/TRAPS.md`, `tools/ae/SOUND.md`.
+
 ### App desktop, bộ cài, license, Client (specs/015–018)
 - 015: vỏ Electron trong `desktop/`, chỉ gọi `sh bin/studio app …` (macOS chạy thẳng, Windows qua WSL2). 016: bộ cài chứa sẵn phần lõi. 017: máy chủ license `tools/license/`, lease Ed25519, tự cập nhật. 018: chế độ Host/Client, ghép đôi bằng mã một lần.
 - Chi tiết (lệnh chạy khi phát triển, test, phát hành, khoá) ở `desktop/CLAUDE.md`. Khoá riêng ký license **không bao giờ** vào repo hay vào chat.

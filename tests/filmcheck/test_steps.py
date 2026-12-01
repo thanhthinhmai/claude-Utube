@@ -29,9 +29,9 @@ class Steps(unittest.TestCase):
                          ["Treatment", "Script", "Voice", "Look", "Picture", "Shots", "Mix", "Render", "Self-check", "Publish"])
         self.assertEqual(steps.impact("script", self.d), ["Voice", "Picture", "Shots", "Mix", "Render", "Self-check", "Publish"])
         # specs/034, 035: without a film, every step of either kind of film
-        self.assertEqual(steps.impact("script"), ["Cast", "Camera", "Voice", "Animatic", "Picture", "Shots", "Mix", "Render", "Self-check",
+        self.assertEqual(steps.impact("script"), ["Cast", "Camera", "Board", "Voice", "Animatic", "Picture", "Shots", "Mix", "Render", "Self-check",
                                                   "Publish"])
-        self.assertEqual(steps.impact("cast"), ["Camera", "Animatic", "Picture", "Shots", "Mix", "Render", "Self-check", "Publish"])
+        self.assertEqual(steps.impact("cast"), ["Camera", "Board", "Animatic", "Picture", "Shots", "Mix", "Render", "Self-check", "Publish"])
         self.assertEqual(steps.impact("voice"), ["Animatic", "Picture", "Shots", "Mix", "Render", "Self-check", "Publish"])
         self.assertEqual(steps.impact("voice", self.d), ["Picture", "Shots", "Mix", "Render", "Self-check", "Publish"])
         self.assertEqual(steps.impact("shots"), ["Render", "Self-check", "Publish"])

@@ -1,0 +1,38 @@
+{
+ "note": "CU.planFrames of a specs/039 block, taken from lib.jsx before specs/045 (T002)",
+ "block": {
+  "size": "med",
+  "move": "push",
+  "start": {
+   "scale": 1.2,
+   "cx": 45,
+   "cy": 50
+  },
+  "zoom_pct": 6,
+  "rate_pct_s": 2,
+  "ease_ae": [
+   60,
+   50
+  ],
+  "drift_px": [
+   0,
+   12
+  ],
+  "fit_k": 1.1
+ },
+ "dur": 4.5,
+ "frames": [
+  [
+   0,
+   864,
+   540,
+   1.2
+  ],
+  [
+   4.5,
+   864,
+   549.3808630393996,
+   1.2792000000000001
+  ]
+ ]
+}

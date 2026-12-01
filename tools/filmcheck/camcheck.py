@@ -8,6 +8,8 @@ reference library (camtrack.measure, US1) and compared with shot_plan.<shot>.cam
   cam_ease        the progress at the half of the shot is more than 0.10 off
   cam_parallax    the picture has parallax where the option has none (a 2D camera never does)
   cam_transition  the shot plan's transition is not the option's
+specs/045: run-in is a push whose progress at the half is 1 − ½^p; follow is checked on the zoom from its first to its
+last path point (no ease); the float and the hits are small on purpose and do not count as a move.
 A shot whose camera the user asked for by hand (camera.by_user_request) is not reported, but only when the owner
 picked that option (options.json choice: source "user", not by Claude): a flag written inside a job is still checked. A measure that cannot be
 trusted (too short, too few corners) is a warning. The tier only reports, it never blocks `ae render` (R12).
@@ -94,6 +96,12 @@ def rules(plan: dict, measured: dict, picked=None) -> tuple:
             warns.append({"rule": "unreliable", "shot": sid, "why": m.get("why_unreliable")})
         want_move = cam.get("move") or "static"
         want_zoom = float(cam.get("zoom_pct") or 0.0)
+        if want_move == "follow" and cam.get("path"):         # specs/045: the path's zoom from first to last point
+            p0, p1 = cam["path"][0]["scale"], cam["path"][-1]["scale"]
+            want_zoom = round((p1 / p0 - 1) * 100, 2) if p0 else 0.0
+            want_move = "push" if want_zoom > ZOOM_TOL else "pull" if want_zoom < -ZOOM_TOL else "static"
+        elif want_move == "run-in":                           # a push that already moves on frame 0
+            want_move = "push" if want_zoom >= 0 else "pull"
         have_zoom = float(m.get("zoom_pct") or 0.0)
         want_z = want_move in ("push", "pull")
         have_z = m.get("move") in ("push", "pull")
@@ -105,6 +113,11 @@ def rules(plan: dict, measured: dict, picked=None) -> tuple:
         elif abs(have_zoom - want_zoom) > ZOOM_TOL:
             issues.append(_issue(sid, "cam_zoom", {"zoom_pct": round(have_zoom, 2)}, {"zoom_pct": want_zoom}))
         we, he = cam.get("ease"), m.get("ease")
+        if cam.get("move") == "run-in":                       # u(½) = 1 − ½^p of the run-in curve
+            p = float(cam.get("runin_p") or 1.6)
+            we = [0.0, round(1 - 0.5 ** p, 3), 1.0]
+        elif cam.get("move") == "follow":
+            we = None
         if want_z and have_z and we and he and abs(float(he[1]) - float(we[1])) > EASE_TOL:
             issues.append(_issue(sid, "cam_ease", {"ease": he}, {"ease": we}))
         if m.get("parallax") and not cam.get("parallax"):

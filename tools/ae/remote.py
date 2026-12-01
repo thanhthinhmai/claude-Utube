@@ -60,6 +60,8 @@ def build(film_dir, shots=None, progress=None, sheet: dict = None, draft: bool =
     d = Path(film_dir)
     with tempfile.TemporaryDirectory() as tmp:
         b = bundle.make(d, shots, Path(tmp) / "bundle.tar", sheet=sheet, draft=draft)
+        for w in b.get("warnings") or []:                      # specs/045: hits left out
+            print(f"camera: {w}", flush=True)
         rid = submit(d.name, b["shots"], Path(b["path"]).read_bytes())
     print(f"AE request {rid}: waiting for the desktop app", flush=True)
     last = None

@@ -65,6 +65,9 @@ def add_parser(sub) -> None:
     s = so.add_parser("mix", help="resolve, copy, mix out/mix.wav, stems and CREDITS"); s.add_argument("film")
     s.add_argument("--json", action="store_true"); s.add_argument("--dir")
 
+    s = so.add_parser("check", help="specs/045: sounds 4–6 frames after their word, voice ≥ 3 dB over sounds and music")
+    s.add_argument("film"); s.add_argument("--json", action="store_true"); s.add_argument("--dir")
+
     no = so.add_parser("notes", help="Sound notes, one list per shot").add_subparsers(dest="ncmd", required=True)
     s = no.add_parser("add"); s.add_argument("film"); s.add_argument("shot"); s.add_argument("--text", required=True)
     s.add_argument("--base"); s.add_argument("--dir")
@@ -242,8 +245,34 @@ def cmd_mix(a) -> int:
     r["secs"] = round(time.time() - t, 1)
     _out(a, r, [f"cues {r['placed']} placed · {r['dropped']} dropped · {r['missing']} missing · "
                 + (f"{r['off']} off · " if r.get("off") else "") + f"{r['secs']} s",
-                f"  {r['mix']}"])
+                f"  {r['mix']}"] + ([f"voice margin: {r['voice_low']} từ < 3 dB (sound check {a.film})"
+                                     if r["voice_low"] else "voice margin: ok (every word ≥ 3 dB)"]
+                                    if "voice_low" in r else []))
     return 0
+
+
+def cmd_check(a) -> int:
+    from filmcheck import soundmix, soundplan
+    d = _fd(a)
+    try:
+        r = soundmix.check(d)
+    except soundplan.PlanError as e:
+        return _plan_err(e)
+    lines = [f"word sounds ({'4–6 frames after the word' if r['rule_on'] else 'rule off: not a What If film'}): "
+             f"{len(r['word_cues'])}"]
+    for x in r["word_cues"]:
+        if x["offset_frames"] is not None:
+            lines.append(f"  {x['id']} {x['shot']} after '{x['word']}' +{x['offset_frames']}f"
+                         + ("  ⚠ no gap before the next word" if x["warn"] == "no_gap" else ""))
+    if not r["report"]:
+        lines.append(f"voice margin: no report yet — run `sound mix {a.film}`")
+    else:
+        lines.append(f"voice margin: {len(r['low'])} of {r['words']} words < 3 dB" + ("  (report older than the mix)" if r["stale"] else ""))
+        for w in r["low"][:20]:
+            lines.append(f"  {w['line']} '{w['word']}' at {w['t']:.2f}s: voice {w['voice_db']} dB, bed {w['bed_db']} dB "
+                         f"→ {w['margin_db']:+.1f} dB")
+    _out(a, r, lines)
+    return 0 if r["ok"] else 1
 
 
 def cmd_notes(a) -> int:
@@ -271,7 +300,7 @@ def cmd_notes(a) -> int:
 
 def cmd_sound(a) -> int:
     return {"lib": cmd_lib, "key": cmd_key, "cue": cmd_cue, "silence": cmd_silence, "plan": cmd_plan,
-            "mix": cmd_mix, "shot": cmd_shot, "notes": cmd_notes}[a.cmd](a)
+            "mix": cmd_mix, "shot": cmd_shot, "notes": cmd_notes, "check": cmd_check}[a.cmd](a)
 
 
-COMMANDS = {("sound", k): cmd_sound for k in ("lib", "key", "cue", "silence", "plan", "mix", "shot", "notes")}
+COMMANDS = {("sound", k): cmd_sound for k in ("lib", "key", "cue", "silence", "plan", "mix", "shot", "notes", "check")}

@@ -1,7 +1,7 @@
 """Entry of a Blender run (specs/038 T011): blender -b --factory-startup -P kit/entry.py -- request.json
 
 request.json (contracts/bridge-api.md):
-  {"id", "kind": "render|plan|plate|probe", "film", "fps", "size": [w, h], "quarter": false,
+  {"id", "kind": "render|plan|plate|check|probe", "film", "fps", "size": [w, h], "quarter": false,
    "shots": [{"id": "S3", "frames": 72, "script": "blender/S3.py", "layers": "layers/S3", "still": 36}]}
 Paths in request.json are relative to its folder. For each shot: clear the scene, load the shot script, call
 shot(k), then render frames (render), one still (plate, or render with "still"), or write plan.json (plan)."""
@@ -77,6 +77,9 @@ class KitError(Exception):
     pass
 
 
+FX_NAMES = {"dust": "dust_beam", "flicker": "flicker", "weather": "window_weather", "snow": "window_weather"}
+
+
 def load_shot(path: str):
     src = open(path, encoding="utf-8").read()
     m = FORBIDDEN.search(src)
@@ -137,7 +140,17 @@ def main(argv: list) -> None:
             core.fail("script", script_error(sid, path, e))
         if bpy.context.scene.camera is None:
             core.fail("script", f"{sid}: the shot has no camera; call k.cam(...)")
+        for name in s.get("fx") or []:                # specs/045: plate effects of `blender plate --fx`
+            try:
+                k.fx(FX_NAMES.get(name, name))
+            except Exception as e:     # noqa: BLE001
+                core.fail("script", f"{sid}: fx {name}: {e}")
         spec = k.objects.get("cast_spec")
+        if kind == "check":                            # specs/045: the world rules of the set (kit/worldcheck.py)
+            from kit import worldcheck
+            json.dump(worldcheck.run(k), open(os.path.join(out, "check.json"), "w"), indent=1)
+            core.log(f"shot {sid} ok")
+            continue
         if kind == "plan":
             from kit import cards
             got = cards.measure(k) if spec else {"chars": {}, "crowd": None}
@@ -152,7 +165,9 @@ def main(argv: list) -> None:
                 cards.build(k, json.load(open(lp, encoding="utf-8")) if lp and os.path.isfile(lp) else None)
             except ValueError as e:
                 core.fail("layers", f"{sid}: {e}")
-        if kind == "plate" or s.get("still"):
+        if kind == "plate" and s.get("fx"):           # a moving plate: the camera stands still, frames for AE
+            core.render_frames(out, sid, s["frames"])
+        elif kind == "plate" or s.get("still"):
             name = "plate.png" if kind == "plate" else f"still-{int(s.get('still') or 1):04d}.png"
             core.render_still(os.path.join(out, name), int(s.get("still") or (s["frames"] + 1) // 2))
         else:

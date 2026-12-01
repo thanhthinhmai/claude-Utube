@@ -3,7 +3,7 @@
 // Reads request.json (contracts/bridge-api.md) and writes log.txt next to it like tools/blender/kit/entry.py:
 //   START, VERSION, GPU <renderer> <backend>, frame S<n> i/N, shot S<n> ok, DONE (or ERR <code> <msg>).
 // kind render: PNG frames <run>/<shot>/f0001.png… (ffmpeg testsrc); frames already there are kept (resume).
-// kind plan: <run>/<shot>/plan.json (no characters, card angle 0). kind plate: <run>/<shot>/plate.png. kind probe: log only.
+// kind check: <run>/<shot>/check.json. kind plan: <run>/<shot>/plan.json (no characters, card angle 0). kind plate: <run>/<shot>/plate.png. kind probe: log only.
 // FAKE_BLENDER_MODE: gpu_software (ERR gpu_software, exit 3, no frames), hang (sleeps), err (ERR script), slow (100 ms a frame)
 // FAKE_BLENDER_STOP=<n>: stop after n new frames without DONE (exit 1), like a machine that went off mid-shot
 // FAKE_BLENDER_LOCK=<file>: counts overlapping runs into <file>.overlap
@@ -49,6 +49,13 @@ for (const s of req.shots || []) {
   fs.mkdirSync(out, { recursive: true });
   if (req.kind === "plan") {
     fs.writeFileSync(path.join(out, "plan.json"), JSON.stringify({ shot: s.id, frames: s.frames, chars: [], card_angle_max: 0 }));
+  } else if (req.kind === "check") {      // specs/045: a set that keeps the world rules except one floating cup
+    fs.writeFileSync(path.join(out, "check.json"), JSON.stringify({ shot: s.id, objects: 24, wide: true, unshadowed: ["cup"],
+      lights: [{ name: "key", kind: "AREA", visible_source: true, by: "window" }], foreground_blur: true,
+      issues: [{ rule: "float_or_shadow", level: "block", note: "no contact shadow or floating: cup" }] }));
+  } else if (req.kind === "plate" && s.fx) {   // specs/045: a moving plate, the camera still
+    spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `testsrc=size=${w}x${h}:rate=${req.fps || 24}`,
+      "-frames:v", String(s.frames), path.join(out, "f%04d.png")]);
   } else if (req.kind === "plate") {
     spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `testsrc=size=${w}x${h}`, "-frames:v", "1", path.join(out, "plate.png")]);
   } else if (req.kind === "render") {

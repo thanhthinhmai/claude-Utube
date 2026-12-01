@@ -191,7 +191,13 @@ def build(film_dir, req: dict, progress=None, s: dict = None) -> dict:
         if drawn > 0 and not quarter and s["kind"] != "fake":
             config.save({"secPerFrame": round(took / drawn, 2)})
     elif kind == "plate":
-        out["shots"] = {sh["id"]: str(run / sh["id"] / "plate.png") for sh in req["shots"]}
+        for sh in req["shots"]:
+            if sh.get("fx"):                       # specs/045: a moving plate (still camera) → an mp4 for AE
+                out["shots"][sh["id"]] = str(pack(run / sh["id"], fps, d / "out" / "blender" / f"{sh['id']}-plate.mp4"))
+            else:
+                out["shots"][sh["id"]] = str(run / sh["id"] / "plate.png")
     elif kind == "plan":
         out["shots"] = {sh["id"]: str(run / sh["id"] / "plan.json") for sh in req["shots"]}
+    elif kind == "check":
+        out["shots"] = {sh["id"]: str(run / sh["id"] / "check.json") for sh in req["shots"]}
     return out

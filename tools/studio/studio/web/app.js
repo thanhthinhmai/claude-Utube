@@ -282,7 +282,7 @@ async function pageChannels() {
   });
 }
 
-const POINTS = [["script", "Script"], ["cast", "Cast (After Effects films)"], ["camera", "Camera (After Effects films)"], ["voice", "Voice"], ["animatic", "Animatic (After Effects films)"], ["shots", "Shots (before render)"], ["mix", "Mix"], ["publish", "Publish"]];
+const POINTS = [["script", "Script"], ["cast", "Cast (After Effects films)"], ["camera", "Camera (After Effects films)"], ["board", "Board (After Effects films)"], ["voice", "Voice"], ["animatic", "Animatic (After Effects films)"], ["shots", "Shots (before render)"], ["mix", "Mix"], ["publish", "Publish"]];
 /** Five boxes: where a film stops for this person's review (specs/026). @param {string} id @param {string[]} on */
 const pointBoxes = (id, on) => `<fieldset class="points" id="${id}"><legend>Stop for my review at <span class="hint">You can change and approve each one on the job page</span></legend>
   ${POINTS.map(([k, l]) => `<label class="check"><input type="checkbox" value="${k}" ${on.includes(k) ? "checked" : ""}> <span>${l}</span></label>`).join("")}</fieldset>`;
@@ -555,7 +555,7 @@ async function doneRefresh(clicked = false) {
   DONE.drawn.key = key;
   railMarks();                                        // "If you change …" follows the step shown
   stopAudio();
-  await ({ script: doneScript, cast: doneCast, camera: doneCamera, voice: doneVoice, animatic: doneAnimatic, shots: doneShots, mix: doneMix, render: doneRender }[DONE.tab] || (() => {}))(body, sec);
+  await ({ script: doneScript, cast: doneCast, camera: doneCamera, board: doneBoard, voice: doneVoice, animatic: doneAnimatic, shots: doneShots, mix: doneMix, render: doneRender }[DONE.tab] || (() => {}))(body, sec);
   await editPanel(body);
 }
 /** specs/026: the edit part of the open section. @param {HTMLElement} body */
@@ -570,6 +570,7 @@ async function editPanel(body) {
   if (pt === "cast") { castBar(body); return; }
   if (pt === "animatic") { animaticBar(body); return; }
   if (pt === "camera") { cameraBar(body); return; }
+  if (pt === "board") { boardBar(body); return; }
   if (pt === "mix" && RAIL.data.sound) { editSound(body); return; }
   const edit = { script: async () => { const sc = body.querySelector(".script"); if (sc) sc.remove(); await editScript(body); },
     voice: async () => { body.querySelectorAll(".tbl, .done-actions").forEach((x) => x.remove()); await editVoice(body); },
@@ -725,8 +726,8 @@ function doneRender(body, s) {
 /** @type {any} */
 const RAIL = { data: null, editing: {}, last: {}, msg: {} };
 const STATE_LABEL = { done: "Done", running: "Running", waiting: "Waiting for you", todo: "Not yet", stale: "Must run again", skipped: "Skipped" };
-const STEP_TAB = { Script: "script", Cast: "cast", Camera: "camera", Voice: "voice", Animatic: "animatic", Shots: "shots", Mix: "mix", Render: "render", "Self-check": "selfcheck", Publish: "publish" };
-const TAB_POINT = { script: "script", cast: "cast", camera: "camera", voice: "voice", animatic: "animatic", shots: "shots", mix: "mix", publish: "publish" };
+const STEP_TAB = { Script: "script", Cast: "cast", Camera: "camera", Board: "board", Voice: "voice", Animatic: "animatic", Shots: "shots", Mix: "mix", Render: "render", "Self-check": "selfcheck", Publish: "publish" };
+const TAB_POINT = { script: "script", cast: "cast", camera: "camera", board: "board", voice: "voice", animatic: "animatic", shots: "shots", mix: "mix", publish: "publish" };
 const POINT_STEP = { script: "Script", cast: "Cast", camera: "Camera", voice: "Voice", animatic: "Animatic", shots: "Shots", mix: "Mix", publish: "Publish" };
 
 async function railRefresh() {
@@ -747,7 +748,7 @@ async function railRefresh() {
           : s.note || STATE_LABEL[s.state] || s.state)}</span></button></li>`).join("")}</ol>
     <div id="impact"></div>
     <div class="point-toggles" id="point-toggles"><span class="muted small">Stop for my review at:</span>
-      ${POINTS.filter(([k]) => v.points[k] && !(["cast", "camera", "animatic", "shots"].includes(k) && v.points[k].state === "skipped")).map(([k, l]) => {
+      ${POINTS.filter(([k]) => v.points[k] && !(["cast", "camera", "board", "animatic", "shots"].includes(k) && v.points[k].state === "skipped")).map(([k, l]) => {
         const pt = v.points[k], locked = ["approved", "waiting", "skipped"].includes(pt.state) || ["done", "failed", "stopped"].includes(DONE.job.status);
         return `<label class="check small" title="${locked ? esc(`${l}: ${pt.state}`) : ""}"><input type="checkbox" value="${k}" ${pt.on ? "checked" : ""} ${locked ? "disabled" : ""}> <span>${esc(l.replace(" (before render)", "").replace(" (After Effects films)", ""))}</span></label>`;
       }).join("")}<span class="msg small" id="points-msg"></span></div>`;
@@ -997,6 +998,7 @@ async function doneAnimatic(body, _s) {
       ${b ? `<span class="chip acc" id="anim-building">${b.running ? "Rebuilding" : "Waiting to rebuild"} ${esc(b.shots.join(", ") === "all" ? "the whole film" : b.shots.join(", "))}…</span>` : ""}</span>
       ${can && !b ? `<button class="btn small" id="anim-rebuild">Build the draft again</button>` : ""}</div>
     <div class="tl" role="img" aria-label="Shots and voice lines on one timeline">${shots}${gaps}${lines}</div>
+    ${motionStrip(a.motion, can)}
     <div class="anim-legend"><span><i class="k-sh"></i>Shot</span><span><i class="k-vo"></i>Voice line</span>${gaps ? `<span><i class="k-gap"></i>Longest silences</span>` : ""}</div>
     ${player}
     ${sugg.length || a.can_undo ? `<div class="anim-fit"><div class="row spread"><b>Fit shots to the voice</b>
@@ -1043,9 +1045,47 @@ async function doneAnimatic(body, _s) {
     /** @type {HTMLElement} */ (el).onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
   });
   animNoteWire(body, a, redraw);
+  const waive = /** @type {HTMLButtonElement | null} */ (body.querySelector("#motion-waive"));
+  if (waive) waive.onclick = async () => {
+    const reason = (prompt("Why is this film allowed to move less than the rule (> 4 · ≤ 2 % · ≥ 3 · ≤ 5 %)?") || "").trim();
+    if (!reason) return;
+    waive.disabled = true;
+    try { const x = await sendEdit("animatic", "motion-waive", { reason }); if (x.status !== "done") alert(editMsg(x)); }
+    catch (err) { alert(/** @type {Error} */ (err).message); }
+    redraw();
+  };
+  const unwaive = /** @type {HTMLButtonElement | null} */ (body.querySelector("#motion-unwaive"));
+  if (unwaive) unwaive.onclick = async () => {
+    unwaive.disabled = true;
+    try { const x = await sendEdit("animatic", "motion-unwaive", {}); if (x.status !== "done") alert(editMsg(x)); }
+    catch (err) { alert(/** @type {Error} */ (err).message); }
+    redraw();
+  };
   const notesLot = a.notes && a.notes.lot;
   if (notesLot && !b) setTimeout(() => { if (DONE.tab === "animatic" && !DONE.animPin) { railRefresh().then(() => { DONE.drawn = {}; doneRefresh(); }); } }, 5000);
   if (b) setTimeout(() => { if (DONE.tab === "animatic") { railRefresh().then(() => { DONE.drawn = {}; doneRefresh(); }); } }, 4000);
+}
+/** specs/045 US4: the four motion numbers of the draft, the weak shots with their hints, the style's numbers to
+ * compare, and the user's waiver. @param {any} m @param {boolean} can @returns {string} */
+function motionStrip(m, can) {
+  if (!m) return "";
+  if (!m.measured) return `<p class="notice small" id="anim-motion">Motion not measured yet${m.gate ? ": the Animatic waits for it (Claude runs animatic motion after each draft)" : ""}.</p>`;
+  const f = new Set(m.failed || []), th = m.thresholds;
+  const chip = (/** @type {string} */ k, /** @type {string} */ t) => `<span class="chip ${f.has(k) ? "fail" : "ok"}">${t}</span>`;
+  const n = Object.keys(m.shots || {}).length;
+  const weak = Object.entries(m.shots || {}).filter(([, x]) => /** @type {any} */ (x).weak);
+  const st = m.style ? `<span class="muted small">style's videos: mean ${m.style.mean.toFixed(2)} · still ${(m.style.still_pct * 100).toFixed(1)}% · shot median ${m.style.shot_median.toFixed(2)} · weak ${(m.style.weak_pct * 100).toFixed(1)}%</span>` : "";
+  const ex = m.exempt;
+  return `<div class="anim-motion" id="anim-motion">
+    <div class="row">${chip("mean", `Motion ${m.mean.toFixed(2)} (> ${th.mean_gt})`)}${chip("still", `Still ${(m.still_pct * 100).toFixed(1)}% (≤ ${th.still_max * 100}%)`)}
+      ${chip("shot_median", `Shot median ${m.shot_median.toFixed(2)} (≥ ${th.shot_median_min})`)}${chip("weak", `Weak ${m.weak}/${n} (≤ ${th.weak_max * 100}%)`)}
+      ${m.stale ? `<span class="chip warn">measured on an older draft</span>` : ""}
+      ${!m.gate ? `<span class="muted small">reference only for this film</span>` : ""}</div>
+    ${st}
+    ${weak.length ? `<ul class="small">${weak.map(([sid, x]) => `<li><b>${esc(sid)}</b> ${/** @type {any} */ (x).mean.toFixed(2)}${/** @type {any} */ (x).hint ? ` — ${esc(/** @type {any} */ (x).hint)}` : ""}</li>`).join("")}</ul>` : ""}
+    ${ex ? `<p class="small">Waived by you: ${esc(ex.reason)} ${can ? `<button class="btn small" id="motion-unwaive">Undo</button>` : ""}</p>`
+      : m.gate && !m.pass && can ? `<p class="small"><button class="btn small" id="motion-waive">Waive the motion rule…</button> <span class="muted">only you can; the reason is kept</span></p>` : ""}
+  </div>`;
 }
 /** The approve bar of the Animatic: open notes and a missing draft block it; over the silence limit asks "Approve anyway". @param {HTMLElement} body */
 function animaticBar(body) {
@@ -1262,6 +1302,110 @@ async function doneCamera(body, _s) {
     redraw();
   }; });
   if (cb.notes && cb.notes.lot) setTimeout(() => { if (DONE.tab === "camera" && !DONE.camPin) { railRefresh().then(redraw); } }, 5000);
+}
+/** specs/045: the Board, one key frame per shot with its 11-item check and pinned notes. @param {HTMLElement} body @param {any} _s */
+async function doneBoard(body, _s) {
+  if (!RAIL.data || RAIL.data.board === undefined) await railRefresh();
+  const bb = RAIL.data && RAIL.data.board;
+  if (!bb) { body.innerHTML = `<p class="muted">No Board for this film.</p>`; return; }
+  if (!bb.shots.length) { body.innerHTML = `<p class="muted">${esc(bb.error || "No Board stills yet.")}</p>`; return; }
+  const can = canEdit("board");
+  const s = bb.shots.find((/** @type {any} */ x) => x.id === DONE.boardShot);
+  const notes = s ? camNotes(bb, s.id) : [];
+  const lot = new Set(((bb.notes && bb.notes.lot) || {}).notes || []);
+  const pin = DONE.boardPin && s && DONE.boardPin.shot === s.id ? DONE.boardPin : null;
+  const badge = (/** @type {any} */ x) => x.state === "missing" ? `<span class="chip warn">no still</span>` : x.state === "stale" ? `<span class="chip warn">old</span>`
+    : `${x.block ? `<span class="chip fail" title="Blocking items that fail">✗ ${x.block}</span>` : ""}${x.remind ? `<span class="chip warn" title="Reminders">! ${x.remind}</span>` : ""}${x.pending.length ? `<span class="chip" title="Items not looked at yet">… ${x.pending.length}</span>` : ""}${!x.block && !x.remind && !x.pending.length ? `<span class="chip ok">✓</span>` : ""}`;
+  const items = (/** @type {any} */ x) => Object.entries(bb.items).map(([k, it]) => {
+    const r = x.items[k];
+    const mark = !r ? "…" : r.ok ? "✓" : "✗";
+    return `<li class="${!r ? "muted" : r.ok ? "" : it.level === "block" ? "fail" : "warnt"}"><b>${mark}</b> ${esc(it.what)} <span class="muted small">${esc(it.level)}${r && r.by === "machine" ? " · measured" : ""}</span>${r && !r.ok && r.note ? `<br><span class="small">${esc(r.note)}</span>` : ""}</li>`; }).join("");
+  const li = (/** @type {any} */ n, /** @type {number} */ i) => `<li><span><b>${n.done ? "✓" : i + 1}.</b> ${esc(n.text)}${lot.has(n.id) ? ` <span class="muted small">sent to Claude</span>` : ""}
+      ${n.reply ? `<br><span class="small reply">↳ ${esc(n.reply)}</span>` : ""}</span>
+      ${can && !n.done && !lot.has(n.id) ? `<button class="btn small" data-bdel="${esc(n.id)}" aria-label="Delete note ${i + 1}">Delete</button>` : ""}</li>`;
+  const marks = (/** @type {any} */ x) => Object.values(x.items).filter((/** @type {any} */ r) => !r.ok && r.at).map((/** @type {any} */ r) => `<span class="pin fail" style="left:${r.at[0]}%;top:${r.at[1]}%" title="${esc(r.note || "")}"></span>`).join("")
+    + camNotes(bb, x.id).filter((/** @type {any} */ n) => !n.done).map((/** @type {any} */ n) => `<span class="pin" style="left:${n.x}%;top:${n.y}%" title="${esc(n.text)}"></span>`).join("");
+  body.innerHTML = `<div class="anim cam board">
+    <div class="phead"><span class="row"><span class="chip tabnum">${bb.shots.length} shots</span>
+      <span class="chip">${esc((bb.board && bb.board.state) || "")}</span>
+      ${bb.board && bb.board.fg_blur && !bb.board.fg_blur.ok ? `<span class="chip warn">blurred foreground in ${Math.round(bb.board.fg_blur.share * 100)}% of Blender shots</span>` : ""}</span></div>
+    ${s ? `<div class="anim-note cam-box" id="board-box" data-shot="${esc(s.id)}">
+      <div class="row spread"><b>${esc(s.id)}</b><button class="btn small" id="board-close">Close</button></div>
+      <div class="cam-still board-still" style="position:relative">${s.still ? `<img src="${fileUrl(s.still)}" alt="Board ${esc(s.id)}">` : `<div class="shot-none muted">${esc(s.missing || "no still")}</div>`}${marks(s)}${pin ? `<span class="pin new" style="left:${pin.x}%;top:${pin.y}%"></span>` : ""}</div>
+      ${pin ? `<div class="pin-form"><textarea id="board-pin-note" rows="2" maxlength="2000" aria-label="Note">${esc(pin.text || "")}</textarea>
+        <div class="row"><button class="btn small accent" id="board-pin-save">Save note</button><button class="btn small" id="board-pin-cancel">Cancel</button></div>
+        <p class="small fail" id="board-pin-msg" role="status"></p></div>` : ""}
+      <ul class="board-items small">${items(s)}</ul>
+      <p class="muted small">${can ? "Click the still to pin a note." : "Notes can be added while the Board waits for your review."}</p>
+      ${notes.length ? `<ol class="anim-notes">${notes.filter((/** @type {any} */ n) => !n.done).map(li).join("")}${notes.filter((/** @type {any} */ n) => n.done).map(li).join("")}</ol>` : ""}</div>`
+      : `<p class="muted small" id="board-hint">Click a shot to see its check.</p>`}
+    <div class="shot-grid">${bb.shots.map((/** @type {any} */ x) => `<figure class="shot${x.id === DONE.boardShot ? " on" : ""}" data-board="${esc(x.id)}" tabindex="0">
+        ${x.still ? `<img src="${fileUrl(x.still)}" alt="${esc(x.id)}" loading="lazy">` : `<div class="shot-none muted">${esc(x.id)}</div>`}
+        <figcaption><span class="row spread"><b>${esc(x.id)}</b><span>${badge(x)}${x.open_notes ? ` <span class="dot-note" title="${x.open_notes} open note${x.open_notes === 1 ? "" : "s"}"></span>` : ""}</span></span></figcaption></figure>`).join("")}</div>
+    <div class="how"><strong>How Board works</strong>Before any motion, every shot gets one key frame drawn with the real set, characters and camera.
+      Claude looks at each one like a viewer and checks 11 items: six block (perspective, floating things or missing contact shadows, hidden hands or face, continuity, two neighbouring shots alike, our character) and five remind.
+      Pin a note on a still and "Send notes to Claude", or approve: the voice and the Animatic wait for the Board.</div></div>`;
+  const redraw = () => { DONE.drawn = {}; doneRefresh(true); };
+  body.querySelectorAll(".shot[data-board]").forEach((el) => {
+    const pick = () => { DONE.boardShot = /** @type {HTMLElement} */ (el).dataset.board; DONE.boardPin = null; redraw(); };
+    /** @type {HTMLElement} */ (el).onclick = pick;
+    /** @type {HTMLElement} */ (el).onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
+  });
+  const box = /** @type {HTMLElement | null} */ (body.querySelector("#board-box"));
+  if (!box || !s) return;
+  /** @type {HTMLElement} */ (box.querySelector("#board-close")).onclick = () => { DONE.boardShot = null; DONE.boardPin = null; redraw(); };
+  const still = /** @type {HTMLElement | null} */ (box.querySelector(".board-still"));
+  if (still && s.still) still.onclick = (e) => {
+    if (!canEdit("board")) return;
+    const rc = still.getBoundingClientRect();
+    const x = Math.min(100, Math.max(0, ((e.clientX - rc.left) / rc.width) * 100)), y = Math.min(100, Math.max(0, ((e.clientY - rc.top) / rc.height) * 100));
+    const old = /** @type {HTMLTextAreaElement | null} */ (box.querySelector("#board-pin-note"));
+    DONE.boardPin = { shot: s.id, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, text: old ? old.value : "" };
+    redraw();
+    /** @type {HTMLElement | null} */ (body.querySelector("#board-pin-note"))?.focus();
+  };
+  const cancel = /** @type {HTMLElement | null} */ (box.querySelector("#board-pin-cancel"));
+  if (cancel) cancel.onclick = () => { DONE.boardPin = null; redraw(); };
+  const save = /** @type {HTMLButtonElement | null} */ (box.querySelector("#board-pin-save"));
+  if (save) save.onclick = async () => {
+    const text = /** @type {HTMLTextAreaElement} */ (box.querySelector("#board-pin-note")).value.trim(), m = /** @type {HTMLElement} */ (box.querySelector("#board-pin-msg"));
+    if (!text) { m.textContent = "Write what should change."; return; }
+    const p = DONE.boardPin; save.disabled = true;
+    try {
+      const x = await sendEdit("board", "board-note-add", { shot: s.id, x: p.x, y: p.y, text }, bb.notes_base || undefined);
+      if (x.status !== "done") { m.textContent = editMsg(x); save.disabled = false; return; }
+      DONE.boardPin = null; redraw();
+    } catch (err) { m.textContent = /** @type {Error} */ (err).message; save.disabled = false; }
+  };
+  box.querySelectorAll("[data-bdel]").forEach((el) => { /** @type {HTMLButtonElement} */ (el).onclick = async () => {
+    /** @type {HTMLButtonElement} */ (el).disabled = true;
+    try { const x = await sendEdit("board", "board-note-remove", { note: /** @type {HTMLElement} */ (el).dataset.bdel }, bb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); }
+    catch (err) { alert(/** @type {Error} */ (err).message); }
+    redraw();
+  }; });
+  if (bb.notes && bb.notes.lot) setTimeout(() => { if (DONE.tab === "board" && !DONE.boardPin) { railRefresh().then(redraw); } }, 5000);
+}
+/** The approve bar of the Board: a blocking item, an unchecked shot or an open note blocks it. @param {HTMLElement} body */
+function boardBar(body) {
+  const bb = RAIL.data && RAIL.data.board;
+  if (!bb || !bb.shots.length) return;
+  const nNotes = bb.shots.reduce((/** @type {number} */ k, /** @type {any} */ s) => k + (s.open_notes || 0), 0);
+  const other = (bb.problems || []).filter((/** @type {string} */ p) => !p.includes("open Board note"));
+  const blocked = other.length ? other[0] : nNotes ? "Open notes: send them to Claude first." : "";
+  approveBar(body, "board", blocked);
+  const bar = body.querySelector(".approve-bar"), r = pendingFor("board");
+  const ask = bar && /** @type {HTMLElement | null} */ (bar.querySelector("#ask-changes"));
+  if (r && ask) {
+    const b = document.createElement("button");
+    b.className = "btn"; b.id = "board-send"; b.disabled = !nNotes;
+    b.textContent = nNotes ? `Send ${nNotes} note${nNotes === 1 ? "" : "s"} to Claude` : "Send notes to Claude";
+    b.onclick = async () => {
+      b.disabled = true;
+      try { await post(`/reviews/${encodeURIComponent(r.id)}/decision`, { value: "revise", note: "" }); route(); }
+      catch (err) { const m = /** @type {HTMLElement} */ (bar.querySelector("#approve-msg")); m.className = "fail small"; m.textContent = /** @type {Error} */ (err).message; b.disabled = false; }
+    };
+    ask.replaceWith(b);
+  }
 }
 /** The approve bar of the Camera page: a missing still or an open note blocks it. @param {HTMLElement} body */
 function cameraBar(body) {

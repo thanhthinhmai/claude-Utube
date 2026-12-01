@@ -142,6 +142,26 @@ class Mix(unittest.TestCase):
         with self.assertRaises(soundplan.PlanError):
             soundmix.run(self.d, mux=False)
 
+    def test_voice_margin_report(self):
+        """specs/045 T049: after the mix, sound/mix_report.json has every word with its voice margin; `sound mix`
+        prints it and `sound check` exits 1 when a word is under 3 dB (tones only, no model)."""
+        from filmcheck import cli
+        import io
+        from contextlib import redirect_stdout
+        o = io.StringIO()
+        with redirect_stdout(o):
+            self.assertEqual(cli.main(["sound", "mix", "f1", "--dir", str(self.d)]), 0)
+        self.assertIn("voice margin:", o.getvalue())
+        rep = json.loads((self.d / "sound" / "mix_report.json").read_text())
+        self.assertEqual([w["word"] for w in rep["words"]], ["The", "window", "breaks.", "People", "cheer."])
+        self.assertTrue(all({"line", "t", "voice_db", "bed_db", "margin_db"} <= set(w) for w in rep["words"]))
+        self.assertEqual(rep["ok"], not rep["low"])
+        with redirect_stdout(io.StringIO()) as o2:
+            code = cli.main(["sound", "check", "f1", "--dir", str(self.d), "--json"])
+        r = json.loads(o2.getvalue())
+        self.assertEqual(code, 0 if r["ok"] else 1)
+        self.assertEqual(r["words"], 5)
+
     def test_mix_waits_for_the_animatic(self):
         """specs/037 T056: `sound mix` is refused (exit 3) while the Animatic is not approved."""
         from filmcheck import cli, points

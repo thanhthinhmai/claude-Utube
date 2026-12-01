@@ -1034,6 +1034,25 @@ def _cam_shot(a: dict, name: str) -> str:
     return str(shot).strip().upper()
 
 
+@op("motion-waive", "animatic")
+def motion_waive(d: Path, a: dict) -> dict:
+    """specs/045 US4: the user waives the motion gate for the whole film: reason (refused inside a job)."""
+    from filmcheck import tiers
+    try:
+        e = tiers.add_exception(d, "*", "motion", str(a.get("reason") or ""))
+    except tiers.TierError as x:
+        raise EditError(str(x)) from None
+    return {"ok": True, "ref": "motion", "old": None, "new": e["reason"], "files": [tiers.EXC_FILE]}
+
+
+@op("motion-unwaive", "animatic")
+def motion_unwaive(d: Path, a: dict) -> dict:
+    from filmcheck import tiers
+    if not tiers.remove_exception(d, "*", "motion"):
+        raise EditError("the motion gate is not waived")
+    return {"ok": True, "ref": "motion", "old": "waived", "new": None, "files": [tiers.EXC_FILE]}
+
+
 @op("camera-choose", "camera")
 def camera_choose(d: Path, a: dict) -> dict:
     """Use one option of a shot: shot, n (1–3)."""
@@ -1064,6 +1083,38 @@ def camera_note_remove(d: Path, a: dict) -> dict:
         raise EditError("camera-note-remove: note=<id>")
     _cam_call(camnotes.remove, d, a["note"])
     return {"ok": True, "ref": a["note"], "files": ["camera/notes.json"], "no_stale": True}
+
+
+# ---------- Board notes (specs/045 US1) ----------
+def _board_notes_base(d: Path) -> str:
+    from filmcheck import board
+    return board.notes_base(d)
+
+
+def _board_call(fn, *args, **kw):
+    from filmcheck import board
+    try:
+        return fn(*args, **kw)
+    except board.BoardError as e:
+        raise EditError(f"{e.code}: {e.message}") from None
+
+
+@op("board-note-add", "board", _board_notes_base)
+def board_note_add(d: Path, a: dict) -> dict:
+    """A pin on one shot's Board still: shot, x, y (%), text."""
+    from filmcheck import board
+    shot = _cam_shot(a, "board-note-add")
+    n = _board_call(board.note_add, d, shot, _note_text(a), _num(a, "x"), _num(a, "y"), by=a.get("by") or "owner")
+    return {"ok": True, "ref": n["id"], "new": n["text"], "files": ["board/notes.json"], "no_stale": True}
+
+
+@op("board-note-remove", "board", _board_notes_base)
+def board_note_remove(d: Path, a: dict) -> dict:
+    from filmcheck import board
+    if not a.get("note"):
+        raise EditError("board-note-remove: note=<id>")
+    _board_call(board.note_remove, d, a["note"])
+    return {"ok": True, "ref": a["note"], "files": ["board/notes.json"], "no_stale": True}
 
 
 # ---------- publish (US5) ----------
