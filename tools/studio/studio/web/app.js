@@ -1144,6 +1144,30 @@ function camOption(cb, s, o, can) {
     ${o.reason ? `<p class="muted small">${esc(o.reason)}</p>` : ""}
     ${(o.notes || []).map((/** @type {string} */ x) => `<p class="small warnt">⚠ ${esc(x)}</p>`).join("")}</div>`;
 }
+/** A file of the angle storyboard (specs/043 US4). @param {string} rel */
+const angFile = (rel) => `${API}/jobs/${encodeURIComponent(DONE.job.id)}/angles-file/${rel.split("/").map(encodeURIComponent).join("/")}`;
+/** The storyboard of the shot angles: one row per scene, the top-view map then the shots in order, red at a bad cut.
+ * @returns {Promise<string>} */
+async function angleBoard() {
+  let v;
+  try {
+    const r = await fetch(`${API}/jobs/${encodeURIComponent(DONE.job.id)}/angles`, { cache: "no-store" });
+    v = await r.json();
+    if (!r.ok) return `<p class="small fail">${esc((v && v.message) || "No storyboard")}</p>`;
+  } catch (err) { return `<p class="small fail">${esc(/** @type {Error} */ (err).message)}</p>`; }
+  if (v.map_missing) return `<p class="muted small" id="ang-none">No storyboard: this film has no blocking map (blocking.json).</p>`;
+  const t = Date.now();
+  return `<div class="ang-board" id="ang-board">${v.scenes.map((/** @type {any} */ sc) => `<div class="ang-scene" data-scene="${esc(sc.id)}">
+    <p><b>Scene ${esc(sc.id)} · ${esc(sc.set)}</b> <a class="small" href="${angFile(sc.board)}?t=${t}" target="_blank" rel="noopener">Open board</a></p>
+    <div class="row" style="align-items:flex-start;gap:8px;overflow-x:auto">
+      <img src="${angFile(sc.map)}?t=${t}" alt="Top view of scene ${esc(sc.id)}" style="width:260px;flex:none">
+      ${sc.shots.map((/** @type {any} */ x) => `<figure class="ang-shot${x.bad_cut ? " bad" : ""}" data-shot="${esc(x.shot)}" style="flex:none;width:200px;margin:0;${x.bad_cut ? "border-left:4px solid var(--fail,#d62728);padding-left:4px" : ""}">
+        ${x.still ? `<img src="${angFile(x.still)}?t=${t}" alt="${esc(x.shot)}" loading="lazy" style="width:100%">` : `<div class="shot-none muted">${esc(x.shot)}</div>`}
+        <figcaption class="small"><b>${esc(x.shot)}</b> ${esc([SIZE_EN[x.size] || x.size, x.height, x.framing, x.side ? `side ${x.side}` : ""].filter(Boolean).join(" · "))}
+          ${(x.issues || []).filter((/** @type {any} */ i) => !i.excepted).map((/** @type {any} */ i) => `<br><span class="fail">⚠ ${esc(i.rule)} at ${esc(i.cut)}</span>`).join("")}</figcaption></figure>`).join("")}
+    </div></div>`).join("")}
+    ${(v.warnings || []).length ? `<p class="muted small">Grammar: ${esc(v.warnings.map((/** @type {any} */ w) => w.rule).join(", "))}</p>` : ""}</div>`;
+}
 /** @param {HTMLElement} body @param {any} _s */
 async function doneCamera(body, _s) {
   if (!RAIL.data || RAIL.data.camera === undefined) await railRefresh();
@@ -1161,7 +1185,9 @@ async function doneCamera(body, _s) {
   body.innerHTML = `<div class="anim cam">
     <div class="phead"><span class="row"><span class="chip tabnum">${cb.shots.length} shots</span>
       ${cb.missing.length ? `<span class="chip warn" id="cam-missing">No still: ${esc(cb.missing.join(", "))}</span>` : ""}
-      ${cb.source ? `<span class="chip">${esc(cb.source.replace("style:", "style ").replace("set:", "set "))}</span>` : ""}</span></div>
+      ${cb.source ? `<span class="chip">${esc(cb.source.replace("style:", "style ").replace("set:", "set "))}</span>` : ""}</span>
+      <button class="btn small" id="cam-board" aria-pressed="${DONE.camBoard ? "true" : "false"}">${DONE.camBoard ? "Hide storyboard" : "Storyboard"}</button></div>
+    ${DONE.camBoard ? `<div id="cam-board-box"><p class="muted small">Drawing the storyboard…</p></div>` : ""}
     ${s ? `<div class="anim-note cam-box" id="cam-box" data-shot="${esc(s.id)}">
       <div class="row spread"><b>${esc(s.id)} · ${Number(s.dur || 0).toFixed(1)} s</b><button class="btn small" id="cam-close">Close</button></div>
       <div class="cam-opts">${s.options.map((/** @type {any} */ o) => camOption(cb, s, o, can)).join("")}</div>
@@ -1184,6 +1210,9 @@ async function doneCamera(body, _s) {
     /** @type {HTMLElement} */ (el).onclick = pick;
     /** @type {HTMLElement} */ (el).onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
   });
+  /** @type {HTMLElement} */ (body.querySelector("#cam-board")).onclick = () => { DONE.camBoard = !DONE.camBoard; redraw(); };
+  const bb = /** @type {HTMLElement | null} */ (body.querySelector("#cam-board-box"));
+  if (bb) angleBoard().then((h) => { bb.innerHTML = h; });
   const box = /** @type {HTMLElement | null} */ (body.querySelector("#cam-box"));
   if (!box || !s) return;
   /** @type {HTMLElement} */ (box.querySelector("#cam-close")).onclick = () => { DONE.camShot = null; DONE.camPin = null; redraw(); };

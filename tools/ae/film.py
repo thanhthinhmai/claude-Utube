@@ -65,6 +65,24 @@ def load(film_dir) -> dict:
     return doc
 
 
+ANGLE_FRAMINGS = ("single", "two", "group", "crowd", "none", "ots")
+
+
+def _check_angle(sid: str, a) -> None:
+    """specs/043 FR-012: the chosen angle of a shot (sh bin/studio angles choose)."""
+    where = f"film.json: shot_plan.{sid}.angle"
+    if not isinstance(a, dict) or not isinstance(a.get("view"), str) or not a["view"]:
+        raise FilmError("bad_film_json", f"{where} must be an object with a view name")
+    if a.get("size") not in PLAN_CHOICES["size"]:
+        raise FilmError("bad_film_json", f"{where}.size must be one of {', '.join(PLAN_CHOICES['size'])}")
+    if "height" in a and a["height"] not in PLAN_CHOICES["cam_height"]:
+        raise FilmError("bad_film_json", f"{where}.height must be one of {', '.join(PLAN_CHOICES['cam_height'])}")
+    if "framing" in a and a["framing"] not in ANGLE_FRAMINGS:
+        raise FilmError("bad_film_json", f"{where}.framing must be one of {', '.join(ANGLE_FRAMINGS)}")
+    if a.get("by") not in ("owner", "claude"):
+        raise FilmError("bad_film_json", f"{where}.by must be owner or claude")
+
+
 def _check_plan(doc: dict) -> None:
     """specs/038: default_engine and shot_plan values (FR-003, FR-012)."""
     doc.setdefault("default_engine", "ae")
@@ -90,6 +108,8 @@ def _check_plan(doc: dict) -> None:
                 raise FilmError("bad_film_json", f"film.json: shot_plan.{sid}.{key} must be true or false")
         if "camera" in row:
             _check_camera(sid, row["camera"])
+        if "angle" in row:
+            _check_angle(sid, row["angle"])
         if "people" in row and not (isinstance(row["people"], int) and row["people"] >= 0):
             raise FilmError("bad_film_json", f"film.json: shot_plan.{sid}.people must be a whole number")
         for key in ("set", "reason"):

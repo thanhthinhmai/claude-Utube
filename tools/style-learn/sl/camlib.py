@@ -61,20 +61,47 @@ def _evidence(path, vid: str, row: dict, t: float, tag: str, prof) -> str:
     return rel
 
 
+LABEL_KEYS = ("size", "size_end", "angle", "cam_height", "lens", "framing", "composition", "foreground_blur", "set",
+              "card", "people", "action", "outdoor", "prop", "subject", "subject_x", "subject_y", "subject_h", "headroom")
+
+
+def label_fields(row: dict, lab: dict) -> dict:
+    """The joined label fields of one shot: shot labels (shots.json: specs/021, 038, 042) and craft labels (craft-labels.json:
+    specs/027, 039). Cheap, so they are joined again on every run; only the camtrack measure is cached by sig."""
+    sx, sy, sh, head = composition(lab.get("subject"))
+    return {"size": row.get("scale"), "size_end": row.get("scale_end"), "angle": row.get("angle"),
+            "cam_height": row.get("cam_height"), "lens": row.get("lens"), "framing": row.get("framing"),
+            "composition": row.get("composition"), "foreground_blur": row.get("foreground_blur"),
+            "set": row.get("place") or row.get("set"),
+            "card": lab.get("card"), "people": lab.get("people"), "action": lab.get("action"),
+            "outdoor": lab.get("outdoor"), "prop": lab.get("prop"), "subject": lab.get("subject"),
+            "subject_x": sx, "subject_y": sy, "subject_h": sh, "headroom": head}
+
+
+def rejoin(doc: dict, rows: list, labels: dict) -> bool:
+    """Join the current labels into an already measured camera.json (labels written after the measure). True if changed."""
+    by = {r["id"]: r for r in rows}
+    changed = False
+    for s in doc.get("shots") or []:
+        r = by.get(s["id"].split(":", 1)[1])
+        if r is None:
+            continue
+        new = label_fields(r, labels.get(r["id"]) or {})
+        if any(s.get(k) != new[k] for k in LABEL_KEYS):
+            s.update(new)
+            changed = True
+    return changed
+
+
 def measure_row(path, vid: str, row: dict, labels: dict, prof, cut_evidence: bool = True, trans_in=None,
                 trans_out=None) -> dict:
     """One Reference shot (data-model) for a shots.json row. trans_in/out: craft.transition() at its two ends."""
     if trans_in is None and float(row["t0"]) > 0:
         trans_in = craft.transition(path, float(row["t0"]))
     m = camtrack.measure(path, row["t0"], row["t1"], camtrack.trim_for(trans_in), camtrack.trim_for(trans_out))
-    lab = labels.get(row["id"]) or {}
-    sx, sy, sh, head = composition(lab.get("subject"))
     trans = trans_in["type"] if trans_in else None
     out = {"id": f"{vid}:{row['id']}", "t0": float(row["t0"]), "t1": float(row["t1"]), "dur": m["dur"],
-           "size": row.get("scale"), "cam_height": row.get("cam_height"), "lens": row.get("lens"),
-           "card": lab.get("card"), "people": lab.get("people"), "action": lab.get("action"),
-           "outdoor": lab.get("outdoor"), "prop": lab.get("prop"), "subject": lab.get("subject"),
-           "subject_x": sx, "subject_y": sy, "subject_h": sh, "headroom": head,
+           **label_fields(row, labels.get(row["id"]) or {}),
            "move": m["move"], "zoom_pct": m["zoom_pct"], "rate_pct_s": m["rate_pct_s"], "ease": m["ease"],
            "drift_px": m["drift_px"], "parallax_px": m["parallax_px"], "parallax": m["parallax"],
            "transition": trans, "reliable": m["reliable"], "why_unreliable": m["why_unreliable"]}
@@ -114,9 +141,17 @@ def camera_set(name: str, videos=None, force: bool = False, log=print) -> dict:
         rows = [r for r in refset.read_json(sf)["shots"]]
         sig = _sig(rows)
         out_f = camera_file(name, vid)
-        if out_f.exists() and not force and refset.read_json(out_f).get("sig") == sig:
-            log(f"· {vid}: already measured")
-            continue
+        if out_f.exists() and not force:
+            doc = refset.read_json(out_f)
+            if doc.get("sig") == sig:
+                done["need"].update(missing_labels(rows, labels.get(vid) or {}))
+                if rejoin(doc, rows, labels.get(vid) or {}):
+                    refset.write_json(out_f, doc)
+                    done["relabelled"] = done.get("relabelled", 0) + 1
+                    log(f"· {vid}: already measured, labels joined again")
+                else:
+                    log(f"· {vid}: already measured")
+                continue
         path = refset.video_path(name, v)
         if not path.exists():
             raise CameraError(f"{vid}: the video is gone; run: learn refetch {name}")

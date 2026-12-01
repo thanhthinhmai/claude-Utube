@@ -281,6 +281,31 @@ def create_app() -> FastAPI:
             raise StudioError("not_found", str(e), 404) from None
         return FileResponse(p, media_type=donesofar.content_type(path), headers={"Cache-Control": "no-cache"})
 
+    @app.get(api + "/jobs/{job_id}/angles")
+    def job_angles(job_id: str, request: Request):
+        """The storyboard of the shot angles (specs/043 US4): per scene the map, the board and the shots in order."""
+        from filmcheck import anglecli, angles, blocking
+        d = donesofar.film_dir(_film_job(job_id, request))
+        if d is None:
+            raise StudioError("not_found", "this job has no film folder yet", 404)
+        try:
+            return anglecli.view(d)
+        except (angles.AnglesError, blocking.BlockingError) as e:
+            raise StudioError("bad_blocking", str(e), 409) from None
+
+    @app.get(api + "/jobs/{job_id}/angles-file/{path:path}")
+    def job_angles_file(job_id: str, path: str, request: Request):
+        """A map, board or still of the storyboard: only under angles/ or camera/stills/ of the film."""
+        from filmcheck import anglecli, angles
+        d = donesofar.film_dir(_film_job(job_id, request))
+        if d is None:
+            raise StudioError("not_found", "this job has no film folder yet", 404)
+        try:
+            p = anglecli.board_file(d, path)
+        except angles.AnglesError as e:
+            raise StudioError("not_found", str(e), 404) from None
+        return FileResponse(p, media_type=donesofar.content_type(path), headers={"Cache-Control": "no-cache"})
+
     # ---------- review points and edits (specs/026) ----------
     @app.get(api + "/jobs/{job_id}/steps")
     def job_steps(job_id: str, request: Request):
