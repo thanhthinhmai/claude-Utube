@@ -17,7 +17,7 @@ EXCEPTABLE = ("flat", "dark", "blown", "still", "shot_long", "text_over_subtitle
 DEPTH_RULES = ("depth_close", "depth_shallow", "card_angle")
 CAMERA_RULES = ("cam_zoom", "cam_dir", "cam_ease", "cam_parallax", "cam_transition")
 ANGLE_RULES = ("cut_180", "cut_jump", "eyeline_flip", "travel_flip")
-SKIP_DIRS = {"out", "stills", "publish", ".check", "node_modules", "compare"}   # as tools/render/lib.mjs; compare/: specs/023 sheets
+SKIP_DIRS = {"out", "stills", "publish", ".check", "node_modules", "compare", ".rm"}   # .rm: the Remotion stage (specs/044)   # as tools/render/lib.mjs; compare/: specs/023 sheets
 SKIP_SUFFIX = (".mp4", ".log", ".pyc")
 SKIP_NAMES = {"checks.json", "CHECKS.md", "qc-exceptions.json", ".job", ".job.out", "mix.json"}   # .job: the job id is not the film (specs/023); mix.json: the mix is not the picture (specs/026)
 EXC_FILE = "qc-exceptions.json"
@@ -34,6 +34,10 @@ def now() -> str:
 
 def _files(d: Path, part: str) -> list:
     if part == "voice":
+        from filmcheck import rmfilm
+        if rmfilm.is_remotion(d):                    # specs/044: one voice file and its word times
+            return [p for p in (d / "public" / "voice.wav", d / "episode" / "words.json", d / "episode" / "episode.json")
+                    if p.is_file()]
         out = [d / "lines.json"] if (d / "lines.json").is_file() else []
         v = d / "voices"
         return out + (sorted(p for p in v.rglob("*") if p.is_file()) if v.is_dir() else [])
@@ -103,6 +107,12 @@ def load_exceptions(film_dir: Path) -> list:
 
 
 def shot_ids(film_dir: Path):
+    from filmcheck import rmfilm
+    if rmfilm.is_remotion(film_dir):              # a Remotion film (specs/044): its shots are in episode/timeline.json
+        try:
+            return {s["id"] for s in rmfilm.shots(film_dir)}
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
     try:                                         # an AE film (specs/032): its shots are in film.json
         doc = json.loads((Path(film_dir) / "film.json").read_text(encoding="utf-8"))
         if doc.get("engine") == "ae" and isinstance(doc.get("shots"), list):

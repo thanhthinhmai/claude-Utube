@@ -1,0 +1,101 @@
+"""Run Remotion for a film: GPU check, browser, bundle key, render.mjs (specs/044 research R3, R4)."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import film as F
+import stage
+
+HERE = Path(__file__).resolve().parent
+ROOT = F.ROOT
+PROBE = ROOT / "tools" / "render" / "probe.mjs"
+WRAPPER = ROOT / "tools" / "render" / "chrome-gpu.sh"
+PART = 300                                                   # frames per part of a full render (10 s at 30 fps)
+
+
+def deps_ok() -> None:
+    if not shutil.which("node"):
+        raise F.RmError("deps", "node is missing (Node 22). The studio does not install it")
+    if not (HERE / "node_modules" / "@remotion" / "renderer").is_dir():
+        raise F.RmError("deps", "Remotion is not installed. Run: sh bin/studio deps remotion")
+
+
+def software_allowed() -> bool:
+    if os.environ.get("STUDIO_ONLINE") == "1" or (os.environ.get("STUDIO_MODE") == "online" and os.environ.get("RUNNER") != "local"):
+        return True
+    try:
+        return json.loads((ROOT / ".studio" / "config.json").read_text()).get("render") == "software"
+    except (OSError, ValueError):
+        return False
+
+
+def probe() -> dict:
+    if os.environ.get("STUDIO_RM_PROBE"):                     # tests: a fixed answer
+        return json.loads(os.environ["STUDIO_RM_PROBE"])
+    r = subprocess.run(["node", str(PROBE)], capture_output=True, text=True, env={**os.environ, "STUDIO_ROOT": str(ROOT)})
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except (IndexError, ValueError):
+        return {"mode": "software", "reason": (r.stderr or "probe gave no answer").strip()[:160]}
+
+
+def browser() -> dict:
+    """{"browser": exe or "", "gl": … , "renderer": …}. GPU, or software only where allowed (FR-010)."""
+    if os.environ.get("STUDIO_RM_BROWSER") is not None:
+        return {"browser": os.environ["STUDIO_RM_BROWSER"], "gl": os.environ.get("STUDIO_RM_GL") or None, "renderer": "env"}
+    p = probe()
+    if p.get("mode") == "gpu":
+        if (os.environ.get("STUDIO_PLATFORM") or sys.platform) == "darwin":
+            return {"browser": "", "gl": "angle", "renderer": p.get("renderer")}
+        return {"browser": str(WRAPPER), "gl": None, "renderer": p.get("renderer")}
+    if software_allowed():
+        return {"browser": "", "gl": "swangle", "renderer": "software"}
+    raise F.RmError("software", f"no GPU for the render: {p.get('reason') or 'software renderer'}."
+                                f" {p.get('fix') or ''} (to render on the CPU anyway: sh bin/studio config render software)")
+
+
+def comp_id(doc: dict) -> str:
+    try:
+        return json.loads((doc["dir"] / "episode" / "episode.json").read_text(encoding="utf-8"))["id"]
+    except (OSError, ValueError, KeyError):
+        raise F.RmError("bad", "episode/episode.json needs an id (the composition name, e.g. SnowedIn)")
+
+
+def run(doc: dict, jobs: list, br: dict = None, on_line=None) -> list:
+    """Render jobs (see render.mjs) through the film's stage. Returns the done lines."""
+    deps_ok()
+    rm = stage.build(doc["dir"], doc["slug"])
+    br = br or browser()
+    h = F.hashes(doc)
+    req = {"rm": str(rm), "id": comp_id(doc), "key": h["kit_hash"] + h["film_hash"], "browser": br["browser"],
+           "gl": br["gl"], "jobs": jobs}
+    p = subprocess.Popen(["node", str(HERE / "render.mjs"), json.dumps(req)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, cwd=rm)
+    done = []
+    for line in p.stdout:
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        if "done" in o:
+            done.append(o)
+            if on_line:
+                on_line(o)
+    err = p.stderr.read()
+    if p.wait() != 0:
+        tail = [x for x in err.strip().splitlines() if x.strip() and not x.startswith("Node.js v")][-8:] or ["?"]
+        raise F.RmError("check", "render failed:\n  " + "\n  ".join(x[:300] for x in tail))
+    return done
+
+
+def typecheck(doc: dict) -> None:
+    deps_ok()
+    rm = stage.build(doc["dir"], doc["slug"])
+    r = subprocess.run(["node", str(HERE / "node_modules" / "typescript" / "bin" / "tsc"), "--noEmit", "--project", str(rm / "tsconfig.json")],
+                       capture_output=True, text=True, cwd=rm)
+    if r.returncode:
+        lines = [l for l in (r.stdout + r.stderr).splitlines() if "error" in l]
+        raise F.RmError("check", "type errors:\n  " + "\n  ".join(lines[:12]))

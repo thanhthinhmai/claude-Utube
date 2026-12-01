@@ -113,6 +113,15 @@ def read_input(d: Path, lib, fp: str) -> dict:
             return c
     except (OSError, ValueError):
         pass
+    from filmcheck import rmfilm
+    if rmfilm.is_remotion(d):                    # specs/044: shots and words from the episode, no page to read
+        try:
+            c = rmfilm.plan_input(d, fp)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            raise PlanError(f"episode/timeline.json cannot be read: {e}") from None
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(c, ensure_ascii=False), encoding="utf-8")
+        return c
     if not (d / "index.html").is_file():
         raise PlanError(f"films/{d.name}/index.html is not there")
     if not lib or not Path(lib, "core/render/page.mjs").is_file():

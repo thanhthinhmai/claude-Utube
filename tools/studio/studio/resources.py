@@ -124,7 +124,7 @@ def film(name: str) -> dict:
     f["credits"] = credits.read_text(encoding="utf-8", errors="replace") if credits.is_file() else None
     f["treatment_html"] = to_html(treat.read_text(encoding="utf-8", errors="replace")) if treat.is_file() else None
     f["tiers"] = tiers_view(d)
-    if f["engine"] == "ae":                     # specs/032: the fix run in progress and whether AE can build now
+    if f["engine"] in ("ae", "remotion"):       # specs/032, 044: the fix run in progress and whether it can build now
         from . import jobs
         from ae import aequeue
         lot = None
@@ -133,7 +133,7 @@ def film(name: str) -> dict:
         except Exception:                       # noqa: BLE001 - a broken book never hides the film page
             lot = None
         f["lot"] = lot
-        st = aequeue.bridge_status()
+        st = aequeue.bridge_status() if f["engine"] == "ae" else {"ready": True}
         f["ae_ready"] = st["ready"]
         f["ae_message"] = None if st["ready"] else st["message"]
     return f

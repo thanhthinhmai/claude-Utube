@@ -23,6 +23,14 @@ Python packages in each `*.dist-info/`, npm packages in `node_modules/*/`, Debia
   (source: https://ffmpeg.org/releases/). The GPL text ships next to the binaries.
 - Blender (https://www.blender.org), GPL-2.0-or-later. Not bundled: the user installs it; the studio runs it to render
   Blender shots (specs/038). Pictures it renders from the studio's own scripts belong to the user.
+- Remotion 4.0.530 (https://www.remotion.dev), Remotion License (not open source): free for individuals and for
+  organizations of up to 3 people; larger companies need a Company License. Read on 2026-12-01; the studio is an
+  internal build and pins 4.x (specs/044, constitution VII). Bundled npm packages: remotion, @remotion/bundler,
+  @remotion/renderer, @remotion/cli, @remotion/fonts, @remotion/google-fonts, with their dependencies in
+  tools/remotion/node_modules/*/. Online renders are counted per month ($STUDIO_DATA/remotion/renders-YYYY-MM.json).
+- What If animation skill (wi-skill), MIT License, Copyright (c) 2026 FreshStack: the Remotion build kit
+  (tools/remotion/kit/, extended for the studio) and the What If steps (tools/remotion/wi/). Full text in
+  tools/remotion/LICENSE-wi.
 - Kokoro-82M voice model (https://huggingface.co/hexgrad/Kokoro-82M), Apache-2.0; downloaded at setup
   from the library's own release (onnx export by kokoro-onnx, MIT).
 - ElevenLabs text to speech (https://elevenlabs.io), an optional online service reached with the user's own API key

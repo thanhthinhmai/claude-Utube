@@ -27,6 +27,7 @@
 #   sh bin/studio shots export <phim> · notes show|reply <phim> … · film replace <phim> <video> [--shots F]  ghi chú từng shot (specs/029)
 #   sh bin/studio ae build|render|fix|uses|status|new <phim> … · config ae [--afterfx P] [--aerender P] [--work D]  phim After Effects (specs/032)
 #   sh bin/studio blender status | config [--exe P] [--work D] [--timeout S] | build <phim> S3 [--still F] [--quarter] | plate <phim> S5 --from S4  shot Blender (specs/038)
+#   sh bin/studio remotion new|status|build|render|fix|uses|wi <phim> … · deps remotion  phim Remotion, dạng thứ hai của bộ máy trang web (specs/044)
 #   sh bin/studio cast check|status|approve|notes|use|library|preview|update|library-approve … · ae sheet <phim> · ae rigs [--check|--lock R]  duyệt nhân vật phim AE (specs/034)
 #   sh bin/studio sound lib|key|cue|silence|plan|mix|notes …  kho tiếng và tiếng theo shot của phim AE (specs/037)
 #   sh bin/studio camera suggest|choose|retime|show|stills|note|fit <phim> …  phương án máy quay theo shot của phim AE (specs/039)
@@ -479,6 +480,12 @@ cmd_blender() {
   STUDIO_ROOT="${STUDIO_ROOT:-$ROOT}" exec "$py" "$ROOT/tools/blender/cli.py" "$@"
 }
 
+cmd_remotion() {
+  # specs/044: Remotion, the second form of the web engine (tools/remotion/)
+  py=python3; [ -x "$VENV/bin/python" ] && py="$VENV/bin/python"
+  STUDIO_ROOT="${STUDIO_ROOT:-$ROOT}" exec "$py" "$ROOT/tools/remotion/cli.py" "$@"
+}
+
 cmd_learn() {
   if [ ! -x "$VENV/bin/python" ]; then
     echo "✗ chưa cài công cụ học phong cách. Chạy: sh bin/studio deps learn" >&2; exit 1
@@ -492,6 +499,7 @@ cmd_deps() {
   if [ "${1:-}" = sound ]; then deps_tiers sound; return 0; fi
   if [ "${1:-}" = online ]; then deps_tiers ui online; return 0; fi
   if [ "${1:-}" = gpu ]; then deps_gpu; return 0; fi
+  if [ "${1:-}" = remotion ]; then deps_remotion; return 0; fi
   read_lock
   lib_state
   if [ "$LSTATE" != ok ]; then
@@ -499,6 +507,16 @@ cmd_deps() {
   fi
   # Đặt LEMO_OPUSCAR_HOME, nếu không trình cài của thư viện sẽ tải một bản khác vào ~/lemo-opuscar
   LEMO_OPUSCAR_HOME="$LIB" exec sh "$LIB/plugin/skills/lemo-opuscar/scripts/setup.sh" deps "$@"
+}
+
+# Remotion (specs/044): gói đã ghim trong tools/remotion, thư viện tiếng What If ở $STUDIO_DATA/remotion/sfx
+deps_remotion() {
+  command -v node >/dev/null || { echo "✗ thiếu node (cần Node 22). Xưởng không tự cài" >&2; exit 1; }
+  (cd "$ROOT/tools/remotion" && npm ci --no-audit --no-fund) || { echo "✗ npm ci trong tools/remotion thất bại" >&2; exit 1; }
+  sfx="${STUDIO_DATA:-$HOME/.local/share/claude-utube}/remotion/sfx"; old="$ROOT/films/whatif-dark/wi-studio/library/sfx"
+  mkdir -p "$sfx"
+  if [ -z "$(ls -A "$sfx" 2>/dev/null)" ] && [ -d "$old" ]; then cp -n "$old"/* "$sfx"/ && echo "✓ chép thư viện tiếng từ $old"; fi
+  echo "✓ Remotion sẵn sàng. Kiểm: sh bin/studio remotion status"
 }
 
 # Chromium đầy đủ cho dựng hình bằng GPU (specs/019): tải vào thư mục của người dùng, không cài gói hệ thống
@@ -525,6 +543,9 @@ cmd_render() {
   [ -d "$LIB/node_modules/playwright-core" ] || { echo "✗ chưa cài gói lõi của thư viện. Chạy: sh bin/studio deps" >&2; exit 1; }
   # specs/020: cổng kiểm trước khi mở trình duyệt; --skip-checks "<lý do>" bỏ qua và được ghi lại
   film=$1; shift; skip=; has_skip=0
+  if [ -f "$ROOT/films/$film/film.json" ] && grep -q '"engine": *"remotion"' "$ROOT/films/$film/film.json"; then
+    echo "✗ $film là phim Remotion: dùng sh bin/studio remotion render $film" >&2; exit 2
+  fi
   for a in "$@"; do shift
     if [ "$has_skip" = 1 ]; then skip=$a; has_skip=2; continue; fi
     if [ "$a" = --skip-checks ]; then has_skip=1; continue; fi
@@ -627,6 +648,7 @@ case ${1:-} in
     esac ;;
   page) shift; cmd_page "$@" ;;
   ae) shift; cmd_ae "$@" ;;
+  remotion) shift; cmd_remotion "$@" ;;
   blender) shift; cmd_blender "$@" ;;
   config) if [ "${2:-}" = ae ]; then shift 2; cmd_ae config "$@"; else cmd_filmcheck "$@"; fi ;;
   ui | job | review | admin | app) cmd_studio "$@" ;;

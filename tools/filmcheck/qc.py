@@ -281,6 +281,9 @@ def measure(d: Path, lib=None) -> dict:
     style = stylerefs.load(d)
     plan = plan_input(d)                 # specs/020: the shot list and subtitles tier 1 checked
     shots = plan.get("shots") if plan else None
+    from filmcheck import rmfilm
+    if not shots and rmfilm.is_remotion(d):       # specs/044 FR-016: the cuts are the timeline's, never detected
+        shots = rmfilm.shots(d) or None
     stills, found_cuts = picture(mp4, limit, want_cuts=bool(nar) and not nar["cuts"] and not shots)
     measures, problems, issues = {}, [], []
     if nar:
@@ -458,11 +461,12 @@ def film_shots(d: Path, lib=None) -> str:
         code, lines = 1, []
         if rendered.is_file():
             try:
-                rows = json.loads(rendered.read_text(encoding="utf-8")).get("shots") or []
+                rdoc = json.loads(rendered.read_text(encoding="utf-8"))
+                rows, src = rdoc.get("shots") or [], rdoc.get("source") or "page"
             except (OSError, ValueError, AttributeError):
-                rows = []
+                rows, src = [], "page"
             if rows:
-                code, lines = shotsexport.write_from_rows(d, rows)
+                code, lines = shotsexport.write_from_rows(d, rows, source=src)
         if code != 0:
             plan = plan_input(d)
             if plan and plan.get("shots"):

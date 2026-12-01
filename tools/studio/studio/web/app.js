@@ -2553,7 +2553,7 @@ async function filmShots(name, f) {
     <div id="sh-orphans"></div>
     <div class="sh-claude"><p class="section-title">Fix with Claude</p>
       <div id="sh-fix"></div>
-      <p class="muted small">${f.engine === "ae" && MODE === "online" ? "Or paste" : "Paste"} this into your Claude Code chat. Claude lists the open notes, fixes those shots, renders again, replaces the video and ticks each note with a short reply.</p>
+      <p class="muted small">${(f.engine === "ae" || f.engine === "remotion") && MODE === "online" ? "Or paste" : "Paste"} this into your Claude Code chat. Claude lists the open notes, fixes those shots, renders again, replaces the video and ticks each note with a short reply.</p>
       <div class="row"><code id="sh-claude-text">${esc(`Sửa theo ghi chú phim ${name}`)}</code><button type="button" id="sh-claude-copy">Copy</button></div></div>
   </div>`;
   // the shot player takes the film player's place at the top of the page
@@ -2589,7 +2589,7 @@ function drawFix() {
   const box = document.getElementById("sh-fix");
   if (!box || !SH) return;
   const f = SH.f;
-  if (f.engine !== "ae" || MODE !== "online") { box.innerHTML = ""; return; }
+  if ((f.engine !== "ae" && f.engine !== "remotion") || MODE !== "online") { box.innerHTML = ""; return; }
   const open = Object.values(SH.doc.shots || {}).reduce((k, /** @type {any} */ sh) => k + (sh.notes || []).filter((/** @type {any} */ n) => !n.done).length, 0);
   if (f.lot) {
     box.innerHTML = `<p><button type="button" class="primary" disabled>Fixing…</button> <span class="small">Claude is fixing ${f.lot.notes.length} note${f.lot.notes.length === 1 ? "" : "s"}
@@ -2598,7 +2598,7 @@ function drawFix() {
   }
   const why = !f.ae_ready ? (f.ae_message || "After Effects is not ready on this computer.") : open ? "" : "No open notes: write what is wrong in a shot first.";
   box.innerHTML = `<p><button type="button" class="primary" id="sh-fix-go"${why ? " disabled" : ""}>Fix with Claude</button>
-    <span class="small ${why ? "muted" : ""}">${why ? esc(why) : `Claude fixes ${Math.min(open, 10)} open note${open === 1 ? "" : "s"}${open > 10 ? ` (the first 10 in film order; ${open - 10} wait for the next run)` : ""}, rebuilds only those shots in After Effects and replaces the video (the previous one is kept).`}</span></p>
+    <span class="small ${why ? "muted" : ""}">${why ? esc(why) : `Claude fixes ${Math.min(open, 10)} open note${open === 1 ? "" : "s"}${open > 10 ? ` (the first 10 in film order; ${open - 10} wait for the next run)` : ""}, rebuilds only those shots in ${f.engine === "remotion" ? "Remotion" : "After Effects"} and replaces the video (the previous one is kept).`}</span></p>
     <p class="error small" id="sh-fix-err" hidden></p>`;
   const go = /** @type {HTMLButtonElement | null} */ (document.getElementById("sh-fix-go"));
   if (go) go.onclick = async () => {
@@ -2638,7 +2638,7 @@ function alignInspector() {
 const typingNote = () => !!(document.activeElement && (document.activeElement.id === "sh-note" || document.activeElement.classList.contains("sh-edit-box"))) || !!document.querySelector(".sh-edit-box");
 async function refreshFilmLive() {
   if (!SH) return;
-  if (SH.f && SH.f.engine === "ae") {
+  if (SH.f && (SH.f.engine === "ae" || SH.f.engine === "remotion")) {
     try { const f = await get(SH.path); SH.f.lot = f.lot; SH.f.ae_ready = f.ae_ready; SH.f.ae_message = f.ae_message; drawFix(); } catch { /* next event */ }
   }
   try {
@@ -3452,6 +3452,7 @@ async function pageNew() {
       <div class="row" role="radiogroup" aria-label="Picture engine">
         <label class="check"><input type="radio" name="engine" value="page" checked> <span>Drawn by the studio (web page)</span></label>
         <label class="check"><input type="radio" name="engine" value="ae" ${ME.ae && ME.ae.ready ? "" : "disabled"}> <span>After Effects (on this computer)</span></label>
+        <label class="check"><input type="radio" name="engine" value="remotion"> <span>Remotion (What If style rigs)</span></label>
         ${ME.ae && !ME.ae.ready ? `<span class="hint">${esc(ME.ae.message || "After Effects is not ready.")}</span>` : ""}</div>
       <label>Your idea <span class="hint">What happens in the film, who is in it, the mood. Up to 2000 characters.</span>
         <textarea id="idea" minlength="3" maxlength="2000" required placeholder="A late-night bánh mì stall in Saigon, told by the old man who runs it.">${topic ? esc(topic.text) : ""}</textarea></label>
@@ -3479,7 +3480,7 @@ async function pageNew() {
     if (!style) throw new Error("Pick a style first.");
     const eng = /** @type {HTMLInputElement | null} */ ($app.querySelector("input[name=engine]:checked"));
     const j = await post("/jobs", { kind: "film", style: style.value, idea: field("idea").value.trim(),
-      ...(eng && eng.value === "ae" ? { engine: "ae" } : {}),
+      ...(eng && (eng.value === "ae" || eng.value === "remotion") ? { engine: eng.value } : {}),
       seconds: Number(field("seconds").value), review_treatment: field("treat").checked, reviews: pointsOf("f-reviews"),
       ...(chSel && chSel.value ? { channel: chSel.value } : {}),
       ...(topic && chSel && chSel.value === params.get("channel") ? { topic: topic.n } : {}) });

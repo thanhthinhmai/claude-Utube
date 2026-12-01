@@ -490,18 +490,22 @@ def create_app() -> FastAPI:
         if not d.is_dir():
             raise StudioError("not_found", f"không có phim \"{name}\"", 404)
         from ae import aequeue, film as aefilm
-        if aefilm.engine(d) != "ae":
-            raise StudioError("not_ae", "only After Effects films can be fixed with Claude from their notes", 422)
+        eng = aefilm.engine(d)
+        if eng not in ("ae", "remotion"):            # specs/044 T033: Remotion films too (no AE needed)
+            raise StudioError("not_ae", "only After Effects and Remotion films can be fixed with Claude from their notes", 422)
         if not online:
             raise StudioError("app_only", "Fix with Claude runs in the app (sh bin/studio app start)", 409)
-        st = aequeue.bridge_status()
-        if not st["ready"]:
-            raise StudioError(st["code"], st["message"], 409)
+        if eng == "ae":
+            st = aequeue.bridge_status()
+            if not st["ready"]:
+                raise StudioError(st["code"], st["message"], 409)
         a = request.state.account
         j = jobs.build("fix", f"Fix notes of {name}"[:80], {"film": name}, owner=a["id"], status="queued",
                        extra={"charged": False})
         lot = resources.shot_call(shotnotes.start_lot, d, j["id"], shotnotes.LOT_LIMIT, jobs.is_live)
         j["input"] = {"kind": "fix", "film": name, "notes": lot["lot"]["notes"], "left": lot["left"]}
+        if eng == "remotion":
+            j["input"]["engine"] = "remotion"
         try:
             store.doc_put("job", j["id"], j)
         except Exception:
@@ -798,6 +802,13 @@ def create_app() -> FastAPI:
         def sound_search_local(q: str = ""):
             """Search the library from "Add a sound" (the owner: every source)."""
             return {"results": filmsteps.sound_search(q, "all")}
+
+    @app.get("/credits", include_in_schema=False)
+    def credits():
+        """Third-party software and assets with their licenses (CREDITS; specs/044 FR-024: Remotion, wi-skill)."""
+        from fastapi.responses import PlainTextResponse
+        f = Path(__file__).resolve().parents[3] / "CREDITS"
+        return PlainTextResponse(f.read_text(encoding="utf-8") if f.is_file() else "CREDITS not found")
 
     if online:
         from . import api_online, db

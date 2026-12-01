@@ -14,6 +14,9 @@ import { LIB, isSoftware, readRenderer } from '../render/lib.mjs';
 const [dir, jobFile] = process.argv.slice(2);
 const job = JSON.parse(fs.readFileSync(jobFile, 'utf8'));
 const W = job.w || 960, H = job.h || 540;
+// specs/044: a Remotion film has no page; its frames are drawn by Remotion beforehand and only measured or laid out here
+const remotion = (() => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'film.json'), 'utf8')).engine === 'remotion'; } catch { return false; } })();
+if (remotion && !job.given && !job.sheet) { console.error('a Remotion film: pass frames drawn by sh bin/studio remotion frames (given)'); process.exit(2); }
 const { chromium } = await import(pathToFileURL(path.join(LIB, 'node_modules', 'playwright-core', 'index.mjs')).href);
 const { ARGS } = await import(pathToFileURL(path.join(LIB, 'core', 'render', 'browser.mjs')).href);
 const { server, closeServer } = await import(pathToFileURL(path.join(LIB, 'core', 'render', 'page.mjs')).href);
@@ -25,6 +28,7 @@ async function open() {
   const b = await chromium.launch({ executablePath: mode === 'gpu' ? process.env.PLAYWRIGHT_CHROME || undefined : undefined, args: ARGS });
   const p = await b.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   p.on('pageerror', (/** @type {Error} */ e) => { console.error(`[pageerror] ${e.message}`); process.exit(1); });
+  if (job.given || remotion) return { b, p, r: 'given' };   // specs/044: the frames are files already (Remotion), only measured here
   await p.goto(pageURL(path.resolve(LIB), port, path.resolve(dir)));
   await p.waitForFunction(() => /** @type {any} */ (window).READY === true, null, { timeout: 180000 });
   const r = await readRenderer(p);
@@ -98,6 +102,10 @@ if (job.sheet) {
     out.push(file);
   }
   console.log(JSON.stringify({ sheets: out }));
+} else if (job.given) {
+  const res = [];
+  for (const f of job.frames) res.push({ ...f, texts: [], m: await ctx.p.evaluate(measure, { url: dataURL(f.file), boxes: [], W, H }) });
+  console.log(JSON.stringify({ mode, renderer: ctx.r, frames: res, motion: job.motion || [] }));
 } else {
   const res = [];
   for (const f of job.frames) {

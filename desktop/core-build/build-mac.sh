@@ -57,6 +57,9 @@ PY="$C/python/bin/python3"
 (cd "$C/lib/lemo-opuscar" && npm install --no-audit --no-fund --loglevel=error)
 (cd "$C/lib/lemo-opuscar" && git checkout -- package-lock.json 2>/dev/null) || true
 (cd "$C/lib/lemo-opuscar" && node node_modules/playwright-core/cli.js install chromium-headless-shell)
+# specs/044: the Remotion engine, pinned 4.0.530 (Remotion License, CREDITS); only this platform's compositor
+(cd "$C/tools/remotion" && npm ci --omit=dev --no-audit --no-fund --loglevel=error)
+find "$C/tools/remotion/node_modules/@remotion" -maxdepth 1 -name 'compositor-*' ! -name 'compositor-darwin-arm64' -exec rm -rf {} +
 
 echo "↓ cleaning…"
 rm -f "$C"/lib/lemo-opuscar/core/tts/*.onnx "$C"/lib/lemo-opuscar/core/tts/*.bin

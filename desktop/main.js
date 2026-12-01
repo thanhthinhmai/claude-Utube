@@ -225,6 +225,7 @@ function setTrayMenu() {
       { label: "Log folder", click: () => openFolder("logs") }]),
     { label: "Change setup…", click: changeSetup },
     ...(LIC && !isClient() ? [{ label: "License…", click: () => showLicense("info") }] : []),
+    { label: "Third-party licenses", click: () => appUrl && shell.openExternal(new URL("/credits", appUrl).href) },   // specs/044 FR-024
     ...(LIC ? [{ label: "Check for updates", click: () => checkUpdates(true) }] : []),
     { type: "separator" },
     { label: "Quit", click: () => app.quit() },
