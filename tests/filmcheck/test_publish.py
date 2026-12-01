@@ -121,6 +121,41 @@ class Pack(Base):
         for a, b in zip(cues, cues[1:]):
             self.assertGreaterEqual(b["start"] - a["start"], 1.0 - 1e-3, [c["lines"] for c in cues])
 
+    def test_short_cue_joins_its_line(self):             # specs/046 FR-004: "Nothing." 0.3 s before the next sentence
+        text = "Ms. Reyes smacks it twice. Nothing. You look at it for one second."
+        ts = [0.0, 0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.1, 2.4, 2.7, 3.0, 3.3, 3.6]
+        words = [[w, t, t + 0.25] for w, t in zip(text.split(), ts)]
+        raw = [dict(c, line=0, join=" ") for c in publish._cues_for_line(text, words)]
+        self.assertTrue(any(c["lines"] == ["Nothing."] for c in raw), [c["lines"] for c in raw])
+        cues = publish._merge_short(raw)
+        self.assertFalse(any(" ".join(c["lines"]) == "Nothing." for c in cues), [c["lines"] for c in cues])
+        self.assertEqual(" ".join(" ".join(c["lines"]) for c in cues), text)
+        for a, b in zip(cues, cues[1:]):
+            self.assertGreaterEqual(b["start"] - a["start"], 1.0 - 1e-3)
+
+    def test_short_cue_takes_the_last_sentence_before(self):   # "…free throw. Twelve in a row." is full: rebalance
+        cues = [{"start": 35.1, "end": 38.46, "lines": ["In gym, you work out the perfect angle",
+                                                        "for a free throw from the line. Twelve in a row."], "line": 0, "join": " "},
+                {"start": 38.65, "end": 39.1, "lines": ["Swish."], "line": 0, "join": " "},
+                {"start": 39.28, "end": 40.4, "lines": ["Then everyone finds out."], "line": 1, "join": " "}]
+        got = publish._merge_short(cues)
+        self.assertEqual([" ".join(c["lines"]) for c in got],
+                         ["In gym, you work out the perfect angle for a free throw from the line.", "Twelve in a row. Swish.",
+                          "Then everyone finds out."])
+        for a, b in zip(got, got[1:]):
+            self.assertGreaterEqual(b["start"] - a["start"], 1.0 - 1e-3)
+
+    def test_short_cue_alone_in_its_line_stays(self):    # FR-005: nothing in the same line to join, so it stays short
+        cues = [{"start": 0.0, "end": 0.4, "lines": ["Swish."], "line": 0, "join": " "},
+                {"start": 0.5, "end": 2.0, "lines": ["Then everyone finds out."], "line": 1, "join": " "}]
+        self.assertEqual(publish._merge_short(cues), cues)
+
+    def test_short_cue_too_long_to_join_stays(self):     # FR-005: joined text would not fit two lines of 42
+        long = "an extremely long sentence that already fills two whole lines of the subtitle box"
+        cues = [{"start": 0.0, "end": 0.4, "lines": ["Monday."], "line": 0, "join": " "},
+                {"start": 0.5, "end": 4.0, "lines": publish.wrap(long), "line": 0, "join": " "}]
+        self.assertEqual(publish._merge_short(cues), cues)
+
     def test_abbreviation_is_not_a_sentence_end(self):    # "U.S." stays with its sentence
         text = "U.S. investigators say she used her industry contacts and a chain of shell companies."
         words = [[w, i * 0.4, i * 0.4 + 0.35] for i, w in enumerate(text.split())]
@@ -173,6 +208,33 @@ class Pack(Base):
         r = studio("publish", d, "--check-only")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertLess(time.time() - t0, 10)            # SC-003
+
+
+class RemotionPage(unittest.TestCase):                             # specs/046 FR-001
+    def test_page_from_master_frames(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            mp4 = t / "m.mp4"
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=640x360:r=30:d=2",
+                            "-pix_fmt", "yuv420p", str(mp4)], check=True)
+            pack = {"titles": [{"thumb": {"t": 0.5}}, {"thumb": {"t": 1.5}}, {"thumb": {"t": 9.0}}]}
+            page = publish._remotion_page(pack, mp4, t / "page", 640, 360)
+            html = (page / "index.html").read_text()
+            self.assertIn("window.render", html)
+            self.assertIn("window.READY = true", html)
+            frames = json.loads(html.split("const FR = ")[1].split(", keys")[0])
+            self.assertEqual(sorted(frames), ["0.5", "1.5", "9.0"])
+            for name in frames.values():                       # 9.0 s is past the end: the last frame, not an error
+                self.assertTrue((page / name).stat().st_size > 0)
+                p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0",
+                                    str(page / name)], capture_output=True, text=True)
+                self.assertEqual(p.stdout.strip(), "640,360")
+
+    def test_page_film_has_no_stage(self):                         # FR-003: a page film draws from its own page
+        with tempfile.TemporaryDirectory() as t:
+            d = samples.make_publish_film(Path(t), "honey")
+            self.assertTrue((d / "index.html").is_file() or not publish.rmfilm.is_remotion(d))
+            self.assertFalse(publish.rmfilm.is_remotion(d))
 
 
 class Chosen(Base):                                                # specs/026 T050
