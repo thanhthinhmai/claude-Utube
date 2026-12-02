@@ -154,6 +154,86 @@ def shot_hashes(doc: dict) -> dict:
     return out
 
 
+_SHOT_EXPORT = re.compile(r"^export const S[0-9]{1,3}[a-z]?\b", re.M)
+
+
+def _json_without(p: Path, key: str) -> bytes:
+    """The file's JSON without one top key, in a stable form (b"" when the file is missing)."""
+    if not p.is_file():
+        return b""
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except ValueError:
+        return p.read_bytes()
+    if isinstance(d, dict):
+        d.pop(key, None)
+    return json.dumps(d, sort_keys=True, ensure_ascii=False).encode()
+
+
+def segments_key(doc: dict) -> str:
+    """The shot list and lengths: a fix can splice only into a video with the same ones (specs/050 R1)."""
+    rows = [[g.get("shot"), g["a"], g["b"]] for g in doc["timeline"]["segments"]]
+    return hashlib.sha256(json.dumps([rows, doc["timeline"]["total"]]).encode()).hexdigest()[:16]
+
+
+def reuse_key(doc: dict) -> str:
+    """Everything the picture of every shot shares (specs/050 research R1): the kit, index.tsx, parts.tsx, shots.tsx
+    before its first shot, timeline.json without "audio", episode.json without "sound". Same key + same shot hashes =
+    same frames, so the current raw video can be kept."""
+    ep = doc["dir"] / "episode"
+    h = hashlib.sha256()
+    h.update(hashes(doc)["kit_hash"].encode())
+    for name in ("index.tsx", "parts.tsx"):
+        f = ep / name
+        h.update(name.encode() + b"\0" + (f.read_bytes() if f.is_file() else b"") + b"\0")
+    sh = ep / "shots.tsx"
+    src = sh.read_text(encoding="utf-8") if sh.is_file() else ""
+    m = _SHOT_EXPORT.search(src)
+    h.update(b"shots.tsx\0" + src[:m.start() if m else len(src)].encode() + b"\0")
+    h.update(b"timeline\0" + _json_without(ep / "timeline.json", "audio") + b"\0")
+    h.update(b"episode\0" + _json_without(ep / "episode.json", "sound") + b"\0")
+    return h.hexdigest()[:16]
+
+
+_AUDIO_IN_CODE = re.compile(r"<Audio\b|\bAudio\b[^;]*from\s+['\"]remotion['\"]")
+
+
+def audio_cacheable(doc: dict) -> bool:
+    """False when the film's own code may play sound (an <Audio> in a shot): then its sound is always made again."""
+    ep = doc["dir"] / "episode"
+    for name in ("index.tsx", "parts.tsx", "shots.tsx"):
+        f = ep / name
+        if f.is_file() and _AUDIO_IN_CODE.search(f.read_text(encoding="utf-8")):
+            return False
+    return True
+
+
+def audio_key(doc: dict):
+    """Hash of every input of the film's sound (specs/050 research R2): timeline "audio" (files and volumes), fps,
+    total, the bytes of each sound file, the kit's episode.tsx and the pinned Remotion. None when not sure (a file
+    cannot be read, a path outside the film's public folder, or sound in the film's own code)."""
+    if not audio_cacheable(doc):
+        return None
+    tl = doc["timeline"]
+    a = tl.get("audio") or {}
+    h = hashlib.sha256(json.dumps([a, tl.get("fps") or doc.get("fps") or 30, tl["total"]], sort_keys=True).encode())
+    for k in ("voice", "sfx", "music"):
+        rel = a.get(k)
+        if not rel:
+            continue
+        pre = doc["slug"] + "/"
+        if not isinstance(rel, str) or not rel.startswith(pre):
+            return None
+        f = doc["dir"] / "public" / rel[len(pre):]
+        try:
+            h.update(k.encode() + b"\0" + hashlib.sha256(f.read_bytes()).digest())
+        except OSError:
+            return None
+    for f in (KIT / "episode.tsx", HERE / "package-lock.json"):
+        h.update(f.read_bytes() if f.is_file() else b"")
+    return h.hexdigest()[:16]
+
+
 def out_dir(doc: dict) -> Path:
     o = doc["dir"] / "out"
     o.mkdir(exist_ok=True)

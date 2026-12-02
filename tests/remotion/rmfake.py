@@ -17,6 +17,7 @@ import engine  # noqa: E402
 import film as F  # noqa: E402
 
 COLORS = {"S1": "red", "S2": "blue", "S3": "green"}
+COUNT = {"video_frames": 0, "audio": 0, "fail_after": None}     # specs/050: what the fake renderer was asked to do
 
 
 def make_film(base: Path, name="demo", shots=(("S1", 0, 30), ("S2", 30, 60), ("S3", 60, 90))) -> Path:
@@ -48,6 +49,12 @@ def fake_run(doc, jobs, br=None, on_line=None):
     """Draw each job with ffmpeg: a shot's frames in the colour written after its export in shots.tsx."""
     done = []
     for j in jobs:
+        if COUNT["fail_after"] is not None:
+            if COUNT["fail_after"] <= 0:
+                raise F.RmError("check", "render failed: fake stop")
+            COUNT["fail_after"] -= 1
+        COUNT["audio" if j["kind"] == "audio" else "video_frames"] += 1 if j["kind"] == "audio" else \
+            (j["to"] - j["from"] + 1 if j["kind"] == "video" else 0)
         out = Path(j["out"])
         out.parent.mkdir(parents=True, exist_ok=True)
         if j["kind"] == "audio":
@@ -85,6 +92,7 @@ class FakeEngine:
         self.tmp = Path(tempfile.mkdtemp(prefix="rmtest-"))
         self.old = engine.run, engine.browser, os.environ.get("STUDIO_DATA")
         engine.run = fake_run
+        COUNT.update(video_frames=0, audio=0, fail_after=None)
         engine.browser = lambda: {"browser": "", "gl": None, "renderer": "fake"}
         os.environ["STUDIO_DATA"] = str(self.tmp / "data")
         return self.tmp
@@ -101,3 +109,15 @@ class FakeEngine:
 def frame_md5(video) -> list:
     r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-an", "-f", "framemd5", "-"], capture_output=True, text=True)
     return [l.split(",")[-1].strip() for l in r.stdout.splitlines() if l and not l.startswith("#")]
+
+
+def add_sound(d: Path, name="demo", secs=3) -> None:
+    """specs/050: timeline "audio" with voice, sfx and music files in public/ (silence made by ffmpeg)."""
+    for k in ("voice", "sfx", "music"):
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"anullsrc=r=48000:cl=mono", "-t", str(secs),
+                        str(d / "public" / f"{k}.wav")], check=True)
+    p = d / "episode" / "timeline.json"
+    tl = json.loads(p.read_text())
+    tl["audio"] = {"voice": f"{name}/voice.wav", "sfx": f"{name}/sfx.wav", "music": f"{name}/music.wav",
+                   "voiceVol": 0.8, "sfxVol": 0.3, "musicVol": 0.1}
+    p.write_text(json.dumps(tl))
