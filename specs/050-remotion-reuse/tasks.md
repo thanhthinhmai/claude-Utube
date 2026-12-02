@@ -152,3 +152,7 @@ description: "Tasks for 050 Phim Remotion không dựng lại thứ không đổ
 
 - MVP = Phase 1, 2 và 3 (US1). Kiểm chứng xong rồi commit.
 - Sau đó US2 → US3 → US4. Mỗi story xong thì chạy `sh tests/remotion/run.sh` và `sh tests/filmcheck/run.sh`, rồi commit chỉ các tệp đã nêu.
+
+## Phase 8: Convergence
+
+- [X] T022 Đếm vào bộ đếm lượt dựng (tools/remotion/counter.py qua `cmd_render` trong tools/remotion/cli.py) đúng số khung thực sự vẽ: 0 khi dùng lại toàn bộ, tổng khung các shot vẽ lại khi chỉ vẽ một phần, `total` khi vẽ toàn phim; có test trong tests/remotion/test_reuse.py per FR-004 (partial)

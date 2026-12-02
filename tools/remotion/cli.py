@@ -226,7 +226,10 @@ def cmd_render(a) -> int:
     SC.gate(doc)
     _gate(doc)
     rec = fixer.render(doc, fresh=a.fresh, scale=a.scale, log=say)
-    counter.add(doc["dir"].name, "render", doc["timeline"]["total"])
+    drawn = rec.get("drawn", "all")                  # specs/050: count only the frames drawn this time
+    frames = doc["timeline"]["total"] if drawn == "all" else sum(b - a0 for _, a0, b in F.ranges(doc, drawn)) if drawn else 0
+    if frames:
+        counter.add(doc["dir"].name, "render", frames)
     if rec.get("black"):
         say(f"! black picture at {', '.join(f'{t:.1f}s' for t in rec['black'])}")
     say(f"✓ {F.raw(doc)} ({doc['timeline']['total']} frames, {rec['renderer']})")

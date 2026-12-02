@@ -241,6 +241,27 @@ class SoundCacheTest(Base):
         self.assertEqual((COUNT["audio"], rec["sound"], rec["audio_key"]), (1, "rendered", None))
 
 
+class CounterTest(Base):
+    """T022: the monthly render count holds the frames really drawn."""
+    def count(self):
+        import cli
+        import counter
+        os.chdir(self.tmp)
+        cli.main(["render", "demo", "--no-mix"])
+        rows = json.loads(counter.path().read_text())["rows"] if counter.path().is_file() else []
+        return [r["frames"] for r in rows if r["kind"] == "render"]
+
+    def test_counts_drawn_frames(self):
+        here = os.getcwd()
+        try:
+            self.assertEqual(self.count(), [90])
+            self.assertEqual(self.count(), [90])                  # nothing drawn: nothing counted
+            self.recolor("S3", "yellow")
+            self.assertEqual(self.count(), [90, 30])
+        finally:
+            os.chdir(here)
+
+
 class CliFixTest(unittest.TestCase):
     """FR-013: the path the app and "Fix with Claude" use (cli.py fix) keeps the sound on the second fix."""
     def test_cli_fix_reuses_sound(self):
