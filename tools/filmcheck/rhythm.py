@@ -8,6 +8,9 @@ import re
 
 SILENCE_MAX, LONG_PAUSE, CUT_AFTER, KEY_SHOT, TAIL_MAX = 0.20, 0.8, 0.4, 2.5, 1.5
 SHOT_MIN, SHOT_MAX, CUE_MIN, CUE_PAD = 1.1, 6.0, 1.8, 0.6
+# specs/048: the What If template's pace (refs/look.md "Pace"): shots 0.7 to 3 s, a cut may land in the pause right
+# before the next sentence's first word, no hold rule for a paragraph's last shot, a staccato read. Other rules stay.
+WHATIF = {"shot_min": 0.7, "shot_max": 3.2, "cut_after": 0.0, "key_shot": 0.0, "silence_max": 0.40}
 EPS = 0.05
 SENT_END = re.compile(r"[.?!…。？！][\"'”’)]*$")
 SPLIT = re.compile(r"(?<=[.?!…。？！])[\"'”’)]*\s+|(?<=[。？！])")
@@ -119,6 +122,9 @@ def measure(sents, words, dur, *, shots=None, cuts=None, cues=None, cards=None, 
     alone (old films, cuts found in the picture); cues: [[t0, t1, text]]; cards: [{id, at, need, got, text}]."""
     style = style or {}
     shot_max = float(style.get("shot_max") or SHOT_MAX)
+    get = lambda k, v: float(style[k]) if style.get(k) is not None else v    # noqa: E731
+    shot_min, cut_after, key_shot, silence_max = (get("shot_min", SHOT_MIN), get("cut_after", CUT_AFTER),
+                                                  get("key_shot", KEY_SHOT), get("silence_max", SILENCE_MAX))
     m, issues = {}, []
     if shots:
         cuts = [s["t0"] for s in shots[1:]]
@@ -135,8 +141,8 @@ def measure(sents, words, dur, *, shots=None, cuts=None, cues=None, cards=None, 
                 ce = max(ce, e)
         covered += ce - cs
         m["silence_ratio"] = round(1 - covered / max(last - first, 1e-6), 3)
-        if m["silence_ratio"] > SILENCE_MAX:
-            issues.append(_issue("silence", "film", first, m["silence_ratio"], SILENCE_MAX,
+        if m["silence_ratio"] > silence_max:
+            issues.append(_issue("silence", "film", first, m["silence_ratio"], silence_max,
                                  fix="tighten the gaps between lines"))
         m["long_pauses_bad"] = []
         for (s0, e0, p0), (s1, _, p1) in zip(words, words[1:]):
@@ -154,7 +160,7 @@ def measure(sents, words, dur, *, shots=None, cuts=None, cues=None, cards=None, 
             if inside:
                 x = inside[0]
                 nxt = [y["start"] for y in sents if y["start"] >= x["end"] - 1e-6]
-                ok_at = x["end"] + min(CUT_AFTER, (min(nxt) - x["end"]) if nxt else CUT_AFTER)
+                ok_at = x["end"] + min(cut_after, (min(nxt) - x["end"]) if nxt else cut_after)
                 m["cuts_bad"].append({"at": round(c, 2), "sentence_end": round(x["end"], 2)})
                 issues.append(_issue("cut_in_sentence", _ref(shots, c), c, round(x["end"] - c, 2), 0.0,
                                      text=f"\"{x['text']}…\"" if x["text"] else "", fix=f"move the cut to ≥ {ok_at:.2f} s"))
@@ -163,8 +169,8 @@ def measure(sents, words, dur, *, shots=None, cuts=None, cues=None, cards=None, 
             after = [x["start"] for x in sents if x["start"] >= c - EPS]
             if before:
                 gap = (min(after) - max(before)) if after else float("inf")
-                need = min(CUT_AFTER, gap)
-                if c - max(before) < need - EPS:
+                need = min(cut_after, gap)
+                if need > 0 and c - max(before) < need - EPS:
                     m["cuts_bad"].append({"at": round(c, 2), "sentence_end": round(max(before), 2)})
                     issues.append(_issue("cut_too_soon", _ref(shots, c), c, round(c - max(before), 2), round(need, 2),
                                          fix=f"move the cut to ≥ {max(before) + need:.2f} s"))
@@ -177,10 +183,10 @@ def measure(sents, words, dur, *, shots=None, cuts=None, cues=None, cards=None, 
         for p, t in sorted(last_word.items(), key=lambda kv: kv[1]):
             for a, b in zip(bounds, bounds[1:]):
                 if a <= t - 1e-6 < b or (b == bounds[-1] and t <= b):
-                    if b - a < KEY_SHOT - 1e-6:
+                    if b - a < key_shot - 1e-6:
                         m["key_shots_bad"].append({"para": p, "shot_length": round(b - a, 2)})
-                        issues.append(_issue("key_shot_short", _ref(shots, a), a, round(b - a, 2), KEY_SHOT,
-                                             text=p, fix=f"hold the shot with the last words of {p} for ≥ {KEY_SHOT} s"))
+                        issues.append(_issue("key_shot_short", _ref(shots, a), a, round(b - a, 2), key_shot,
+                                             text=p, fix=f"hold the shot with the last words of {p} for ≥ {key_shot:g} s"))
                     break
         m["tail_s"] = round(dur - last, 2)
     elif shots:
@@ -191,9 +197,9 @@ def measure(sents, words, dur, *, shots=None, cuts=None, cues=None, cards=None, 
     m["shots_short"], m["shots_long"] = [], []
     for s in shots or []:
         L = round(s["t1"] - s["t0"], 3)
-        if L < SHOT_MIN - 1e-6 and s["t1"] < dur - 1e-6:          # the very last shot may be a short tail
+        if L < shot_min - 1e-6 and s["t1"] < dur - 1e-6:          # the very last shot may be a short tail
             m["shots_short"].append({"shot": s["id"], "length": L})
-            issues.append(_issue("shot_short", s["id"], s["t0"], L, SHOT_MIN, fix=f"merge or lengthen to ≥ {SHOT_MIN} s"))
+            issues.append(_issue("shot_short", s["id"], s["t0"], L, shot_min, fix=f"merge or lengthen to ≥ {shot_min:g} s"))
         if L > shot_max + 1e-6:
             m["shots_long"].append({"shot": s["id"], "length": L})
             issues.append(_issue("shot_long", s["id"], s["t0"], L, shot_max, fix=f"split the shot (≤ {shot_max:g} s)"))
@@ -226,15 +232,15 @@ def measure(sents, words, dur, *, shots=None, cuts=None, cues=None, cards=None, 
 
 
 MESSAGES = {   # the finished-film qc keeps its 010 wording
-    "silence": lambda i: f"the narration is silent {i['measure']:.0%} of the time; at most {SILENCE_MAX:.0%}",
+    "silence": lambda i: f"the narration is silent {i['measure']:.0%} of the time; at most {i['limit']:.0%}",
     "pause_in_para": lambda i: f"a {i['measure']:.1f} s pause at {i['at']:.1f} s inside one paragraph; long pauses belong between paragraphs",
     "cut_in_sentence": lambda i: f"a cut at {i['at']:.1f} s comes before the sentence ending at {i['at'] + i['measure']:.1f} s has settled "
                                  f"(cut at least {CUT_AFTER} s after a sentence, never inside one)",
     "cut_too_soon": lambda i: f"a cut at {i['at']:.1f} s comes before the sentence ending at {i['at'] - i['measure']:.1f} s has settled "
-                              f"(cut at least {CUT_AFTER} s after a sentence, never inside one)",
-    "key_shot_short": lambda i: f"the shot with the last words of {i['text']} lasts {i['measure']:.2f} s; at least {KEY_SHOT} s",
+                              f"(cut at least {i['limit']:g} s after a sentence, never inside one)",
+    "key_shot_short": lambda i: f"the shot with the last words of {i['text']} lasts {i['measure']:.2f} s; at least {i['limit']:g} s",
     "tail": lambda i: f"the film ends {i['measure']:.1f} s after the last word; at most {TAIL_MAX} s",
-    "shot_short": lambda i: f"shot {i['ref']} lasts {i['measure']:.2f} s; at least {SHOT_MIN} s",
+    "shot_short": lambda i: f"shot {i['ref']} lasts {i['measure']:.2f} s; at least {i['limit']:g} s",
     "shot_long": lambda i: f"shot {i['ref']} lasts {i['measure']:.2f} s; at most {i['limit']:g} s",
     "cue_short": lambda i: f"{i['ref']} is on screen {i['measure']:.2f} s; at least {i['limit']:.2f} s",
     "card_read": lambda i: f"the card \"{i['text']}\" at {i['at']:.1f} s is on screen {i['measure']:.2f} s; reading needs {i['limit']:.2f} s",

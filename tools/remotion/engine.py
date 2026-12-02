@@ -64,13 +64,14 @@ def comp_id(doc: dict) -> str:
         raise F.RmError("bad", "episode/episode.json needs an id (the composition name, e.g. SnowedIn)")
 
 
-def run(doc: dict, jobs: list, br: dict = None, on_line=None) -> list:
-    """Render jobs (see render.mjs) through the film's stage. Returns the done lines."""
+def run(doc: dict, jobs: list, br: dict = None, on_line=None, comp: str = None) -> list:
+    """Render jobs (see render.mjs) through the film's stage; comp picks another composition (<Id>Board). Returns the
+    done lines."""
     deps_ok()
     rm = stage.build(doc["dir"], doc["slug"])
     br = br or browser()
     h = F.hashes(doc)
-    req = {"rm": str(rm), "id": comp_id(doc), "key": h["kit_hash"] + h["film_hash"], "browser": br["browser"],
+    req = {"rm": str(rm), "id": comp or comp_id(doc), "key": h["kit_hash"] + h["film_hash"], "browser": br["browser"],
            "gl": br["gl"], "jobs": jobs}
     p = subprocess.Popen(["node", str(HERE / "render.mjs"), json.dumps(req)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          text=True, cwd=rm)

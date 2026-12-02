@@ -125,6 +125,30 @@ class Rules(unittest.TestCase):
         _, iss = rhythm.measure(sents, words, 6.0, shots=shots)
         self.assertIn(("key_shot_short", "A"), [(i["rule"], i["ref"]) for i in iss])
 
+    def test_whatif_pace(self):                                          # specs/048: the template's pace
+        sents = [{"para": "P01", "line": "l1", "n": 0, "start": 0.0, "end": 0.6, "text": "a"},
+                 {"para": "P01", "line": "l1", "n": 1, "start": 0.85, "end": 1.6, "text": "b"},
+                 {"para": "P02", "line": "l2", "n": 0, "start": 1.85, "end": 3.0, "text": "c"}]
+        words = [(0.0, 0.6, "P01"), (0.85, 1.6, "P01"), (1.85, 3.0, "P02")]
+        shots = [{"id": "A", "t0": 0, "t1": 0.78}, {"id": "B", "t0": 0.78, "t1": 1.78}, {"id": "C", "t0": 1.78, "t1": 3.6}]
+        _, iss = rhythm.measure(sents, words, 3.6, shots=shots)
+        self.assertTrue({"shot_short", "cut_too_soon", "key_shot_short"} <= {i["rule"] for i in iss})
+        _, iss = rhythm.measure(sents, words, 3.6, shots=shots, style=rhythm.WHATIF)
+        self.assertEqual(iss, [])
+        shots = [{"id": "A", "t0": 0, "t1": 0.5}, {"id": "B", "t0": 0.5, "t1": 1.78}, {"id": "C", "t0": 1.78, "t1": 3.6}]
+        _, iss = rhythm.measure(sents, words, 3.6, shots=shots, style=rhythm.WHATIF)
+        self.assertEqual({(i["rule"], i["ref"]) for i in iss}, {("cut_in_sentence", "B"), ("shot_short", "A")})
+        self.assertIn("at least 0.7 s", rhythm.message([i for i in iss if i["rule"] == "shot_short"][0]))
+
+    def test_whatif_film_takes_the_pace(self):
+        from filmcheck import stylerefs
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "film.json").write_text('{"engine": "remotion", "method": "whatif"}')
+            self.assertEqual(stylerefs.load(d)["shot_min"], 0.7)
+            (d / "film.json").write_text('{"engine": "remotion"}')
+            self.assertNotIn("shot_min", stylerefs.load(d))
+
 
 if __name__ == "__main__":
     unittest.main()

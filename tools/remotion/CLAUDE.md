@@ -8,12 +8,21 @@ Dạng thứ hai của bộ máy trang web (hiến pháp 4.1.0 nguyên tắc VII
 - `.rm/` là sân khấu liên kết do `stage.py` dựng lại mỗi lệnh (có thể xoá): `src/engine` → `kit/`, `src/episodes/<slug>` → `episode/`, `public/<slug>`, `out/<slug>`, `library` → `$STUDIO_DATA/remotion`, `node_modules`. Bundle chạy với `resolve.symlinks=false`, `tsc` với `preserveSymlinks`.
 
 ## Lệnh (`sh bin/studio remotion …`, mã thoát 0/1/2/3/4/5 như `contracts/cli.md`)
-- `new <phim> [--from <wi-studio> --slug <slug>]` · `status [<phim>]` · `build <phim> [--shots] [--cpu]` · `render <phim> [--fresh] [--no-mix]` · `fix <phim> [S1,S2] [--no-mix]` · `uses <phim> <tên…>` · `wi <phim> <bước> …` · `frames <phim> <job.json>` (cho qc tầng 2).
+- `new <phim> [--whatif] [--from <wi-studio> --slug <slug>]` · `selfcheck <phim> [--init] [--set S3 "light=fail ghi chú"] [--pass S1,S2|all] [--json]` (specs/048) · `status [<phim>]` · `build <phim> [--shots] [--cpu]` · `render <phim> [--fresh] [--no-mix]` · `fix <phim> [S1,S2] [--no-mix]` · `uses <phim> <tên…>` · `wi <phim> <bước> …` · `frames <phim> <job.json>` (cho qc tầng 2).
 - GPU bắt buộc (`probe`), trừ `config render software` hoặc việc online. Ảnh màu ra `yuv420p`/`bt709` để `fix` chép nguyên các shot không đổi.
 - `wi … sfx` bỏ `ELEVENLABS_API_KEY` trừ khi `STUDIO_RM_PAID=1`; `wi … voice`: `voice.engine: "kokoro"` chạy `wi/take.py` (Kokoro + faster-whisper, Python của thư viện, miễn phí); mọi giọng khác là `wi/voice.py` (ElevenLabs) và cần `--yes`.
+
+## What If (specs/048)
+- `film.json → "method": "whatif"`: luồng 8 bước của template (skill `film-make`, mục "What If Remotion"). `render`, `fix` (shot nêu tên) và `wi … master` từ chối khi `selfcheck.json` (ở gốc phim, không ở `episode/` để không đổi `film_hash`) chưa đạt 11 điểm cho mỗi shot hoặc dấu shot đã đổi (mã shot trong `shots.tsx`, khung trong timeline, `parts.tsx` + `index.tsx`).
+- `refs/`: năm tài liệu của template chép nguyên (formula, look, kit, sound, traps); `refs/README.md` có bảng đổi đường dẫn. Không sửa.
 
 ## Bẫy
 - Không sửa `kit/` trong việc của khách; lỗi ở kit thì viết bản riêng trong `episode/parts.tsx`.
 - Không sửa `wi/` (Q3: chép nguyên). Muốn đổi hành vi thì bọc ở `cli.py`.
 - Thư viện tiếng (`$STUDIO_DATA/remotion/sfx`) do ElevenLabs sinh: không vào git, không vào bộ cài (research R9).
 - Bộ cài: `npm ci --omit=dev` (~426 MB), giữ `@remotion/studio` vì bundler cần.
+- `wi stills` đi qua `render.mjs` (composition `<Id>Board`), vì `wi/stills.mjs` bundle không có `resolve.symlinks: false` nên không thấy `./engine` của stage. `wi master` chỉ chuẩn âm lượng bản đã dựng (luôn `--skip-render`); hình dựng bằng `remotion render` (GPU).
+- eleven_v3: khoảng lặng trước từ đầu câu bị tính vào mốc của từ đó, nên siết khoảng nghỉ (`gaps`) không ăn. Sửa mốc theo năng lượng tiếng ở `out/words_raw.json` rồi chạy lại `wi voice` (cache, không tốn ký tự).
+- Khoá ElevenLabs có thể không có quyền đọc lịch sử (`spent_since` trả 401 sau khi đã có tiếng): báo credit theo số ký tự của kịch bản.
+- Nhịp What If (specs/048): phim `method: "whatif"` dùng `rhythm.WHATIF` (shot 0,7–3,2 s, không luật cắt sau câu/shot câu cuối, lặng ≤ 40%) thay cho luật nhịp chung.
+- Thêm `sound` vào `episode.json` làm điểm Shots "đã đổi" (dấu tính trên cả tệp): chạy lại `qc plan`, `qc shots` rồi duyệt lại Shots trước `remotion render` có tiếng.

@@ -52,7 +52,24 @@ def from_evidence(text: str) -> dict:
     return out
 
 
+def is_whatif(film_dir: Path) -> bool:
+    """specs/048: film.json → "method": "whatif" (sh bin/studio remotion new <film> --whatif)."""
+    try:
+        return json.loads((Path(film_dir) / "film.json").read_text(encoding="utf-8")).get("method") == "whatif"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def load(film_dir: Path, slug=None) -> dict:
+    """The style's ranges; a What If film takes the template's pace on top (specs/048, rhythm.WHATIF)."""
+    out = _load(film_dir, slug)
+    if is_whatif(film_dir):
+        from filmcheck import rhythm
+        out = {**out, **rhythm.WHATIF, "source": " + ".join(x for x in (out.get("source"), "What If pace") if x)}
+    return out
+
+
+def _load(film_dir: Path, slug=None) -> dict:
     slug = slug or slug_of(film_dir)
     if not slug:
         return {}

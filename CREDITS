@@ -29,7 +29,8 @@ Python packages in each `*.dist-info/`, npm packages in `node_modules/*/`, Debia
   @remotion/renderer, @remotion/cli, @remotion/fonts, @remotion/google-fonts, with their dependencies in
   tools/remotion/node_modules/*/. Online renders are counted per month ($STUDIO_DATA/remotion/renders-YYYY-MM.json).
 - What If animation skill (wi-skill), MIT License, Copyright (c) 2026 FreshStack: the Remotion build kit
-  (tools/remotion/kit/, extended for the studio) and the What If steps (tools/remotion/wi/). Full text in
+  (tools/remotion/kit/, extended for the studio), the What If steps (tools/remotion/wi/) and its reference notes
+  (tools/remotion/refs/*.md, copied unchanged, specs/048). Full text in
   tools/remotion/LICENSE-wi.
 - Kokoro-82M voice model (https://huggingface.co/hexgrad/Kokoro-82M), Apache-2.0; downloaded at setup
   from the library's own release (onnx export by kokoro-onnx, MIT).
