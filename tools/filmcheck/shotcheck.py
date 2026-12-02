@@ -2,6 +2,7 @@
 
 shots.mjs draws and measures the frames in the page; this module scores them (contracts/checks.md "shots"), compares
 the film with the style's measured ranges (warnings only, FR-013), draws the contact sheet and saves tiers.shots."""
+import hashlib
 import json
 import os
 import subprocess
@@ -129,7 +130,56 @@ def _node(args, timeout):
         raise ShotError(f"the frames could not be made: {(p.stderr or p.stdout).strip()[-400:]}") from None
 
 
-def run(film_dir: Path, lib, say=print) -> dict:
+FRAMES_V = 1
+
+
+def _sha_file(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else ""
+
+
+def _rm_base(d: Path, st: dict, inp: dict, style: dict, tpl) -> str:
+    """specs/050 R4: everything a Remotion film's qc frames depend on but the shot code: the shared picture code,
+    the plan input, the style, the voice and words, the drawing mode and (video mode) the frames generation."""
+    h = hashlib.sha256()
+    keep = {k: v for k, v in inp.items() if k != "fingerprint"}
+    for part in (st.get("reuse_key"), st.get("mode"), st.get("frames_gen"), FRAMES_V, labeler.version()):
+        h.update(json.dumps(part).encode() + b"\0")
+    for part in (keep, style, tpl):
+        h.update(json.dumps(part, sort_keys=True, ensure_ascii=False, default=str).encode() + b"\0")
+    for f in (d / "public" / "voice.wav", d / "episode" / "words.json"):
+        h.update(_sha_file(f).encode() + b"\0")
+    return h.hexdigest()[:16]
+
+
+def _incremental(d: Path, inp: dict, shots: list, style: dict, tpl, say) -> dict:
+    """{base, shot_hashes, mode, redo (set or None), old}: redo None = measure every shot (specs/050 FR-010)."""
+    from filmcheck import rmfilm
+    try:
+        st = rmfilm.state(d)
+    except RuntimeError as e:
+        say(f"  incremental: off ({e})")
+        return {"base": None, "shot_hashes": {}, "mode": None, "redo": None, "old": None}
+    ctx = {"base": _rm_base(d, st, inp, style, tpl), "shot_hashes": st.get("shot_hashes") or {}, "mode": st.get("mode"),
+           "redo": None, "old": None}
+    try:
+        old = json.loads((d / ".check" / "shots" / "frames.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ctx
+    if old.get("version") != FRAMES_V or old.get("base") != ctx["base"] or not old.get("frames"):
+        return ctx
+    ids = [s["id"] for s in shots]
+    oh, nh = old.get("shot_hashes") or {}, ctx["shot_hashes"]
+    changed = {s for s in ids if s not in oh or oh.get(s) != nh.get(s)}
+    redo = set(changed)
+    for i, s in enumerate(ids):
+        if s in changed:
+            redo.update(ids[max(0, i - 1):i + 2])
+    have = {f["key"] for f in old["frames"]} | {f["key"] for f in old.get("motion") or []}
+    ctx.update(redo=redo, old=old, have=have)
+    return ctx
+
+
+def run(film_dir: Path, lib, say=print, full: bool = False) -> dict:
     t0 = time.time()
     d = Path(film_dir)
     fp = tiers.fingerprint(d)
@@ -142,31 +192,51 @@ def run(film_dir: Path, lib, say=print) -> dict:
         n = max(1, int(dur // 3))
         shots = [{"id": f"t{i * 3:05.1f}", "t0": i * 3.0, "t1": min(dur, i * 3.0 + 3)} for i in range(n)]
     frames = frames_for(shots, inp.get("cards"))
-    mode = os.environ.get("STUDIO_RENDER_MODE") or "software"
-    say(f"  {len(frames)} frames · {mode} · ≈ {len(frames) * SEC_PER_FRAME.get(mode, 1.0):.0f} s")
-    out = d / ".check" / "shots"
-    out.mkdir(parents=True, exist_ok=True)
-    for f in out.glob("*.jpg"):
-        f.unlink()
     tpl = motioncheck.template_of(d)                 # specs/023: frames inside each shot for the motion rules
     mframes = motion_frames(shots) if tpl else []
+    style = stylerefs.load(d)
+    rm = inp.get("engine") == "remotion"
+    inc = _incremental(d, inp, shots, style, tpl, say) if rm else None
+    redo = inc["redo"] if inc and not full else None
+    if redo is not None and not all(f["key"] in inc["have"] for f in frames + mframes if f["shot"] not in redo):
+        redo = None                                  # a frame the last run did not measure (cards moved): measure all
+    dframes = frames if redo is None else [f for f in frames if f["shot"] in redo]
+    dmotion = mframes if redo is None else [f for f in mframes if f["shot"] in redo]
+    mode = os.environ.get("STUDIO_RENDER_MODE") or "software"
+    say(f"  {len(dframes)} frames · {mode} · ≈ {len(dframes) * SEC_PER_FRAME.get(mode, 1.0):.0f} s")
+    if redo is not None:
+        say(f"  incremental: {len({f['shot'] for f in dframes})} shots redrawn ({', '.join(sorted(redo, key=_shot_order(shots)))}),"
+            f" {len(shots) - len(redo & {s['id'] for s in shots})} reused")
+    out = d / ".check" / "shots"
+    out.mkdir(parents=True, exist_ok=True)
+    drop = None if redo is None else {f["key"] for f in dframes + dmotion}
+    for f in out.glob("*.jpg"):                      # sheets always; frames all, or only those drawn again
+        if drop is None or f.stem in drop or f.name.startswith(("sheet-", "label-sheet")):
+            f.unlink()
     if (out / "motion").is_dir():
         for f in (out / "motion").glob("*.jpg"):
-            f.unlink()
+            if drop is None or f.stem in drop:
+                f.unlink()
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
-        json.dump({"frames": frames, "out": str(out), "w": 960, "h": 540, "motion": mframes}, fh)
+        json.dump({"frames": dframes, "out": str(out), "w": 960, "h": 540, "motion": dmotion}, fh)
         job = fh.name
     try:
-        if inp.get("engine") == "remotion":         # specs/044: Remotion draws the frames, the page only measures them
+        if rm:                                       # specs/044: Remotion draws the frames, the page only measures them
             from filmcheck import rmfilm
             try:
-                drawn = rmfilm.frames(d, {"frames": frames, "motion": mframes, "out": str(out), "w": 960})
+                drawn = rmfilm.frames(d, {"frames": dframes, "motion": dmotion, "out": str(out), "w": 960})
             except RuntimeError as e:
                 raise ShotError(f"Remotion could not draw the frames: {e}") from None
-            with open(job, "w") as fh:
-                json.dump({"frames": drawn["frames"], "motion": drawn["motion"], "out": str(out), "w": 960, "h": 540,
-                           "given": True}, fh)
-            got = _node([HERE / "shots.mjs", d, job], timeout=7200)
+            if redo is not None and drawn["mode"] != inc["old"].get("mode"):
+                say(f"  incremental: frames drawn as {drawn['mode']}, last run {inc['old'].get('mode')}: measuring all")
+                return run(film_dir, lib, say, full=True)
+            if dframes or dmotion:
+                with open(job, "w") as fh:
+                    json.dump({"frames": drawn["frames"], "motion": drawn["motion"], "out": str(out), "w": 960, "h": 540,
+                               "given": True}, fh)
+                got = _node([HERE / "shots.mjs", d, job], timeout=7200)
+            else:
+                got = {"frames": [], "motion": []}
             got.update(mode=drawn["mode"], renderer=drawn["renderer"])
         else:
             got = _node([HERE / "shots.mjs", d, job], timeout=7200)
@@ -175,11 +245,18 @@ def run(film_dir: Path, lib, say=print) -> dict:
                 f["focus"] = focus.measure(f["file"])
             except focus.FocusError:
                 f["focus"] = None
-        style = stylerefs.load(d)
+        if redo is not None:                             # specs/050: the other shots' measures from the last run
+            new = {f["key"]: f for f in got["frames"]}
+            newm = {f["key"]: f for f in got.get("motion") or []}
+            oldf = {f["key"]: f for f in inc["old"]["frames"]}
+            oldm = {f["key"]: f for f in inc["old"].get("motion") or []}
+            got["frames"] = [new.get(f["key"]) or oldf[f["key"]] for f in frames]
+            got["motion"] = [newm.get(f["key"]) or oldm[f["key"]] for f in mframes]
         issues, meas, skipped = score(got["frames"], shots, inp.get("cues"), style, dur, film_dir=d)
         meas["render"] = {"mode": got.get("mode"), "renderer": got.get("renderer")}
         mids = [f for f in got["frames"] if "~" not in f["key"]]
-        g_issues, g_meas, g_skipped, labels = shot_grammar(d, fp, job, out, mids, shots, style, say)
+        g_issues, g_meas, g_skipped, labels = shot_grammar(d, fp, job, out, mids, shots, style, say,
+                                                           inc=dict(inc, redo=redo) if inc else None)
         issues += g_issues
         skipped += g_skipped
         meas.update(g_meas)
@@ -204,6 +281,14 @@ def run(film_dir: Path, lib, say=print) -> dict:
     meas["sheets"] = [str(Path(s).relative_to(d)) for s in sheets]
     meas["per_frame"] = [{"key": f["key"], "shot": f["shot"], "t": f["t"], **{k: round(v, 4) if isinstance(v, float) else v
                                                                            for k, v in f["m"].items()}} for f in got["frames"]]
+    if redo is not None:
+        meas["incremental"] = {"redrawn": sorted({f["shot"] for f in dframes}, key=_shot_order(shots)),
+                               "reused": len(shots) - len({f["shot"] for f in dframes})}
+    if rm and inc and inc.get("base"):                   # specs/050: what the next run may keep
+        (out / "frames.json").write_text(json.dumps({"version": FRAMES_V, "base": inc["base"], "mode": got.get("mode"),
+                                                     "shot_hashes": inc["shot_hashes"], "frames": got["frames"],
+                                                     "motion": got.get("motion") or []}, ensure_ascii=False),
+                                         encoding="utf-8")
     res = tiers.result("shots", issues, meas, skipped, time.time() - t0, fp, exceptions=exc)
     tiers.save_tier(d, "shots", res)
     return tiers.load_tier(d, "shots")
@@ -313,7 +398,12 @@ def _rng(r) -> str:
     return f"{r[0]:g}–{r[1]:g}"
 
 
-def shot_grammar(d: Path, fp: str, job: str, out: Path, mids: list, shots: list, style: dict, say) -> tuple:
+def _shot_order(shots: list):
+    pos = {s["id"]: i for i, s in enumerate(shots)}
+    return lambda sid: pos.get(sid, len(pos))
+
+
+def shot_grammar(d: Path, fp: str, job: str, out: Path, mids: list, shots: list, style: dict, say, inc=None) -> tuple:
     """specs/021 FR-010, FR-012, FR-013: labels from the independent labeler (kept per source), the film's shot
     grammar, and warnings against the style's ranges with the shots concerned. (issues, measures, skipped, labels)"""
     issues, skipped, meas = [], [], {}
@@ -324,29 +414,47 @@ def shot_grammar(d: Path, fp: str, job: str, out: Path, mids: list, shots: list,
         old = json.loads(lf.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         old = {}
+    base, hashes = (inc or {}).get("base"), (inc or {}).get("shot_hashes") or {}
+    keep = {}                                    # specs/050: labels of shots whose picture did not change
+    if inc and inc.get("redo") is not None and base and old.get("base") == base and \
+            old.get("labeler") == labeler.version() and old.get("labels"):
+        oh = old.get("shot_hashes") or {}
+        keep = {s: v for s, v in old["labels"].items()
+                if s not in inc["redo"] and oh.get(s) and oh.get(s) == hashes.get(s)}
+    todo = [f for f in mids if f["shot"] not in keep]
     if old.get("fingerprint") == fp and old.get("labeler") == labeler.version() and old.get("labels"):
         labels, info = old["labels"], {"reused": True, "model": old.get("model")}
         say("  labels: reused")
+        if base and old.get("base") != base:
+            lf.write_text(json.dumps({**old, "base": base, "shot_hashes": hashes}, ensure_ascii=False), encoding="utf-8")
+    elif keep and not todo:
+        labels, info = {s: keep[s] for s in (f["shot"] for f in mids) if s in keep}, {"reused": True, "model": old.get("model")}
+        say(f"  labels: 0 relabelled, {len(labels)} reused")
+        lf.write_text(json.dumps({**old, "fingerprint": fp, "base": base, "shot_hashes": hashes, "labels": labels},
+                                 ensure_ascii=False), encoding="utf-8")
     else:
         try:
             with open(job, "w") as fh:
-                json.dump({"frames": [{**f, "label": f["shot"]} for f in mids], "out": str(out),
+                json.dump({"frames": [{**f, "label": f["shot"]} for f in todo], "out": str(out),
                            "sheet": {"marks": {}, "cols": 6, "per": 48, "prefix": "label-sheet"}}, fh)
             sheets = _node([HERE / "shots.mjs", d, job], timeout=1800).get("sheets", [])
-            ids = [f["shot"] for f in mids]
+            ids = [f["shot"] for f in todo]
             groups = [(sh, ids[k * 48:(k + 1) * 48]) for k, sh in enumerate(sheets)]
-            van = labeler.vanish_hints({f["shot"]: f["file"] for f in mids if f.get("file")})    # specs/038
-            got = labeler.label(groups, {f["shot"]: {**(f.get("focus") or {}), "vanish": van.get(f["shot"])} for f in mids})
+            van = labeler.vanish_hints({f["shot"]: f["file"] for f in todo if f.get("file")})    # specs/038
+            got = labeler.label(groups, {f["shot"]: {**(f.get("focus") or {}), "vanish": van.get(f["shot"])} for f in todo})
             for sid, v in van.items():
                 if sid in got["labels"]:
                     got["labels"][sid]["vanish"] = v
                     got["labels"][sid]["check"] = labeler.vanish_disagrees(got["labels"][sid], v)
-            labels = got["labels"]
+            labels = {**keep, **got["labels"]}
             info = {"reused": False, "model": got["model"], "calls": got["calls"], "usage": got["usage"]}
+            if keep:
+                info["kept"] = len(keep)
             lf.write_text(json.dumps({"fingerprint": fp, "labeler": labeler.version(), "model": got["model"], "at": tiers.now(),
-                                      "labels": labels},
+                                      "base": base, "shot_hashes": hashes, "labels": labels},
                                      ensure_ascii=False), encoding="utf-8")
-            say(f"  labels: {len(labels)} shots · {got['model']} · {len(sheets)} sheet(s)")
+            say(f"  labels: {len(got['labels'])} relabelled, {len(keep)} reused · {got['model']} · {len(sheets)} sheet(s)"
+                if keep else f"  labels: {len(labels)} shots · {got['model']} · {len(sheets)} sheet(s)")
         except (labeler.LabelError, ShotError) as e:
             issues.append(_gissue("shot_grammar_unchecked", "film", "not labelled", "labels",
                                   fix=f"the labeler could not run ({e}); run qc shots again, or accept with a reason"))

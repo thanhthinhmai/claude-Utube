@@ -22,3 +22,22 @@ Kỳ vọng:
 2. Sửa 2 shot → `time sh bin/studio remotion fix whatif-ngu-ho S145,S203` → ≤ 3 phút, `sound: reused` (SC-003).
 3. `time python tools/remotion/wi/motiongrid.py whatif-ngu-ho` (cả phim) → ≤ 10 phút (SC-004).
 4. `time sh bin/studio qc shots whatif-ngu-ho` sau fix 2 shot → ≤ 1,5 phút, rồi `--full` để so danh sách lỗi (SC-005).
+
+## Kết quả đo (2026-12-03)
+
+| Tiêu chí | Kết quả | Cách đo |
+|---|---|---|
+| SC-001 master không đổi: không vẽ | **Đạt (phim giả)**: 0 khung vẽ, md5 từng khung giống, không dựng tiếng | `test_reuse.RenderReuseTest.test_second_render_draws_nothing` |
+| SC-002 có k shot đổi: chỉ vẽ k shot | **Đạt (phim giả)**: đổi S2 thì vẽ 30/90 khung, các shot khác giống từng khung | `test_changed_shot_only` |
+| SC-003 fix khi tiếng không đổi | **Đạt (phim giả)**: không có job tiếng. Thời gian thật **chưa đo** (cần GPU, đo trên whatif-ngu-ho sau khi gộp 049) | `SoundCacheTest`, `CliFixTest` |
+| SC-004 lưới chuyển động cả phim | **Đạt (thật)**: whatif-ngu-ho, 240 shot, 8 338 khung đọc hết trong **33 s**, chỉ đọc. Ước tính cũ ~2 giờ | `motiongrid.stream` trên `whatif-ngu-ho-raw.mp4` |
+| SC-005 qc shots tăng dần bằng qc đầy đủ | **Đạt (phim giả)**: đổi shot đầu, giữa và cuối thì danh sách lỗi giống `--full`, chỉ vẽ và gán nhãn 2–3 shot. Thời gian thật **chưa đo** | `test_qc_incremental` |
+| SC-006 ước tổng cho một phim như whatif-ngu-ho | **Ước ~2,9 giờ** (5,2 giờ trước; ~3,9 giờ nếu chỉ gom lỗi). Không làm lại phim | xem dưới |
+
+Cách ước SC-006, dựa trên số đo của whatif-ngu-ho, theo quy trình gom lỗi với một lượt fix:
+- Bỏ ~29 phút master vẽ lại toàn phim: master giờ chỉ chạy bước trộn.
+- Fix: ~10,5 phút còn ~2 phút, vì không dựng lại tiếng 8,6 phút.
+- qc shots sau fix: 5–7 phút còn ~1 phút, vì chỉ đo shot đổi và chỉ gán nhãn lại các shot đó.
+- Kiểm chuyển động cho cả phim: 33 s, trước đây phải bỏ vì mất ~2 giờ.
+
+Người dùng quyết định (2026-12-03): không đo thật trên whatif-new-school.

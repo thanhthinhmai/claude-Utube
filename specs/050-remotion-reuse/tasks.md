@@ -83,13 +83,13 @@ description: "Tasks for 050 Phim Remotion không dựng lại thứ không đổ
 **Goal**: motiongrid giải mã video một lượt, ảnh ra như cũ.
 **Independent Test**: so cách mới với cách cũ trên video thử.
 
-- [ ] T011 [US3] Viết lại vòng lấy khung trong tools/remotion/wi/motiongrid.py theo research R3:
+- [X] T011 [US3] Viết lại vòng lấy khung trong tools/remotion/wi/motiongrid.py theo research R3:
   - gom mọi khung của mọi job thành một danh sách tăng dần;
   - với mỗi nhóm khung liền nhau (≤ 2 000 phần tử, hoặc cách nhau > 300 khung thì sang nhóm mới), chạy một ffmpeg `-ss <a/fps>` cộng `select='eq(n\,…)+…'` (n tương đối), `scale=480:270`, `-fps_mode passthrough`, `-f rawvideo -pix_fmt rgb24 -`;
   - cắt stdout thành các khối 480×270×3 byte;
   - giữ nhãn, bố cục 6 cột, JPEG `quality=85` và tên tệp ra như cũ;
   - in dòng cuối `motiongrid: <n> frames, <m> sheets, <s> s`.
-- [ ] T012 [P] [US3] Test trong tests/remotion/test_motiongrid.py:
+- [X] T012 [P] [US3] Test trong tests/remotion/test_motiongrid.py:
   - sinh video thử 300 khung có số khung in trên hình (ffmpeg `drawtext` hoặc màu theo khung) và `timeline.json` giả;
   - chạy cách cũ (hàm tham chiếu trong test) và cách mới cho 3 shot và cho `--range`;
   - cùng kích thước tờ, sai khác điểm ảnh trung bình < 1/255, đúng thứ tự khung;
@@ -100,22 +100,22 @@ description: "Tasks for 050 Phim Remotion không dựng lại thứ không đổ
 **Goal**: qc shots tăng dần cho phim Remotion, kết quả bằng qc đầy đủ.
 **Independent Test**: đổi shot đầu, giữa, cuối → danh sách lỗi tăng dần bằng `--full`.
 
-- [ ] T013 [US4] Sửa `run()` trong tools/filmcheck/shotcheck.py:
+- [X] T013 [US4] Sửa `run()` trong tools/filmcheck/shotcheck.py:
   - phim Remotion: sau khi đo, lưu `.check/shots/frames.json` theo data-model (`version`, `base`, `mode`, `shot_hashes`, `frames`, `motion`);
   - `base` = SHA-256 của `reuse_key`, `public/voice.wav`, `episode/words.json`, tệp phong cách và mode;
   - không xoá JPEG của shot dùng lại.
-- [ ] T014 [US4] Thêm nhánh tăng dần trong tools/filmcheck/shotcheck.py `run(..., full=False)`:
+- [X] T014 [US4] Thêm nhánh tăng dần trong tools/filmcheck/shotcheck.py `run(..., full=False)`:
   - điều kiện: phim Remotion, `frames.json` có, `base` trùng, mode giống, không `full`. Ở mode `video`: `frames.json` ghi thêm `raw_at` (giờ của hồ sơ dựng lúc đo); nếu từ đó có lần dựng hay fix nào không giữ nguyên khung cũ (hồ sơ `exact` false, hoặc `kind` = render vẽ toàn phim) thì đo đầy đủ (analyze R1);
   - tập đo lại = shot có mã khác hoặc mới, cùng shot liền trước và liền sau theo thứ tự `shots`;
   - chỉ gửi khung của tập này cho `rmfilm.frames` và `shots.mjs` (given), rồi ghép với bản ghi cũ theo `key`;
   - chạy `score`, `shot_grammar`, `motion_rules` trên toàn bộ;
   - ghi `measures.incremental = {"redrawn": [...], "reused": n}` và in `  incremental: …` theo contracts/cli.md.
-- [ ] T015 [US4] Gán nhãn theo shot trong `shot_grammar` (tools/filmcheck/shotcheck.py):
+- [X] T015 [US4] Gán nhãn theo shot trong `shot_grammar` (tools/filmcheck/shotcheck.py):
   - `labels.json` thêm `shot_hashes`;
   - khi `fingerprint` khác nhưng `labeler.version()` giống và có `shot_hashes`, chỉ gọi `labeler.label` cho các shot trong tập đo lại (sheet chỉ gồm các shot đó), rồi ghép với nhãn cũ;
   - in `labels: N relabelled, M reused`.
-- [ ] T016 [US4] Thêm cờ `--full` cho `qc shots` trong tools/filmcheck/cli.py và truyền vào `shotcheck.run`. Phim không phải Remotion bỏ qua cờ này.
-- [ ] T017 [P] [US4] Test trong tests/filmcheck/test_shots_incremental.py, dùng phim Remotion giả, `rmfilm.frames` và `labeler.label` giả (không gọi `claude`):
+- [X] T016 [US4] Thêm cờ `--full` cho `qc shots` trong tools/filmcheck/cli.py và truyền vào `shotcheck.run`. Phim không phải Remotion bỏ qua cờ này.
+- [X] T017 [P] [US4] Test trong tests/remotion/test_qc_incremental.py, dùng phim Remotion giả, `rmfilm.frames` và `labeler.label` giả (không gọi `claude`):
   - đổi S1, S(giữa), S(cuối) → `issues` tăng dần bằng `--full` (cùng `ref`, `rule`, `severity`);
   - tập đo lại gồm shot kề bên;
   - đổi `words.json` hoặc mode → đo đầy đủ;
@@ -124,12 +124,12 @@ description: "Tasks for 050 Phim Remotion không dựng lại thứ không đổ
 
 ## Phase 7: Polish
 
-- [ ] T018 [P] Cập nhật tools/remotion/CLAUDE.md: dùng lại video thô và tiếng, khi nào dùng `--fresh`, `qc shots --full`.
-- [ ] T019 [P] Cập nhật mục "Phim Remotion" trong .claude/skills/film-make/SKILL.md:
+- [X] T018 [P] Cập nhật tools/remotion/CLAUDE.md: dùng lại video thô và tiếng, khi nào dùng `--fresh`, `qc shots --full`.
+- [X] T019 [P] Cập nhật mục "Phim Remotion" trong .claude/skills/film-make/SKILL.md:
   - nháp → kiểm hết → một fix → master dùng lại;
   - lưới chuyển động cho cả phim giờ chạy được.
-- [ ] T020 Chạy đủ các bộ test: `sh tests/run.sh`, `sh tests/remotion/run.sh`, `sh tests/filmcheck/run.sh`, `sh tests/ui/run.sh`, `sh tests/render/run.sh`. Ghi kết quả. Thêm một test trong tests/remotion/test_reuse.py: đường `cli.py fix` (đường mà app và nút "Fix with Claude" gọi) in `sound: reused` ở lần fix thứ hai (FR-013).
-- [ ] T021 Ghi vào specs/050-remotion-reuse/quickstart.md, mục "Kết quả đo":
+- [X] T020 Chạy đủ các bộ test: `sh tests/run.sh`, `sh tests/remotion/run.sh`, `sh tests/filmcheck/run.sh`, `sh tests/ui/run.sh`, `sh tests/render/run.sh`. Ghi kết quả. Thêm một test trong tests/remotion/test_reuse.py: đường `cli.py fix` (đường mà app và nút "Fix with Claude" gọi) in `sound: reused` ở lần fix thứ hai (FR-013).
+- [X] T021 Ghi vào specs/050-remotion-reuse/quickstart.md, mục "Kết quả đo":
   - thời gian SC-003, SC-004 đo bằng các test giả và video thử;
   - phép ước SC-006 từ số đo từng bước của whatif-ngu-ho.
   
