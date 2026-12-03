@@ -129,6 +129,17 @@ def sound(doc: dict, br: dict, out: Path, log=print) -> tuple:
     return out, "rendered", key
 
 
+def _part_ok(p: Path, frames: int) -> bool:
+    """A part left by an earlier run counts only when it is whole: a machine that stopped mid-write can leave an empty
+    or cut file under the final name. A broken part is removed and drawn again."""
+    if not p.is_file():
+        return False
+    if p.stat().st_size > 0 and splice.frame_count(p) == frames:
+        return True
+    p.unlink()
+    return False
+
+
 def reuse_plan(doc: dict, fresh: bool = False, scale: float = 1) -> tuple:
     """(mode, shots, why_full): "none" = keep the raw video as it is, "some" = draw only `shots` and splice them,
     "all" = draw the whole film, for the reason why_full (specs/050 FR-001–FR-005, research R1)."""
@@ -174,7 +185,7 @@ def render(doc: dict, fresh: bool = False, scale: float = 1, log=print) -> dict:
             shutil.rmtree(old, ignore_errors=True)                # parts of an older version of the code
     work.mkdir(parents=True, exist_ok=True)
     plan = parts(doc)
-    todo = [(i, a, b, k) for i, (a, b, k) in enumerate(plan) if not (work / f"p{i:04d}.mp4").is_file()]
+    todo = [(i, a, b, k) for i, (a, b, k) in enumerate(plan) if not _part_ok(work / f"p{i:04d}.mp4", b - a)]
     log(f"render: {len(plan)} parts, {len(todo)} to draw, renderer {br['renderer']} (full: {why})")
     t0 = time.time()
     for i, a, b, k in todo:

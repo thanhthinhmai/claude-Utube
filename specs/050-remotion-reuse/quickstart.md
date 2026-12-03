@@ -27,12 +27,14 @@ Kỳ vọng:
 
 | Tiêu chí | Kết quả | Cách đo |
 |---|---|---|
-| SC-001 master không đổi: không vẽ | **Đạt (phim giả)**: 0 khung vẽ, md5 từng khung giống, không dựng tiếng | `test_reuse.RenderReuseTest.test_second_render_draws_nothing` |
+| SC-001 master không đổi: không vẽ | **Đạt (thật)**: whatif-ngu-ho `remotion render` lần hai: `0 shots to draw`, `sound: reused`, cả lượt kể cả mixcheck và master **108 s** (trước ~45 phút). Phim giả: md5 từng khung giống | `remotion render` trên GPU (RTX 5060), `test_second_render_draws_nothing` |
 | SC-002 có k shot đổi: chỉ vẽ k shot | **Đạt (phim giả)**: đổi S2 thì vẽ 30/90 khung, các shot khác giống từng khung | `test_changed_shot_only` |
-| SC-003 fix khi tiếng không đổi | **Đạt (phim giả)**: không có job tiếng. Thời gian thật **chưa đo** (cần GPU, đo trên whatif-ngu-ho sau khi gộp 049) | `SoundCacheTest`, `CliFixTest` |
+| SC-003 fix khi tiếng không đổi | **Đạt (thật)**: `remotion fix whatif-ngu-ho S20,S25`: vẽ 16 s, ghép xong **53 s**, `sound: reused`; cả lượt kể cả master 161 s (trước ~9,5 phút + master) | `remotion fix` trên GPU, `SoundCacheTest`, `CliFixTest` |
 | SC-004 lưới chuyển động cả phim | **Đạt (thật)**: whatif-ngu-ho, 240 shot, 8 338 khung đọc hết trong **33 s**, chỉ đọc. Ước tính cũ ~2 giờ | `motiongrid.stream` trên `whatif-ngu-ho-raw.mp4` |
-| SC-005 qc shots tăng dần bằng qc đầy đủ | **Đạt (phim giả)**: đổi shot đầu, giữa và cuối thì danh sách lỗi giống `--full`, chỉ vẽ và gán nhãn 2–3 shot. Thời gian thật **chưa đo** | `test_qc_incremental` |
+| SC-005 qc shots tăng dần bằng qc đầy đủ | **Đạt (thật)**: sửa S20 → `fix` → `qc shots`: đo lại S19–S21, gán nhãn lại 3, dùng lại 237, **21 s** (đầy đủ: 58 s cắt từ video, 273–357 s khi vẽ bằng Remotion). Phim giả: lỗi giống `--full` | `qc shots` trên whatif-ngu-ho, `test_qc_incremental` |
 | SC-006 ước tổng cho một phim như whatif-ngu-ho | **Ước ~2,9 giờ** (5,2 giờ trước; ~3,9 giờ nếu chỉ gom lỗi). Không làm lại phim | xem dưới |
+
+Giới hạn thấy khi đo thật: chạy `qc shots` lúc đã sửa code shot mà chưa `fix` thì video thô không còn khớp, qc vẽ cả phim bằng Remotion và thay số đo gốc; lượt qc sau `fix` khi đó cũng đo cả phim. Đi đúng luồng sửa → `fix` → `qc shots` thì không gặp.
 
 Cách ước SC-006, dựa trên số đo của whatif-ngu-ho, theo quy trình gom lỗi với một lượt fix:
 - Bỏ ~29 phút master vẽ lại toàn phim: master giờ chỉ chạy bước trộn.
