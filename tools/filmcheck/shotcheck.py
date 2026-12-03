@@ -4,6 +4,7 @@ shots.mjs draws and measures the frames in the page; this module scores them (co
 the film with the style's measured ranges (warnings only, FR-013), draws the contact sheet and saves tiers.shots."""
 import hashlib
 import json
+import shutil
 import os
 import subprocess
 import tempfile
@@ -137,18 +138,67 @@ def _sha_file(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else ""
 
 
-def _rm_base(d: Path, st: dict, inp: dict, style: dict, tpl) -> str:
+def _rm_base(d: Path, st: dict, inp: dict, style: dict, tpl, labels=False) -> str:
     """specs/050 R4: everything a Remotion film's qc frames depend on but the shot code: the shared picture code,
     the plan input, the style, the voice and words, the drawing mode and (video mode) the frames generation."""
     h = hashlib.sha256()
     keep = {k: v for k, v in inp.items() if k != "fingerprint"}
-    for part in (st.get("reuse_key"), st.get("mode"), st.get("frames_gen"), FRAMES_V, labeler.version()):
+    mode, gen = (None, None) if labels else (st.get("mode"), st.get("frames_gen"))   # specs/051: labels need no mode
+    for part in (st.get("reuse_key"), mode, gen, FRAMES_V, labeler.version()):
         h.update(json.dumps(part).encode() + b"\0")
     for part in (keep, style, tpl):
         h.update(json.dumps(part, sort_keys=True, ensure_ascii=False, default=str).encode() + b"\0")
     for f in (d / "public" / "voice.wav", d / "episode" / "words.json"):
         h.update(_sha_file(f).encode() + b"\0")
     return h.hexdigest()[:16]
+
+
+def _mode_kind(mode) -> str:
+    """specs/051: frames cut from the raw video ("video") or drawn by Remotion ("still": gpu or software)."""
+    return "video" if mode == "video" else "still"
+
+
+def _sha_img(d: Path, f) -> str:
+    p = Path(f) if f and Path(f).is_absolute() else Path(d) / (f or "")
+    try:
+        return hashlib.sha256(p.read_bytes()).hexdigest()[:16] if f else ""
+    except OSError:
+        return ""
+
+
+def _mode_copy(d: Path, f: str, kind: str) -> Path:
+    """specs/051 R2: this mode's own copy of a frame picture (.check/shots/.mode-<kind>/…): a frame cut from the video
+    and the same frame drawn by Remotion differ byte for byte, and both modes write the shared .check/shots/."""
+    p = Path(f) if Path(f).is_absolute() else Path(d) / f
+    out = Path(d) / ".check" / "shots"
+    try:
+        rel = p.resolve().relative_to(out.resolve())
+    except ValueError:
+        rel = Path(p.name)
+    return out / f".mode-{kind}" / rel
+
+
+def _restore(d: Path, f: dict, kind: str) -> bool:
+    """Put this mode's copy of the picture back when the other mode drew over it. True when the copy matched."""
+    c = _mode_copy(d, f["file"], kind)
+    if not f.get("file") or _sha_img(d, str(c)) != f["sha"]:
+        return False
+    dst = Path(f["file"]) if Path(f["file"]).is_absolute() else Path(d) / f["file"]
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(c, dst)
+    return True
+
+
+def _read_baseline(out: Path, kind) -> dict:
+    """specs/051 R1, R3: this mode's baseline, else the one shared file of specs/050 when it was made in this mode."""
+    for name, check in ((f"frames-{kind}.json", False), ("frames.json", True)):
+        try:
+            old = json.loads((out / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not check or _mode_kind(old.get("mode")) == kind:
+            return old
+    return {}
 
 
 def _incremental(d: Path, inp: dict, shots: list, style: dict, tpl, say) -> dict:
@@ -159,17 +209,17 @@ def _incremental(d: Path, inp: dict, shots: list, style: dict, tpl, say) -> dict
     except RuntimeError as e:
         say(f"  incremental: off ({e})")
         return {"base": None, "shot_hashes": {}, "mode": None, "redo": None, "old": None}
-    ctx = {"base": _rm_base(d, st, inp, style, tpl), "shot_hashes": st.get("shot_hashes") or {}, "mode": st.get("mode"),
-           "redo": None, "old": None}
-    try:
-        old = json.loads((d / ".check" / "shots" / "frames.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return ctx
-    if old.get("version") != FRAMES_V or old.get("base") != ctx["base"] or not old.get("frames"):
+    ctx = {"base": _rm_base(d, st, inp, style, tpl), "label_base": _rm_base(d, st, inp, style, tpl, labels=True),
+           "shot_hashes": st.get("shot_hashes") or {}, "mode": st.get("mode"), "redo": None, "old": None}
+    old = _read_baseline(d / ".check" / "shots", ctx["mode"])
+    if not old or old.get("version") != FRAMES_V or old.get("base") != ctx["base"] or not old.get("frames"):
         return ctx
     ids = [s["id"] for s in shots]
     oh, nh = old.get("shot_hashes") or {}, ctx["shot_hashes"]
     changed = {s for s in ids if s not in oh or oh.get(s) != nh.get(s)}
+    for f in old["frames"] + (old.get("motion") or []):    # specs/051 FR-007: the picture on disk is the one measured
+        if f.get("sha") and _sha_img(d, f.get("file")) != f["sha"] and not _restore(d, f, ctx["mode"]):
+            changed.add(f["shot"])
     redo = set(changed)
     for i, s in enumerate(ids):
         if s in changed:
@@ -197,6 +247,8 @@ def run(film_dir: Path, lib, say=print, full: bool = False) -> dict:
     style = stylerefs.load(d)
     rm = inp.get("engine") == "remotion"
     inc = _incremental(d, inp, shots, style, tpl, say) if rm else None
+    if inc:
+        inc["full"] = full                           # specs/051: --full labels every shot again
     redo = inc["redo"] if inc and not full else None
     if redo is not None and not all(f["key"] in inc["have"] for f in frames + mframes if f["shot"] not in redo):
         redo = None                                  # a frame the last run did not measure (cards moved): measure all
@@ -284,11 +336,20 @@ def run(film_dir: Path, lib, say=print, full: bool = False) -> dict:
     if redo is not None:
         meas["incremental"] = {"redrawn": sorted({f["shot"] for f in dframes}, key=_shot_order(shots)),
                                "reused": len(shots) - len({f["shot"] for f in dframes})}
-    if rm and inc and inc.get("base"):                   # specs/050: what the next run may keep
-        (out / "frames.json").write_text(json.dumps({"version": FRAMES_V, "base": inc["base"], "mode": got.get("mode"),
-                                                     "shot_hashes": inc["shot_hashes"], "frames": got["frames"],
-                                                     "motion": got.get("motion") or []}, ensure_ascii=False),
-                                         encoding="utf-8")
+    if rm and inc and inc.get("base") and _mode_kind(got.get("mode")) == inc.get("mode"):
+        # specs/050: what the next run may keep; specs/051: one baseline per mode, each frame with its picture's hash
+        keep = lambda fs: [dict(f, sha=_sha_img(d, f.get("file"))) for f in fs]  # noqa: E731
+        for f in got["frames"] + (got.get("motion") or []):
+            src = Path(f["file"]) if Path(f["file"]).is_absolute() else d / f["file"]
+            if src.is_file():
+                c = _mode_copy(d, f["file"], inc["mode"])
+                c.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, c)
+        (out / f"frames-{inc['mode']}.json").write_text(json.dumps(
+            {"version": FRAMES_V, "base": inc["base"], "mode": got.get("mode"), "shot_hashes": inc["shot_hashes"],
+             "frames": keep(got["frames"]), "motion": keep(got.get("motion") or [])}, ensure_ascii=False),
+            encoding="utf-8")
+        (out / "frames.json").unlink(missing_ok=True)
     res = tiers.result("shots", issues, meas, skipped, time.time() - t0, fp, exceptions=exc)
     tiers.save_tier(d, "shots", res)
     return tiers.load_tier(d, "shots")
@@ -415,22 +476,27 @@ def shot_grammar(d: Path, fp: str, job: str, out: Path, mids: list, shots: list,
     except (OSError, ValueError):
         old = {}
     base, hashes = (inc or {}).get("base"), (inc or {}).get("shot_hashes") or {}
+    lbase = (inc or {}).get("label_base")
     keep = {}                                    # specs/050: labels of shots whose picture did not change
-    if inc and inc.get("redo") is not None and base and old.get("base") == base and \
+    # specs/051: a shot's labels do not depend on how its frame was made (cut from the video or drawn), so they are kept
+    # across modes (label_base has no mode), and in a run that measures all because this mode had no baseline yet
+    if inc and lbase and old.get("label_base") == lbase and not inc.get("full") and \
             old.get("labeler") == labeler.version() and old.get("labels"):
-        oh = old.get("shot_hashes") or {}
+        oh, redo = old.get("shot_hashes") or {}, inc.get("redo") or set()
         keep = {s: v for s, v in old["labels"].items()
-                if s not in inc["redo"] and oh.get(s) and oh.get(s) == hashes.get(s)}
+                if s not in redo and oh.get(s) and oh.get(s) == hashes.get(s)}
     todo = [f for f in mids if f["shot"] not in keep]
     if old.get("fingerprint") == fp and old.get("labeler") == labeler.version() and old.get("labels"):
         labels, info = old["labels"], {"reused": True, "model": old.get("model")}
         say("  labels: reused")
         if base and old.get("base") != base:
-            lf.write_text(json.dumps({**old, "base": base, "shot_hashes": hashes}, ensure_ascii=False), encoding="utf-8")
+            lf.write_text(json.dumps({**old, "base": base, "label_base": lbase, "shot_hashes": hashes}, ensure_ascii=False),
+                          encoding="utf-8")
     elif keep and not todo:
         labels, info = {s: keep[s] for s in (f["shot"] for f in mids) if s in keep}, {"reused": True, "model": old.get("model")}
         say(f"  labels: 0 relabelled, {len(labels)} reused")
-        lf.write_text(json.dumps({**old, "fingerprint": fp, "base": base, "shot_hashes": hashes, "labels": labels},
+        lf.write_text(json.dumps({**old, "fingerprint": fp, "base": base, "label_base": lbase, "shot_hashes": hashes,
+                                  "labels": labels},
                                  ensure_ascii=False), encoding="utf-8")
     else:
         try:
@@ -451,7 +517,7 @@ def shot_grammar(d: Path, fp: str, job: str, out: Path, mids: list, shots: list,
             if keep:
                 info["kept"] = len(keep)
             lf.write_text(json.dumps({"fingerprint": fp, "labeler": labeler.version(), "model": got["model"], "at": tiers.now(),
-                                      "base": base, "shot_hashes": hashes, "labels": labels},
+                                      "base": base, "label_base": lbase, "shot_hashes": hashes, "labels": labels},
                                      ensure_ascii=False), encoding="utf-8")
             say(f"  labels: {len(got['labels'])} relabelled, {len(keep)} reused · {got['model']} · {len(sheets)} sheet(s)"
                 if keep else f"  labels: {len(labels)} shots · {got['model']} · {len(sheets)} sheet(s)")

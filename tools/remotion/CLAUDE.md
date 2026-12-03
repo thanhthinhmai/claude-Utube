@@ -17,7 +17,7 @@ Dạng thứ hai của bộ máy trang web (hiến pháp 4.1.0 nguyên tắc VII
   - `state <phim>` in JSON cho qc tăng dần.
   - Nháp → master: chạy `render --no-mix`, kiểm hết, gom tất cả vào một `fix`, rồi `render` (không vẽ lại gì, chỉ chạy master).
 - `wi motiongrid` đọc video một lượt: cả phim 9 phút mất ~35 s. Kiểm chuyển động cho mọi shot được.
-- `qc shots` của phim Remotion chỉ vẽ, đo và gán nhãn lại các shot đổi cùng shot kề bên, dựa vào `.check/shots/frames.json` và `labels.json`. Chạy đầy đủ khi phần chung, lời đọc, phong cách hay cách vẽ đổi, hoặc khi một fix phải mã hoá lại video. `qc shots --full` buộc đo lại cả phim.
+- `qc shots` của phim Remotion chỉ vẽ, đo và gán nhãn lại các shot đổi cùng shot kề bên, dựa vào số đo gốc riêng cho từng chế độ (`.check/shots/frames-video.json` khi cắt khung từ video thô, `frames-still.json` khi Remotion vẽ; specs/051) và `labels.json`. Một lượt qc trước khi `fix` không làm mất số đo gốc video; khung chỉ được dùng lại khi ảnh trên đĩa còn đúng là ảnh đã đo. Chạy đầy đủ khi phần chung, lời đọc, phong cách hay cách vẽ đổi, hoặc khi một fix phải mã hoá lại video. `qc shots --full` buộc đo lại cả phim.
 - `wi … sfx` bỏ `ELEVENLABS_API_KEY` trừ khi `STUDIO_RM_PAID=1`; `wi … voice`: `voice.engine: "kokoro"` chạy `wi/take.py` (Kokoro + faster-whisper, Python của thư viện, miễn phí); mọi giọng khác là `wi/voice.py` (ElevenLabs) và cần `--yes`.
 
 ## What If (specs/048)
