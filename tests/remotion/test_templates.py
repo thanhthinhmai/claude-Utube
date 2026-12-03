@@ -1,0 +1,199 @@
+"""specs/052: a Remotion film saved as a template in my-styles/<name>/, and a new film opened from it."""
+import hashlib
+import io
+import json
+import subprocess
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+from rmfake import ROOT, F, make_film  # noqa: F401
+
+import cli  # noqa: E402
+import templates as TPL  # noqa: E402
+
+PARTS = """import React from 'react';
+import { LOOKS, Look } from '../../engine';
+
+export const SILVER = '#D8E6FF';
+export const HERO = LOOKS.pipHood;
+export const headOf = (p: { x: number; y: number }) => ({ x: p.x, y: p.y });
+export const Teddy: React.FC<{ x: number; y: number }> = ({ x, y }) => <circle cx={x} cy={y} r={9} />;
+export const Hall: React.FC<{ t: number }> = ({ t }) => <rect width={t} height={9} />;
+export const BigClock: React.FC<{ x: number }> = ({ x }) => <circle cx={x} r={9} />;
+export const SELLER: Look = { ...LOOKS.mom, jacket: '#C96A4A' };
+"""
+
+SHOTS = """import React from 'react';
+import { Teddy, Hall, BigClock, SELLER } from './parts';
+
+export const S1: React.FC = () => <g><BigClock x={1} /></g>;
+export const S2: React.FC = () => <g><Hall t={1} /><Teddy x={1} y={2} /></g>;
+export const S3: React.FC = () => <g><Teddy x={1} y={2} /><Hero look={SELLER} /></g>;
+"""
+
+EPISODE = {"id": "NguHo", "slug": "demo", "topic": "Nếu bạn có thể ngủ hộ?", "title": ["NẾU", "NGỦ HỘ?"], "accent": "NGỦ HỘ",
+           "voice": {"engine": "elevenlabs", "id": "abc", "model": "eleven_v3", "settings": {"stability": 0.5}},
+           "gaps": {"sentence": 0.3}, "sound": {"moods": {"fun": ["pizzicato", 90], "dark": ["drone", 120]}},
+           "chapters": [{"id": "C01", "beat": 1, "title": "Mở", "mood": "fun", "s": 0.0, "e": 1.0},
+                        {"id": "C02", "beat": 2, "title": "Luật", "mood": "dark", "s": 1.6, "e": 3.0}],
+           "script": [{"chapter": "C01", "text": "Ngày thứ mười một."}], "science": [{"claim": "264 giờ"}],
+           "shots": [{"id": "S1"}], "edit": [{"shot": "S1"}], "fx": []}
+
+
+def md5_tree(d: Path) -> dict:
+    return {str(p.relative_to(d)): hashlib.md5(p.read_bytes()).hexdigest() for p in sorted(d.rglob("*")) if p.is_file()}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.old, F.ROOT = F.ROOT, self.tmp
+        self.film = make_film(self.tmp, "demo")
+        ep = self.film / "episode"
+        (ep / "parts.tsx").write_text(PARTS)
+        (ep / "shots.tsx").write_text(SHOTS)
+        (ep / "episode.json").write_text(json.dumps(EPISODE, ensure_ascii=False))
+        (ep / "words.json").write_text("[]")
+        (ep / "index.tsx").write_text("import { SILVER } from './parts';\nexport const x = SILVER;\n")
+        (self.film / "film.json").write_text(json.dumps({"engine": "remotion", "slug": "demo", "fps": 30, "method": "whatif"}))
+        (self.film / "selfcheck.json").write_text("{}")
+        (self.film / "public" / "voice.wav").write_bytes(b"RIFF0000")
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=30:d=3", "-pix_fmt", "yuv420p",
+                        str(self.film / "demo.mp4")], check=True)
+
+    def tearDown(self):
+        F.ROOT = self.old
+
+    def run_cli(self, *argv):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = cli.main(list(argv))
+        return code, buf.getvalue()
+
+
+class SaveTest(Base):
+    def test_save_keeps_the_frame_of_the_film_only(self):
+        m = TPL.save("demo", "night")
+        t = self.tmp / "my-styles" / "night"
+        style = json.loads((t / "style.json").read_text())
+        self.assertEqual(style["source"], "remotion-template")
+        self.assertEqual(style["film"], "demo")
+        for f in ("STYLE.md", "styleframe.jpg", "remotion/template.json", "remotion/film.json",
+                  "remotion/episode/index.tsx", "remotion/episode/parts.tsx", "remotion/episode/episode.json"):
+            self.assertTrue((t / f).is_file(), f)
+        self.assertEqual(json.loads((t / "remotion" / "film.json").read_text()), {"engine": "remotion", "fps": 30, "method": "whatif"})
+        ep = json.loads((t / "remotion" / "episode" / "episode.json").read_text())
+        self.assertEqual(set(ep), {"id", "accent", "voice", "gaps", "sound", "fx", "chapters"})
+        self.assertEqual(ep["chapters"][0], {"id": "C01", "beat": 1, "title": "Mở", "mood": "fun"})
+        files = [p.name for p in t.rglob("*") if p.is_file()]
+        for bad in (".wav", ".mp4"):
+            self.assertFalse([f for f in files if f.endswith(bad)], bad)
+        for bad in ("shots.tsx", "timeline.json", "words.json", "selfcheck.json"):
+            self.assertNotIn(bad, files)                                                     # SC-003
+        self.assertEqual(len(m["parts"]), 7)                                                 # SC-001: every export
+        kinds = {p["name"]: p["kind"] for p in m["parts"]}
+        self.assertEqual(kinds["Teddy"], "component")
+        self.assertEqual(kinds["SELLER"], "look")
+        self.assertEqual(kinds["headOf"], "helper")
+        self.assertEqual(kinds["SILVER"], "value")
+        self.assertEqual(kinds["HERO"], "look")
+        rows = {r["shot"]: r["names"] for r in m["preview"]}
+        self.assertEqual(rows, {"S1": ["BigClock"], "S2": ["Teddy", "Hall"], "S3": ["SELLER"]})
+        for r in m["preview"]:
+            self.assertTrue((t / r["file"]).is_file())
+        self.assertEqual(m["moods"], ["dark", "fun"])
+        self.assertEqual(m["chapters"], 2)
+        self.assertIn("`Teddy`", (t / "STYLE.md").read_text())
+
+    def test_refusals_and_force(self):
+        before = md5_tree(self.film)
+        TPL.save("demo", "night")
+        self.assertEqual(md5_tree(self.film), before)                                        # FR-007
+        with self.assertRaises(F.RmError):
+            TPL.save("demo", "night")
+        TPL.save("demo", "night", force=True)
+        learned = self.tmp / "my-styles" / "dusk"
+        learned.mkdir()
+        (learned / "style.json").write_text(json.dumps({"slug": "dusk", "source": "learned"}))
+        (learned / "STYLE.md").write_text("mine")
+        for force in (False, True):
+            with self.assertRaises(F.RmError):                                               # FR-010
+                TPL.save("demo", "dusk", force=force)
+        self.assertEqual((learned / "STYLE.md").read_text(), "mine")
+        self.assertEqual(sorted(p.name for p in learned.iterdir()), ["STYLE.md", "style.json"])
+        (self.film / "film.json").write_text(json.dumps({"engine": "page"}))
+        with self.assertRaises(F.RmError):
+            TPL.save("demo", "other")
+        self.assertFalse([p for p in (self.tmp / "my-styles").iterdir() if p.name.startswith(".")])
+
+    def test_no_parts_no_master_and_static_files(self):
+        (self.film / "episode" / "parts.tsx").unlink()
+        (self.film / "demo.mp4").unlink()
+        (self.film / "episode" / "index.tsx").write_text("const a = staticFile('bg.png');\n")
+        m = TPL.save("demo", "plain")
+        self.assertEqual(m["parts"], [])
+        self.assertEqual(m["preview"], [])
+        self.assertTrue(any("no master and no build stills" in w for w in m["warnings"]))
+        self.assertTrue(any("bg.png" in w for w in m["warnings"]))
+        t = self.tmp / "my-styles" / "plain"
+        self.assertFalse((t / "styleframe.jpg").exists())
+        self.assertFalse((t / "remotion" / "episode" / "parts.tsx").exists())
+
+
+class PackTest(Base):
+    def test_pack_without_master_uses_build_stills(self):
+        (self.film / "demo.mp4").unlink()
+        st = self.film / "out" / ".stills"
+        st.mkdir(parents=True)
+        for s in ("S1", "S2"):                       # S3 has no still: a warning, the others still make the preview
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=480x270", "-frames:v", "1",
+                            str(st / f"{s}.png")], check=True)
+        m = TPL.save("demo", "pack")
+        self.assertEqual([r["shot"] for r in m["preview"]], ["S1", "S2"])
+        self.assertTrue(any("S3" in w for w in m["warnings"]))
+        self.assertTrue((self.tmp / "my-styles" / "pack" / "styleframe.jpg").is_file())
+
+
+class NewTest(Base):
+    def test_new_from_template(self):
+        TPL.save("demo", "night")
+        t = self.tmp / "my-styles" / "night"
+        before = md5_tree(t)
+        d = TPL.new_from("fresh", "night")
+        self.assertEqual(md5_tree(t), before)                                                # FR-007
+        fj = json.loads((d / "film.json").read_text())
+        self.assertEqual((fj["slug"], fj["method"], fj["engine"], fj["template"]), ("fresh", "whatif", "remotion", "night"))
+        self.assertEqual((d / "episode" / "parts.tsx").read_text(), PARTS)
+        self.assertEqual((d / "episode" / "index.tsx").read_text(), (self.film / "episode" / "index.tsx").read_text())
+        ep = json.loads((d / "episode" / "episode.json").read_text())
+        self.assertEqual((ep["slug"], ep["id"], ep["voice"]["id"]), ("fresh", "NguHo", "abc"))
+        self.assertNotIn("script", ep)
+        self.assertEqual(json.loads((d / "episode" / "timeline.json").read_text())["slug"], "fresh")
+        self.assertEqual((d / "episode" / "shots.tsx").read_text(), (ROOT / "tools" / "remotion" / "template" / "episode" / "shots.tsx").read_text())
+        with self.assertRaises(F.RmError):
+            TPL.new_from("fresh", "night")
+        with self.assertRaises(F.RmError) as e:
+            TPL.new_from("other", "nope")
+        self.assertIn("night", e.exception.message)
+
+    def test_list_and_cli(self):
+        code, out = self.run_cli("template", "save", "demo", "night")
+        self.assertEqual(code, 0, out)
+        self.assertIn("my-styles/night/", out)
+        learned = self.tmp / "my-styles" / "dusk"
+        learned.mkdir()
+        (learned / "style.json").write_text(json.dumps({"slug": "dusk", "source": "learned"}))
+        rows = TPL.list_()
+        self.assertEqual([(r["name"], r["source"], r["parts"], r["chapters"]) for r in rows], [("night", "demo", 7, 2)])
+        code, out = self.run_cli("template", "list")
+        self.assertIn("night  from demo", out)
+        code, out = self.run_cli("new", "fresh", "--template", "night")
+        self.assertEqual(code, 0, out)
+        self.assertTrue((self.tmp / "films" / "fresh" / "episode" / "parts.tsx").is_file())
+        self.assertEqual(self.run_cli("new", "fresh2", "--template", "night", "--whatif")[0], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
