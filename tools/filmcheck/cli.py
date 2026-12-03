@@ -14,7 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from filmcheck import anglecli, camcli, editor, eleven, report, script, soundcli, speakers, voicecat, voicefx, webfetch  # noqa: E402
+from filmcheck import anglecli, boardcli, camcli, editor, eleven, report, script, soundcli, speakers, voicecat, voicefx, webfetch  # noqa: E402
 
 NORMAL_ROUNDS = 3        # the first review and at most 2 fix rounds (FR-010)
 EDITOR_PASS = 8.0
@@ -292,7 +292,7 @@ def cmd_qc(a) -> int:
     fin += [{"tier": "final", "ref": x["ref"], "at": None, "rule": x["rule"], "severity": "block", "measure": x["text"],
              "limit": "", "text": "", "fix": "", "excepted": {"reason": x["reason"]}} for x in r["measures"].get("excepted", [])]
     tiers.save_tier(d, "final", tiers.result("final", fin, {k: r["measures"].get(k) for k in
-                                                           ("silence_ratio", "tail_s", "av_sync", "loudness_range", "motion")},
+                                                           ("silence_ratio", "tail_s", "av_sync", "loudness_range", "motion", "motion_gate")},
                                              [], 0.0, tiers.fingerprint(d)))
     m = r["measures"]
     lines = [f"  ✗ {p}" for p in r["problems"]] + [f"  ! {w['text']}" for w in warns]
@@ -786,7 +786,7 @@ def cmd_render_setting(a) -> int:
 
 
 # ---------- QC tiers (specs/020) ----------
-QC_SUBS = ("voice", "plan", "shots", "except", "accept-style", "final", "depth", "camera", "angles")
+QC_SUBS = ("voice", "plan", "shots", "except", "accept-style", "final", "depth", "camera", "angles", "motion")
 
 
 def lib_dir() -> str:
@@ -901,6 +901,63 @@ def cmd_qc_camera(a) -> int:
                  f"{len(bad)} shot(s) off: {', '.join(bad)}") + f" · {r['seconds']:.0f} s")
     out(a, r, lines)
     return 0 if r["pass"] else 1
+
+
+def cmd_qc_motion(a) -> int:
+    """specs/045 US4: the four motion numbers of a film's master (or of any video). Exit 2 when an AE film whose Board
+    point is on fails and has no waiver; page, Remotion and old AE films are for reference only (always 0)."""
+    from filmcheck import motionmeter as mm
+    p = Path(a.film)
+    try:
+        if p.suffix.lower() in (".mp4", ".mov", ".webm") and p.is_file():
+            if not a.shots:
+                print("✗ qc motion: a video needs --shots <timing.json|timeline.json>", file=sys.stderr)
+                return 2
+            r, gate, ex = mm.measure(p, mm.shots_file(Path(a.shots)), sound=True), False, None
+        else:
+            d = film_dir(a.film)
+            mp4 = mm.master(d)
+            shots = mm.shots_file(Path(a.shots)) if a.shots else mm.film_shots(d)
+            plan = {}
+            try:
+                plan = json.loads((d / "film.json").read_text(encoding="utf-8")).get("shot_plan") or {}
+            except (OSError, ValueError):
+                pass
+            r, gate, ex = mm.measure(mp4, shots, plan, sound=True), mm.blocks(d), mm.exempt(d)
+    except mm.MeterError as e:
+        print(f"✗ qc motion: {e.message}", file=sys.stderr)
+        return e.code
+    r["gate"], r["exempt"] = gate, ex
+    lines = [mm.line(r) + (f"  (mean without cut frames {r['mean_nocut']})" if r["mean_nocut"] is not None else "")]
+    for sid, x in r["shots"].items():
+        if x["weak"] or x["hint"]:
+            lines.append(f"  {'✗' if x['weak'] else '!'} {sid} {x['mean']:.2f}" + (" (short shot, not weak)" if x["short"] else "")
+                         + (f" — {x['hint']}" if x["hint"] else ""))
+    if not r["pass"]:
+        lines.append("  waived by the user: " + ex["reason"] if ex else
+                     ("  blocks this film (only the user can waive: qc except <film> '*' motion --reason …)" if gate
+                      else "  for reference only (this film is not gated)"))
+    out(a, r, lines)
+    return 2 if gate and not r["pass"] and not ex else 0
+
+
+def cmd_animatic_motion(a) -> int:
+    """specs/045 US4: the four numbers of animatic/draft.mp4 → animatic/motion.json."""
+    from filmcheck import motionmeter as mm
+    d = film_dir(a.film)
+    try:
+        r = mm.animatic_measure(d)
+    except mm.MeterError as e:
+        print(f"✗ animatic motion: {e.message}", file=sys.stderr)
+        return e.code
+    why = mm.animatic_problems(d)
+    lines = [mm.line(r)] + [f"  {'✗' if x['weak'] else '!'} {s} {x['mean']:.2f} — {x['hint']}" for s, x in r["shots"].items()
+                           if x["hint"]]
+    lines.append("✓ the draft passes the motion gate" if r["pass"] else
+                 ("✗ the Animatic cannot be sent for review until the draft passes (or the user waives it)" if why
+                  else "! fails the motion numbers (" + ("waived by the user" if mm.exempt(d) else "this film is not gated") + ")"))
+    out(a, r, lines)
+    return 2 if why else 0
 
 
 def cmd_qc_accept_style(a) -> int:
@@ -1094,6 +1151,7 @@ def cmd_voice_make(a) -> int:
     why = points.gate(d, "script")
     why = why or points.gate(d, "cast")             # specs/034: an AE film's characters are approved first
     why = why or points.gate(d, "camera")           # specs/039: then each shot's camera
+    why = why or points.gate(d, "board")            # specs/045 FR-006: then the Board of key frames
     for w in why:
         print(f"✗ voice make: {w}", file=sys.stderr)
     if why:
@@ -2256,6 +2314,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("film")
     s.add_argument("--style")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("qc-motion", help="the four motion numbers of a film or a video (specs/045)")
+    s.add_argument("film", help="a film, or a video file with --shots")
+    s.add_argument("--shots", help="timing.json or timeline.json (default: the film's own shots)")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("qc-voice", help="tier 0: check the voice lines (specs/020)")
     s.add_argument("film")
     s.add_argument("--json", action="store_true")
@@ -2329,7 +2391,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("point")
 
     an = sub.add_parser("animatic", help="the Animatic of an AE film (specs/035)").add_subparsers(dest="cmd", required=True)
-    for name in ("status", "start", "fit", "undo"):
+    for name in ("status", "start", "fit", "undo", "motion"):
         s = an.add_parser(name)
         s.add_argument("film")
         s.add_argument("--json", action="store_true")
@@ -2532,6 +2594,7 @@ def parser() -> argparse.ArgumentParser:
     soundcli.add_parser(sub)                                     # specs/037
     camcli.add_parser(sub)                                       # specs/039
     anglecli.add_parser(sub)                                     # specs/043
+    boardcli.add_parser(sub)                                     # specs/045
     fm = sub.add_parser("film", help="the film's video (specs/029)").add_subparsers(dest="cmd", required=True)
     s = fm.add_parser("replace", help="put a new video in place, keeping one previous")
     s.add_argument("film"); s.add_argument("video"); s.add_argument("--shots"); s.add_argument("--dir")
@@ -2550,7 +2613,7 @@ COMMANDS = {("script", "check"): cmd_check, ("script", "review"): cmd_review, ("
             ("qc", "qc"): cmd_qc, ("publish", "publish"): cmd_publish,
             ("qc-plan", "qc-plan"): cmd_qc_plan, ("render-gate", "render-gate"): cmd_render_gate,
             ("qc-shots", "qc-shots"): cmd_qc_shots, ("qc-accept-style", "qc-accept-style"): cmd_qc_accept_style,
-            ("qc-except", "qc-except"): cmd_qc_except, ("qc-depth", "qc-depth"): cmd_qc_depth, ("qc-camera", "qc-camera"): cmd_qc_camera, ("qc-voice", "qc-voice"): cmd_qc_voice,
+            ("qc-except", "qc-except"): cmd_qc_except, ("qc-depth", "qc-depth"): cmd_qc_depth, ("qc-camera", "qc-camera"): cmd_qc_camera, ("qc-motion", "qc-motion"): cmd_qc_motion, ("qc-voice", "qc-voice"): cmd_qc_voice,
             ("voice-asr", "voice-asr"): cmd_voice_asr, ("voice-make", "voice-make"): cmd_voice_make,
             ("voice-usage", "voice-usage"): cmd_voice_usage, ("eleven", "test"): cmd_eleven, ("eleven", "voices"): cmd_eleven,
             ("voice-check", "voice-check"): cmd_voice_check, ("voice-channel", "voice-channel"): cmd_voice_channel,
@@ -2561,7 +2624,7 @@ COMMANDS = {("script", "check"): cmd_check, ("script", "review"): cmd_review, ("
             ("point", "gate"): cmd_point_gate,
             ("animatic", "status"): cmd_animatic_status, ("animatic", "start"): cmd_animatic_start,
             ("animatic", "fit"): cmd_animatic_fit, ("animatic", "accept"): cmd_animatic_accept,
-            ("animatic", "skip"): cmd_animatic_skip, ("animatic", "notes"): cmd_animatic_notes, ("animatic", "undo"): cmd_animatic_undo, ("edit", "edit"): cmd_edit,
+            ("animatic", "skip"): cmd_animatic_skip, ("animatic", "notes"): cmd_animatic_notes, ("animatic", "undo"): cmd_animatic_undo, ("animatic", "motion"): cmd_animatic_motion, ("edit", "edit"): cmd_edit,
             ("channel", "list"): cmd_channel_list, ("channel", "new"): cmd_channel_new,
             ("channel", "show"): cmd_channel_show, ("channel", "set"): cmd_channel_set,
             ("channel", "decide"): cmd_channel_decide, ("channel", "attach"): cmd_channel_attach, ("kit", "use"): cmd_kit_use,
@@ -2579,6 +2642,7 @@ COMMANDS = {("script", "check"): cmd_check, ("script", "review"): cmd_review, ("
 COMMANDS.update(soundcli.COMMANDS)
 COMMANDS.update(camcli.COMMANDS)
 COMMANDS.update(anglecli.COMMANDS)
+COMMANDS.update(boardcli.COMMANDS)
 
 
 def main(argv=None) -> int:

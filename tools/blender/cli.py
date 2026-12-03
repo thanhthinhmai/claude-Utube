@@ -1,4 +1,4 @@
-"""sh bin/studio blender status|config|build|plate (specs/038 contracts/cli.md).
+"""sh bin/studio blender status|config|build|plate|check (specs/038 contracts/cli.md; check: specs/045).
 
 Exit codes: 0 done · 1 build error · 2 bad input · 3 no Blender, software GPU or lost bridge."""
 import argparse
@@ -123,6 +123,50 @@ def cmd_build(a) -> int:
     return 0
 
 
+PLATE_FX = ("dust", "flicker", "weather", "snow")
+
+
+def cmd_check(a) -> int:
+    """specs/045 US3: the world rules of each Blender shot (kit/worldcheck.py) → blender/check/S#.json, read by the
+    Board (float_or_shadow blocks; enough_objects and light_source remind) and the film's blurred-foreground share."""
+    from ae import film as filmdoc
+    try:
+        code, doc = film(a)
+        shots = filmdoc.pick_shots(doc, a.shots or None)
+        shots = [s for s in shots if filmdoc.engine_of(doc, s) == "blender"]
+        if not shots:
+            print("✗ no Blender shot to check (shot_plan.<id>.engine: blender)", file=sys.stderr)
+            return 2
+        r = runner()(code, bundle.request(code, doc, shots, kind="check"))
+    except (filmdoc.FilmError, BlenderError) as e:
+        return fail(e)
+    dst = code / "blender" / "check"
+    dst.mkdir(parents=True, exist_ok=True)
+    block = 0
+    for s, p in r["shots"].items():
+        w = json.loads(Path(p).read_text(encoding="utf-8"))
+        (dst / f"{s}.json").write_text(json.dumps(w, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        marks = "; ".join(f"{'✗' if i['level'] == 'block' else '!'} {i['note']}" for i in w.get("issues") or [])
+        block += sum(1 for i in w.get("issues") or [] if i["level"] == "block")
+        print(f"{'✗' if marks.startswith('✗') else '✓'} {s}: {w.get('objects')} things"
+              + (" (wide)" if w.get("wide") else "") + (", blurred foreground" if w.get("foreground_blur") else "")
+              + (f" — {marks}" if marks else ""))
+    print(f"→ {dst}")
+    return 1 if block else 0
+
+
+def plate_overscan(code: Path, doc: dict, shot: str):
+    """specs/045 R8: how much wider the plate of `shot` is drawn so its chosen 2D move (run-in, follow, float, hits)
+    never shows the edge in AE; None for a camera without the new moves (the plate is drawn as before)."""
+    from ae import campath
+    from blender import bundle as bb
+    cam = ((doc.get("shot_plan") or {}).get(shot) or {}).get("camera")
+    if not cam or not campath.is_new(cam):
+        return None
+    n = bb.frames_of(code, doc, [shot])[shot]
+    return bb.with_path2d(code, doc, shot, {"camera": cam}, n)["camera"]["overscan"]
+
+
 def cmd_plate(a) -> int:
     """A background plate without characters: the set of --from, the camera planned for the shot."""
     from ae import film as filmdoc
@@ -137,15 +181,35 @@ def cmd_plate(a) -> int:
         plan = dict(doc.get("shot_plan", {}).get(src) or {})
         plan.update({k: v for k, v in (doc.get("shot_plan", {}).get(shot) or {}).items()
                      if k in ("size", "cam_height", "lens", "move")})
+        ov = plate_overscan(code, doc, shot)
+        if ov:                                    # specs/045: a still plate drawn wider, the 2D move happens in AE
+            plan.pop("camera", None)
+            plan.update(move="static", plate_overscan=ov)
         doc.setdefault("shot_plan", {})[src] = plan
         req = bundle.request(code, doc, [src], kind="plate")
+        fx = [x.strip() for x in (a.fx or "").split(",") if x.strip()]
+        bad = [x for x in fx if x not in PLATE_FX]
+        if bad:
+            raise BlenderError("bad_plan", f"unknown plate fx: {', '.join(bad)} (one of {', '.join(PLATE_FX)})")
+        if fx:
+            req["shots"][0]["fx"] = fx
+            req["shots"][0]["frames"] = bundle.frames_of(code, doc, [shot])[shot]
         r = runner()(code, req)
     except (filmdoc.FilmError, BlenderError) as e:
         return fail(e)
-    dst = code / "ae" / "data" / "plates" / f"{shot}.png"
+    moving = r["shots"][src].endswith(".mp4")
+    dst = code / "ae" / "data" / "plates" / f"{shot}.{'mp4' if moving else 'png'}"
     dst.parent.mkdir(parents=True, exist_ok=True)
+    other = dst.with_suffix(".png" if moving else ".mp4")
+    if other.exists():
+        other.unlink()                         # one plate per shot: the moving one or the still one
     shutil.copyfile(r["shots"][src], dst)
-    print(f"✓ plate {shot} (set of {src}) → {dst}")
+    side = dst.with_suffix(".json")
+    if ov:
+        side.write_text(json.dumps({"overscan": ov}) + "\n")
+    elif side.exists():
+        side.unlink()
+    print(f"✓ plate {shot} (set of {src})" + (f", drawn {ov:g}× wide for the 2D camera" if ov else "") + f" → {dst}")
     return 0
 
 
@@ -166,10 +230,16 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--quarter", action="store_true")
     s.add_argument("--dir")
     s.set_defaults(fn=cmd_build)
+    s = sub.add_parser("check")
+    s.add_argument("film")
+    s.add_argument("shots", nargs="*")
+    s.add_argument("--dir")
+    s.set_defaults(fn=cmd_check)
     s = sub.add_parser("plate")
     s.add_argument("film")
     s.add_argument("shot")
     s.add_argument("--from", dest="src", required=True)
+    s.add_argument("--fx", help="a moving plate with a still camera: dust,flicker,weather (specs/045)")
     s.add_argument("--dir")
     s.set_defaults(fn=cmd_plate)
     return p

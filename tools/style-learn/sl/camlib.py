@@ -104,7 +104,9 @@ def measure_row(path, vid: str, row: dict, labels: dict, prof, cut_evidence: boo
            **label_fields(row, labels.get(row["id"]) or {}),
            "move": m["move"], "zoom_pct": m["zoom_pct"], "rate_pct_s": m["rate_pct_s"], "ease": m["ease"],
            "drift_px": m["drift_px"], "parallax_px": m["parallax_px"], "parallax": m["parallax"],
-           "transition": trans, "reliable": m["reliable"], "why_unreliable": m["why_unreliable"]}
+           "transition": trans, "reliable": m["reliable"], "why_unreliable": m["why_unreliable"],
+           "start_speed": m.get("start_speed"), "follow": m.get("follow", False),
+           "residual_drift": m.get("residual_drift")}
     if cut_evidence:
         a = craft.EDGE_TRIM
         ev = [_evidence(path, vid, row, float(row["t0"]) + a, "a", prof),
@@ -230,7 +232,13 @@ def summary(rows: list) -> dict:
                     "subject_h": _q([r.get("subject_h") for r in rs]),
                     "subject_x": _q([r.get("subject_x") for r in rs]),
                     "subject_y": _q([r.get("subject_y") for r in rs]),
-                    "headroom": _q([r.get("headroom") for r in rs])}
+                    "headroom": _q([r.get("headroom") for r in rs]),
+                    # specs/045: how the reference starts its moves, follows and floats
+                    "start_speed": _q([r["start_speed"] for r in moving if r.get("start_speed") is not None]),
+                    "runin_share": round(sum(1 for r in moving if (r.get("start_speed") or 0) >= 0.8) / len(moving), 3)
+                    if moving else 0.0,
+                    "follow_share": round(sum(1 for r in rs if r.get("follow")) / n, 3),
+                    "residual_drift": _q([r["residual_drift"] for r in rs if r.get("residual_drift") is not None])}
     return {"transition_main": max(share, key=share.get) if share else "cut", "transition_share": share,
             "parallax_share": round(sum(1 for r in rel if r["parallax"]) / len(rel), 3) if rel else 0.0,
             "shots_n": len(rows), "reliable_n": len(rel), "by_size": by}

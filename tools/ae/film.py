@@ -18,7 +18,7 @@ PLAN_CHOICES = {
 }
 LAYERS = ("fg", "mid", "bg", "far")
 FLAGS = ("occluder", "card", "action", "outdoor", "prop")        # specs/039 R4: same meaning as craft-label
-CAM_MOVES = ("static", "push", "pull", "pan")                    # specs/039: 2D camera moves of a camera block
+CAM_MOVES = ("static", "push", "pull", "pan", "run-in", "follow")  # specs/039 2D moves + specs/045 run-in, follow
 CAM_TRANSITIONS = ("cut", "fade", "dip", "streak", "flash", "wipe", "dissolve")
 
 
@@ -159,6 +159,10 @@ def _check_camera(sid: str, cam) -> None:
         raise FilmError("bad_film_json", f"{where}.drift_px must be [x, y]")
     if cam.get("transition", "cut") not in CAM_TRANSITIONS:
         raise FilmError("bad_film_json", f"{where}.transition must be one of {', '.join(CAM_TRANSITIONS)}")
+    from ae import campath                                    # specs/045 US2: run-in, follow, float, hits, source
+    why = campath.check(cam)
+    if why:
+        raise FilmError("bad_film_json", f"{where}: {why[0]}")
 
 
 def engine_of(doc: dict, shot: str) -> str:

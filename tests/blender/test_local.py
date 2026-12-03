@@ -52,6 +52,32 @@ class LocalRun(unittest.TestCase):
     def build(self, **kw):
         return local.build(self.film, req(self.film, [("S2", 12)], **kw))
 
+    def test_check_and_moving_plate(self):
+        """specs/045 US3: kind check gives check.json per shot; a plate with fx gives an mp4 of the shot's frames."""
+        r = req(self.film, [("S2", 12)])
+        out = local.build(self.film, {**r, "kind": "check"})
+        w = json.loads(Path(out["shots"]["S2"]).read_text())
+        self.assertEqual(w["unshadowed"], ["cup"])
+        r["shots"][0]["fx"] = ["dust", "flicker"]
+        out = local.build(self.film, {**r, "kind": "plate"})
+        self.assertTrue(out["shots"]["S2"].endswith("S2-plate.mp4"))
+        self.assertEqual(frames_of(out["shots"]["S2"]), 12)
+
+    def test_cli_check_writes_the_board_file(self):
+        import contextlib
+        import io
+        from blender import cli
+        (self.film / "film.json").write_text(json.dumps({"engine": "ae", "fps": 24, "size": [320, 180],
+                                                          "shots": ["S1", "S2"], "ae_files": [],
+                                                          "shot_plan": {"S2": {"engine": "blender", "size": "wide"}}}))
+        (self.film / "timing.json").write_text(json.dumps({"version": 1, "fps": 24, "frames": {"S1": 24, "S2": 12}}))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = cli.main(["check", "x", "--dir", str(self.film)])
+        self.assertEqual(code, 1, buf.getvalue())                  # the fake set has a floating cup: a block
+        self.assertIn("✗ S2: 24 things (wide)", buf.getvalue())
+        self.assertTrue((self.film / "blender" / "check" / "S2.json").is_file())
+
     def test_mp4_has_every_frame(self):
         out = self.build()
         mp4 = out["shots"]["S2"]

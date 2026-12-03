@@ -63,6 +63,20 @@ The files before this change are kept next to them as `*.pre035`.
    and approves on the job page. Over the silence limit, only the customer may approve "anyway" (a tick on the page);
    a film job never passes `--anyway` and never approves the animatic itself.
 
+## What If films: Board before, Motion during (specs/045)
+
+- In a film with `film.json` `method: "whatif"` the order is Script → Cast → Camera → **Board** → Voice → Animatic →
+  Sound. The Board is one still key frame of every shot on its real Blender background, before any motion:
+  `sh bin/studio board build <film> [S#…]`, Claude checks the 11 items (`board check <film> S# --item … --pass|--fail`,
+  traps in `tools/ae/TRAPS.md`), fixes until no blocking item fails, then `board send`; the user approves on the
+  app. `voice make` (and so the draft) waits for the approved Board.
+- **Motion**: `sh bin/studio animatic motion <film>` measures the draft (gray 320×180, 30 fps, mean brightness change
+  between neighbouring frames) → `animatic/motion.json`, and the animatic page shows it as the Motion column (each
+  shot's mean, weak shots marked). Gate (the user's rule, from snowed-in v3 and draw-real v2): mean > 4, still frames
+  (< 0.3) ≤ 2 %, median of the shot means ≥ 3, weak shots (< 1.5) ≤ 5 %. A gated film cannot send the Animatic for
+  review until the draft passes; only the user may waive it (`qc except <film> '*' motion`). The same numbers block
+  at `qc motion` (tier 4) on the master, with −14 ± 1 LUFS and true peak ≤ −1 dBTP.
+
 ## After the approval
 
 - `ae render` waits for the approval and builds every shot from timing.json, so the final film has the draft's

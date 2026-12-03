@@ -274,6 +274,26 @@ def cmd_grammar(a):
     return 0
 
 
+def cmd_motion(a):
+    """specs/045 US4: the four motion numbers of each reference video (for comparison; the gate's rule is the user's)."""
+    from sl import motiongate as motion
+    vids = [x for x in (a.videos or "").split(",") if x] or None
+    try:
+        doc = motion.motion_set(a.set, vids)
+    except motion.mm.MeterError as e:
+        print(f"✗ {e.message}", file=sys.stderr)
+        return e.code
+    s = doc["summary"]
+    print(f"✓ {motion.set_file(a.set)}: median of {len(doc['videos'])} video(s): mean {s['mean']:.2f} · still "
+          f"{s['still_pct'] * 100:.1f}% · shot median {s['shot_median']:.2f} · weak {s['weak_pct'] * 100:.1f}%")
+    if a.write:
+        dest = refset.root() / "my-styles" / refset.check_slug(a.write, "mã phong cách")
+        if not dest.is_dir():
+            raise UsageError(f"--write: chưa có my-styles/{a.write}/")
+        print(f"✓ {motion.write_style(a.set, dest)} (to compare only; the gate keeps the user's thresholds)")
+    return 0
+
+
 def cmd_evidence(a):
     from sl import craft
     print(craft.evidence(a.set, a.vid, a.t, a.name))
@@ -450,6 +470,10 @@ def main(argv=None) -> int:
     gr = sub.add_parser("grammar", help="ngữ pháp cắt: bước đổi cỡ, góc, khung, cặp chuyển (specs/043)")
     gr.add_argument("set"); gr.add_argument("--write", metavar="STYLE", help="ghi grammar.json vào my-styles/<STYLE>/")
     gr.set_defaults(fn=cmd_grammar)
+    mo = sub.add_parser("motion", help="bốn số chuyển động mỗi video mẫu, đo như cổng chuyển động (specs/045)")
+    mo.add_argument("set"); mo.add_argument("--videos", help="v01,v02")
+    mo.add_argument("--write", metavar="STYLE", help="chép tóm tắt vào my-styles/<STYLE>/motion.json (chỉ để so)")
+    mo.set_defaults(fn=cmd_motion)
 
     ev = sub.add_parser("evidence", help="trích một khung 640 px làm bằng chứng (video phải còn)")
     ev.add_argument("set"); ev.add_argument("vid"); ev.add_argument("t", type=float); ev.add_argument("--name", required=True)

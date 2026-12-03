@@ -87,7 +87,12 @@ def job(d: Path, plan: dict) -> dict:
                      "cut": c["cut"], "fade_s": c.get("fade_s", 0.15), "shot_end": end})
         used[c["entry"]] = meta
     music = d / "out" / "music.wav"
-    return {"length": plan["length"], "voices": voices, "music": str(music) if music.is_file() else None,
+    wds = soundplan.words(d)
+    words = [{"line": lid, "word": str(w[0]), "t0": float(ln.get("at", 0)) + max(0.0, float(w[1])),
+              "t1": float(ln.get("at", 0)) + float(w[2] if len(w) > 2 else w[1])}
+             for lid, ln in lines.items() for w in wds.get(lid) or [] if len(w) > 1]
+    return {"length": plan["length"], "voices": voices, "words": words,
+            "report": str(d / "sound" / "mix_report.json"), "music": str(music) if music.is_file() else None,
             "cues": cues, "silences": [s for s in plan["silences"] if "at" in s],
             "out": str(d / "out" / "mix.wav"), "stems": str(d / "sound" / "stems"), "_used": used}
 
@@ -156,9 +161,65 @@ def run(d: Path, mux: bool = True) -> dict:
     states = [c["state"] for c in plan["cues"]]
     r = {"placed": states.count("placed"), "dropped": states.count("dropped"), "missing": states.count("missing"), "off": states.count("off"),
          "mix": str(d / "out" / "mix.wav"), "base": soundplan.base(d)}
+    rep = soundplan._read(d / "sound" / "mix_report.json")
+    if j.get("words") and rep:
+        r["voice_low"] = len(rep.get("low") or [])
     if mux:
         r.update(remux(d))
     return r
+
+
+MARGIN_DB = 3.0                  # specs/045 US5: the voice is at least 3 dB over the sounds and the music in every word
+WIN_S = 0.05
+
+
+def margins(voice, bed, words: list, sr: int = SR) -> dict:
+    """Voice against bed (sounds + music, as they sound in the mix) in every word, on 50 ms windows: the word's
+    margin is its loudest-voice windows' voice RMS over the bed RMS there (windows where the voice is within 20 dB of
+    the word's peak). Only the studio's arithmetic on the samples — no model ever hears the mix (Sonniss rule).
+    → {"words": [{line, word, t, voice_db, bed_db, margin_db}], "low": [...margin < 3], "ok": bool}."""
+    import numpy as np
+    w = int(WIN_S * sr)
+    out = []
+    for x in words:
+        a, b = int(x["t0"] * sr), int(x["t1"] * sr)
+        if b - a < w:
+            b = a + w
+        v, d = voice[a:b].mean(1) if voice.ndim > 1 else voice[a:b], bed[a:b].mean(1) if bed.ndim > 1 else bed[a:b]
+        n = len(v) // w
+        if n == 0:
+            continue
+        ve = np.sqrt(np.mean(v[:n * w].reshape(n, w) ** 2, axis=1) + 1e-12)
+        be = np.sqrt(np.mean(d[:n * w].reshape(n, w) ** 2, axis=1) + 1e-12)
+        keep = ve >= ve.max() * 0.1
+        vd = 20 * np.log10(np.sqrt(np.mean(ve[keep] ** 2)))
+        bd = 20 * np.log10(np.sqrt(np.mean(be[keep] ** 2)))
+        worst = int(np.argmin(np.where(keep, 20 * np.log10(ve / be), np.inf)))
+        out.append({"line": x["line"], "word": x["word"], "t": round(x["t0"] + worst * WIN_S, 3),
+                    "voice_db": round(float(vd), 1), "bed_db": round(float(max(bd, -99.0)), 1),
+                    "margin_db": round(float(min(vd - bd, 99.0)), 1)})
+    low = [x for x in out if x["margin_db"] < MARGIN_DB]
+    return {"words": out, "low": low, "ok": not low}
+
+
+def check(d: Path) -> dict:
+    """`sound check <film>` (specs/045 US5): the two sound rules on the last plan and mix.
+    word sounds: every cue after a word, its offset (4–6 frames) and `no_gap` warnings; voice: the words under 3 dB
+    from sound/mix_report.json (written by `sound mix`). ok is False when a word is under 3 dB or no mix was made."""
+    from filmcheck import soundplan
+    d = Path(d)
+    plan = soundplan.resolve(d)
+    word = [{"id": c["id"], "shot": c["shot"], "word": (c.get("anchor") or {}).get("word"), "at": c.get("at"),
+             "offset_frames": c.get("offset_used"), "warn": c.get("warn")}
+            for c in plan["cues"] if (c.get("anchor") or {}).get("word") and c.get("state") in ("placed", "off")]
+    rep = soundplan._read(d / "sound" / "mix_report.json")
+    mix = d / "out" / "mix.wav"
+    stale = bool(rep) and mix.is_file() and (d / "sound" / "mix_report.json").stat().st_mtime < mix.stat().st_mtime - 1
+    low = (rep or {}).get("low") or []
+    return {"rule_on": soundplan.after_word_rule(d), "word_cues": word,
+            "no_gap": [x["id"] for x in word if x["warn"] == "no_gap"],
+            "report": bool(rep), "stale": stale, "words": len((rep or {}).get("words") or []), "low": low,
+            "ok": bool(rep) and not low}
 
 
 # ====================================================================== mixer side (library venv)
@@ -301,6 +362,10 @@ def mix(j: dict) -> None:
         g = np.minimum(g, seg)
     speaking = np.abs(voice).max(1) > 1e-4
     out = np.where(speaking[:, None], voice + (music + fx) * g[:, None], out * g[:, None])
+    if j.get("report") and j.get("words"):                       # specs/045 US5: voice margin per word
+        rep = margins(voice, (music + fx) * g[:, None], j["words"])
+        Path(j["report"]).parent.mkdir(parents=True, exist_ok=True)
+        Path(j["report"]).write_text(json.dumps(rep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     k = min(n, int(END_FADE * SR))
     if k:
         out[n - k:] *= np.linspace(1, 0, k)[:, None]

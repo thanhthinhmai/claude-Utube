@@ -5,23 +5,31 @@ from pathlib import Path
 
 from filmcheck import points, report, tiers
 
-STEPS = ["Treatment", "Script", "Cast", "Camera", "Voice", "Animatic", "Look", "Picture", "Shots", "Mix", "Render", "Self-check",
+STEPS = ["Treatment", "Script", "Cast", "Camera", "Board", "Voice", "Animatic", "Look", "Picture", "Shots", "Mix", "Render", "Self-check",
          "Publish"]
-GRAPH = {"Script": ["Cast", "Voice"], "Cast": ["Camera", "Picture", "Animatic"], "Camera": ["Animatic"], "Voice": ["Animatic", "Picture", "Mix"],
+GRAPH = {"Script": ["Cast", "Voice"], "Cast": ["Camera", "Board", "Picture", "Animatic"], "Camera": ["Board", "Animatic"], "Board": ["Animatic"], "Voice": ["Animatic", "Picture", "Mix"],
          "Animatic": ["Mix", "Render"], "Look": ["Picture"], "Picture": ["Shots"], "Shots": ["Render"], "Mix": ["Self-check"],
          "Render": ["Self-check"], "Self-check": ["Publish"], "Publish": []}
-POINT_STEP = {"script": "Script", "cast": "Cast", "camera": "Camera", "voice": "Voice", "animatic": "Animatic", "shots": "Shots", "mix": "Mix",
+POINT_STEP = {"script": "Script", "cast": "Cast", "camera": "Camera", "board": "Board", "voice": "Voice", "animatic": "Animatic", "shots": "Shots", "mix": "Mix",
               "publish": "Publish"}
 STEP_POINT = {v: k for k, v in POINT_STEP.items()}
-AE_ONLY = ("Cast", "Camera", "Animatic")            # web page films have none of them (specs/034, 035, 039)
+AE_ONLY = ("Cast", "Camera", "Board", "Animatic")   # web page films have none of them (specs/034, 035, 039, 045)
 WEB_ONLY = ("Look", "Picture", "Shots")             # AE films draw in After Effects and review the animatic
 AE_LABEL = {"Mix": "Sound", "Render": "Final render"}
 AE_GRAPH = {**GRAPH, "Mix": ["Render", "Self-check"]}   # AE films: the Sound comes before the final render (specs/037)
 
 
 def hidden(film_dir) -> tuple:
-    """The steps this film does not have."""
-    return WEB_ONLY if points.is_ae(Path(film_dir)) else AE_ONLY
+    """The steps this film does not have: an AE film shows the Board only when its board point is on (What If films,
+    or old ones turned on, specs/045 R13)."""
+    d = Path(film_dir)
+    if not points.is_ae(d):
+        return AE_ONLY
+    try:
+        board = "board" in points.load(d)["on"]
+    except Exception:                             # noqa: BLE001 — no points file yet
+        board = False
+    return WEB_ONLY if board else WEB_ONLY + ("Board",)
 
 
 def after(step: str, film_dir=None) -> list:
@@ -116,6 +124,28 @@ def camera_state(d: Path) -> tuple:
     return ("todo", f"no still: {', '.join(miss)}") if miss else ("done", "")
 
 
+def board_state(d: Path) -> tuple:
+    """Board step (AE films, specs/045): skipped (point off: films made before the What If method) · todo (stills
+    missing or not every shot checked, or a blocking item fails) · stale (a still is older than its shot) · done."""
+    if not points.is_ae(d):
+        return ("skipped", "not an After Effects film")
+    if "board" not in points.load(d)["on"]:
+        return ("skipped", "Board off for this film")
+    from filmcheck import board
+    try:
+        s = board.summary(d)
+    except board.BoardError as e:
+        return ("stale", e.message)
+    rows = s["shots"].values()
+    old = [k for k, r in s["shots"].items() if r["state"] == "stale"]
+    if old and all(r["state"] != "missing" for r in rows):
+        return ("stale", f"older than the shot: {', '.join(old[:5])}")
+    if s["state"] in ("clean", "sent"):
+        return ("done", "")
+    bad = [k for k, r in s["shots"].items() if r["state"] != "clean"]
+    return ("todo", f"{len(bad)} shot(s) to draw, check or fix" if bad else "")
+
+
 def animatic_state(d: Path) -> tuple:
     """Animatic step (AE films, specs/035): todo (no current draft) · done · stale (the draft is older than the shot
     lengths, the narration or the film's code)."""
@@ -142,6 +172,7 @@ def base_states(film_dir: Path) -> dict:
             out["Voice"] = ("todo", "")
     out["Cast"] = cast_state(d)
     out["Camera"] = camera_state(d)
+    out["Board"] = board_state(d)
     out["Animatic"] = animatic_state(d) if points.is_ae(d) else ("skipped", "not an After Effects film")
     out["Look"] = ("done", "") if (d / "index.html").is_file() else ("todo", "")
     out["Picture"] = (_tier_state(d, "plan", fp) or "todo", "")
@@ -189,7 +220,7 @@ def status(film_dir: Path, job_step: str = None, pending: set = frozenset(), bus
     pst = points.status(d, pending)
     out = []
     ae = points.is_ae(d)
-    hide = WEB_ONLY if ae else AE_ONLY
+    hide = hidden(d)
     for name in STEPS:
         if name in hide:
             continue                     # each kind of film shows only its own steps (specs/034, 035)

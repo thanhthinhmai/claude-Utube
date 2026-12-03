@@ -80,6 +80,9 @@ def cam(k, size: str = None, height: str = None, lens=None, move: str = None, fr
         p = camblock.from_block(blk, k.size[0] / float(k.size[1]))
         move, zoom, shift0, shift, ease, parallax = p["move"], p["zoom"], p["shift0"], p["shift"], p["ease"], 0.0
         size, lens_scale = size or p["size"], p["lens_scale"]
+        path2d = p.get("path")
+    else:
+        path2d = None
     if exposure is not None:              # per-shot exposure over the set's (a wider view can show more bright wall)
         bpy.context.scene.view_settings.exposure = float(exposure)
     size = size or plan.get("size") or "med"
@@ -87,6 +90,7 @@ def cam(k, size: str = None, height: str = None, lens=None, move: str = None, fr
     lens_mm = float(lens) if isinstance(lens, (int, float)) else LENS.get(lens or plan.get("lens") or "normal", 35.0)
     d = distance(size, lens_mm, k.size[0] / float(k.size[1]))     # the camera stands for the plain lens
     lens_mm *= lens_scale
+    lens_mm /= float(plan.get("plate_overscan") or 1.0)   # specs/045: a plate drawn wider for the 2D camera in AE
     move = move or plan.get("move") or "static"
     aspect = k.size[0] / float(k.size[1])
     look = Vector(look or k.objects.get("look") or (0, 0, 1.2))
@@ -99,7 +103,7 @@ def cam(k, size: str = None, height: str = None, lens=None, move: str = None, fr
         frm = look + cdir * (flat * (0.35 if height == "top" else 1.0))
         frm.z = z
     frm = Vector(frm)
-    if move == "zoom":
+    if move in ("zoom", "path"):
         a, b, l0, l1 = frm, frm, look, look
     else:
         a, b, l0, l1 = _path(move, frm, look, d) if to is None else (frm, Vector(to), look, look)
@@ -139,6 +143,14 @@ def cam(k, size: str = None, height: str = None, lens=None, move: str = None, fr
                 if dof:
                     cd.dof.focus_distance = (look - c.location).length
                     cd.dof.keyframe_insert("focus_distance", frame=f)
+    if move == "path" and path2d:          # specs/045: still camera, lens and shift keyed on every frame
+        for t, z, sh in path2d:
+            f = f0 + int(round(t * k.fps))
+            if f > f1:
+                break
+            cd.lens, cd.shift_x, cd.shift_y = lens_mm * z, sh[0], sh[1]
+            for prop in ("lens", "shift_x", "shift_y"):
+                cd.keyframe_insert(prop, frame=f)
     if dof:
         cd.dof.use_dof = True
         if not (move == "zoom" and parallax):

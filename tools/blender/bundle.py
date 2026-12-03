@@ -7,6 +7,7 @@ its layers, its shot_plan entry, fps, size and length. A shot already built whos
 a changed one is listed "Must run again" by ae status (FR-016)."""
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 from blender import uses
@@ -56,6 +57,24 @@ def version(film_dir, doc: dict, shot: str, frames: int, g: dict = None) -> str:
     return h.hexdigest()[:12]
 
 
+def with_path2d(d: Path, doc: dict, sid: str, plan: dict, n: int) -> dict:
+    """specs/045 US2: a camera block with the new moves (run-in, follow, float, hits) gets its 2D path worked out here,
+    in Python (tools/ae/campath.py, the same numbers as the AE kit): camera.path2d = [[t, cx %, cy %, scale]] one per
+    frame. Blender keeps the camera still and keys the lens and its shift along it (kit/camblock.py)."""
+    cam = plan.get("camera")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from ae import bundle as aebundle, campath
+    if not cam or not campath.is_new(cam):
+        return plan
+    cam = aebundle.cam_data(d, {sid: cam})[0][sid]
+    W, H = doc["size"]
+    fps = float(doc["fps"])
+    fr = campath.frames(cam, W, H, n / fps, fps)
+    cam["path2d"] = [[t, round(fx / W * 100, 5), round(fy / H * 100, 5), round(z, 6)] for t, fx, fy, z in fr]
+    cam["overscan"] = campath.overscan(cam, fr, W, H)
+    return {**plan, "camera": cam}
+
+
 def request(film_dir, doc: dict, shots: list, kind: str = "render", quarter: bool = False, still: dict = None) -> dict:
     d = Path(film_dir)
     frames = frames_of(d, doc, shots)
@@ -68,7 +87,7 @@ def request(film_dir, doc: dict, shots: list, kind: str = "render", quarter: boo
         if (d / "layers" / s).is_dir():
             row["layers"] = f"layers/{s}"
         if plans.get(s):
-            row["plan"] = plans[s]
+            row["plan"] = with_path2d(d, doc, s, plans[s], frames[s])
         if (still or {}).get(s):
             row["still"] = int(still[s])
         rows.append(row)

@@ -267,6 +267,8 @@ def _build_one(film_dir, shots, progress, s: dict, sheet, draft) -> dict:
     rid = time.strftime("ae-%Y%m%d-%H%M%S-") + secrets.token_hex(2)
     folder = work / rid
     b = bundle.make(film_dir, shots, folder.with_suffix(".tar"), sheet=sheet, draft=draft)
+    for w in b.get("warnings") or []:                      # specs/045: hits left out
+        print(f"camera: {w}", flush=True)
     bundle.extract(b["path"], folder)
     Path(b["path"]).unlink()
     return run_folder(s, folder, b["shots"], b["proj"], progress)

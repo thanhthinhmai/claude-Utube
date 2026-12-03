@@ -267,7 +267,8 @@ def problems(d: Path) -> list:
     if not draft_current(d):
         why.append(f"there is no current draft (run: sh bin/studio ae draft {d.name})")
     why += [f"{s}: {n} open note(s)" for s, n in open_notes(d).items()]
-    return why
+    from filmcheck import motionmeter                # specs/045 US4: the draft must pass the motion gate (or be waived)
+    return why + motionmeter.animatic_problems(d)
 
 
 # ---------- fit suggestions (US2, research R3, R5) ----------

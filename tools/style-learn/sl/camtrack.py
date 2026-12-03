@@ -121,6 +121,49 @@ def _quartiles(curve):
     return [round(float(np.interp(q, t, curve)), 3) for q in (0.25, 0.5, 0.75)]
 
 
+START_SHARE = 0.1        # specs/045: the first 10 % of the shot gives the start speed
+FOLLOW_PX = 20.0         # the path bends this many 1080p px off the straight line: a follow
+RUNIN_MIN = 0.8          # start speed ≥ 80 % of the mean: the move is already going on frame 0 (run-in)
+
+
+def path_features(logz, shift) -> dict:
+    """specs/045 US2 (T039), on the tracked curves (logz per frame, shift per frame in 1080p px):
+    start_speed  the speed over the first 10 % of the shot / the mean speed (zoom when it zooms, else along the drift);
+                 ≥ 0.8 is a run-in, a smoothstep push starts near 0
+    follow       the drift path bends more than 20 px off the line from its start to its end (a camera that follows)
+    residual_drift  what is left of the drift after a smooth (quadratic) fit, RMS, in % of the width: the hand-held
+                 float of the reference"""
+    lz = np.asarray(logz, float)
+    sh = np.asarray(shift, float).reshape(-1, 2)
+    n = len(lz) - 1
+    if n < 4:
+        return {"start_speed": None, "follow": False, "residual_drift": 0.0}
+    k = max(1, int(round(n * START_SHARE)))
+    if abs(lz[-1] - lz[0]) > 1e-4:
+        cur = lz - lz[0]
+    else:
+        end = sh[-1] - sh[0]
+        u = end / (np.hypot(*end) or 1)
+        cur = (sh - sh[0]) @ u
+    mean = abs(cur[-1]) / n
+    ss = round(float(abs(cur[k] - cur[0]) / k / mean), 3) if mean > 1e-9 else None
+    a, b = sh[0], sh[-1]
+    ab = b - a
+    L = float(np.hypot(*ab))
+    if L > 1e-6:
+        off = np.abs((sh[:, 0] - a[0]) * ab[1] - (sh[:, 1] - a[1]) * ab[0]) / L
+    else:
+        off = np.hypot(*(sh - a).T)
+    t = np.linspace(0, 1, n + 1)
+    res = []
+    for j in range(2):
+        fit = np.polyval(np.polyfit(t, sh[:, j], 2), t)
+        res.append(sh[:, j] - fit)
+    rms = float(np.sqrt(np.mean(np.square(res[0]) + np.square(res[1]))))
+    return {"start_speed": ss, "follow": bool(off.max() > FOLLOW_PX),
+            "residual_drift": round(rms / 1920 * 100, 3)}
+
+
 def track(frames) -> dict:
     """frames: grey uint8 (n, 360, 640) at FPS."""
     cv2 = _cv()
@@ -150,9 +193,10 @@ def track(frames) -> dict:
     else:
         move = "static"
     par = round(_parallax(cv2, frames), 2)
+    pf = path_features(logz, [-x * TO_1080 for x in shift])
     return {"move": move, "zoom_pct": round(zoom, 2), "drift_px": [round(drift[0], 1), round(drift[1], 1)],
             "ease": ease, "parallax_px": par, "parallax": par > PARALLAX_PX,
-            "inliers": int(np.median(inl)) if inl else 0}
+            "inliers": int(np.median(inl)) if inl else 0, **pf}
 
 
 def frames_of(path, a: float, b: float):

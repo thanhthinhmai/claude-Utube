@@ -6,6 +6,9 @@ the lens grows (a 2D zoom about the picture centre, no parallax) and the frame s
   zoom_pct, fit_k        the lens grows by (1 + zoom_pct·fit_k/100) more by the end (fit_k from `camera fit`, default 1)
   drift_px [x, y]        the window moves that many 1080p screen pixels by the end
   ease_ae [in, out]      After Effects' influences; k.cam's ease is (out, in)
+  path2d, overscan       specs/045: the 2D path per frame [t, cx %, cy %, scale] of a run-in, follow, float or hits block
+                         (tools/blender/bundle.py works it out with tools/ae/campath.py); the camera stays still and
+                         the lens and its shift are keyed every frame (move "path")
 No bpy here, so the tests run it without Blender."""
 
 
@@ -21,6 +24,10 @@ def from_block(c: dict, aspect: float = 16 / 9) -> dict:
     def shift(x, y, m):                    # Blender shift is in frame widths (horizontal sensor fit), y up
         return (round((x - 50) / 100 * m, 4), round(-(y - 50) / 100 * m / aspect, 4))
 
+    if c.get("path2d"):                    # specs/045: run-in, follow, float, hits — worked out per frame in Python
+        return {"move": "path", "size": c.get("size"), "lens_scale": 1.0, "zoom": 1.0, "shift0": (0.0, 0.0),
+                "shift": (0.0, 0.0), "ease": (0.0, 0.0), "parallax": 0.0, "overscan": float(c.get("overscan") or 1.0),
+                "path": [(t, z, shift(x, y, z)) for t, x, y, z in c["path2d"]]}
     ea = c.get("ease_ae")
     return {"move": "zoom", "size": c.get("size"), "lens_scale": s, "zoom": round(z, 4),
             "shift0": shift(cx, cy, s), "shift": shift(ex, ey, se),
