@@ -27,6 +27,8 @@ Mỗi yêu cầu đi đúng **một** luồng:
 ### Phim Remotion (specs/044, hiến pháp 4.1.0 nguyên tắc VII)
 - Dạng thứ hai của bộ máy trang web: `film.json` → `engine: "remotion"`; phim giữ `episode/` (`shots.tsx`, `timeline.json`, `episode.json`, `words.json`) và `public/`, bộ dựng chung ở `tools/remotion/kit/`, bước What If nguyên bản ở `tools/remotion/wi/`. Không trộn với AE trong một phim.
 - `sh bin/studio remotion new|build|render|fix|uses|status|wi …` (cài: `deps remotion`): `render` toàn phim trên GPU (rơi về software thì dừng, mã 3), `fix <phim> S20,S25` chỉ dựng các shot đó rồi ghép theo khung, giữ một bản trước. Master ra tệp mới; bản trên app chỉ đổi qua `film replace` khi người dùng duyệt. `qc plan|shots`, `shots export`, Fix with Claude dùng chung. Chi tiết: mục "Phim Remotion" của skill `film-make`, `tools/remotion/CLAUDE.md`.
+- What If theo template 8 bước (specs/048): `remotion new <phim> --whatif`, tri thức ở `tools/remotion/refs/`, tự soi 11 điểm bằng `remotion selfcheck` (chặn `render`/`fix`/`wi master` khi chưa đạt); tự duyệt điểm, chỉ dừng hỏi credit ElevenLabs ở Voice và Sound; mặc định 15–25 s. Chi tiết: mục "What If Remotion" của skill `film-make`.
+- Tập What If dài (specs/049): một phim nhiều chương (`episode.json` → `chapters`). Giọng đọc theo chương, có cache, rồi ghép (`wi voice`). Luật nhịp dài: 90 s đầu ≥ 27 cắt/phút, phần sau ≥ 13, shot ≤ 12 s. Storyboard và tự soi theo chương (`--chapter`, `--pass C03`). Nhạc theo tâm trạng (`wi music`), `remotion holds`, `out/report-long.json`. Chi tiết: mục "Tập What If dài" của skill `film-make`.
 - Remotion 4.0.530 theo Remotion License (miễn phí cho tổ chức ≤ 3 người), ghi ở `CREDITS`; lên bản 5 phải đi spec-kit.
 
 ### App desktop, bộ cài, license, Client (specs/015–018)

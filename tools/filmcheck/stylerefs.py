@@ -52,7 +52,36 @@ def from_evidence(text: str) -> dict:
     return out
 
 
+def is_whatif(film_dir: Path) -> bool:
+    """specs/048: film.json → "method": "whatif" (sh bin/studio remotion new <film> --whatif)."""
+    try:
+        return json.loads((Path(film_dir) / "film.json").read_text(encoding="utf-8")).get("method") == "whatif"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def load(film_dir: Path, slug=None) -> dict:
+    """The style's ranges; a What If film takes the template's pace on top (specs/048, rhythm.WHATIF)."""
+    out = _load(film_dir, slug)
+    if is_whatif(film_dir):
+        from filmcheck import rhythm
+        long_ = whatif_seconds(film_dir) > rhythm.LONG_FROM
+        pace = rhythm.WHATIF_LONG if long_ else rhythm.WHATIF
+        name = "What If long pace" if long_ else "What If pace"
+        out = {**out, **pace, "source": " + ".join(x for x in (out.get("source"), name) if x)}
+    return out
+
+
+def whatif_seconds(film_dir: Path) -> float:
+    """specs/049: the length of a What If film from episode/timeline.json (0 when there is none)."""
+    try:
+        tl = json.loads((Path(film_dir) / "episode" / "timeline.json").read_text(encoding="utf-8"))
+        return float(tl["total"]) / float(tl.get("fps") or 30)
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0.0
+
+
+def _load(film_dir: Path, slug=None) -> dict:
     slug = slug or slug_of(film_dir)
     if not slug:
         return {}

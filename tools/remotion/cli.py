@@ -19,10 +19,12 @@ import counter  # noqa: E402
 import engine  # noqa: E402
 import film as F  # noqa: E402
 import fixer  # noqa: E402
+import longep as L  # noqa: E402
+import selfcheck as SC  # noqa: E402
 import stage  # noqa: E402
 import uses as U  # noqa: E402
 
-WI = ("voice", "plan", "sfx", "mixcheck", "master", "board", "motiongrid", "stills")
+WI = ("voice", "plan", "sfx", "mixcheck", "master", "board", "motiongrid", "stills", "music")
 
 
 def say(msg: str) -> None:
@@ -61,7 +63,11 @@ def cmd_new(a) -> int:
         (d / "public").mkdir(exist_ok=True)
         shutil.copy(HERE / "template" / "film.json", d / "film.json")
         _set_slug(d, a.film)
-        say(f"✓ new Remotion film {a.film} (2 shots). Next: sh bin/studio remotion build {a.film}")
+        if a.whatif:                                    # specs/048: the 8-step What If flow, self-check gate on
+            doc = json.loads((d / "film.json").read_text(encoding="utf-8"))
+            doc["method"] = "whatif"
+            (d / "film.json").write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
+        say(f"✓ new Remotion film {a.film} (2 shots{', What If' if a.whatif else ''}). Next: sh bin/studio remotion build {a.film}")
         return 0
     src = Path(a.source).expanduser().resolve()                      # research R12: an episode of an old What If studio
     slug = a.slug or a.film
@@ -155,10 +161,26 @@ def cmd_build(a) -> int:
     return 0
 
 
+def _raw_current(doc: dict) -> bool:
+    """The raw video is from the same kit and film as now (last render or fix): qc frames can be cut from it."""
+    raw, rec = F.raw(doc), F.build_record(doc)
+    return raw.is_file() and rec.get("kind") in ("render", "fix") and all(rec.get(k) == v for k, v in F.hashes(doc).items())
+
+
+def cmd_state(a) -> int:
+    """specs/050 US4: what qc shots needs to measure only changed shots, one JSON line."""
+    doc = F.load(Path(a.film) if os.sep in a.film and Path(a.film).is_dir() else F.film_dir(a.film))
+    cur = _raw_current(doc)
+    print(json.dumps({"reuse_key": F.reuse_key(doc), "shot_hashes": F.shot_hashes(doc),
+                      "mode": "video" if cur else "still",
+                      "frames_gen": (F.build_record(doc).get("frames_gen") or 0) if cur else None}))
+    return 0
+
+
 def _from_raw(doc: dict, rows: list, w: int) -> bool:
     """Frames cut from the current raw video (same kit and film as the last render or fix): no drawing needed."""
-    raw, rec = F.raw(doc), F.build_record(doc)
-    if not raw.is_file() or rec.get("kind") not in ("render", "fix") or any(rec.get(k) != v for k, v in F.hashes(doc).items()):
+    raw = F.raw(doc)
+    if not _raw_current(doc):
         return False
     fps = doc["timeline"].get("fps") or 30
     for frame, out in rows:
@@ -201,9 +223,13 @@ def _gate(doc: dict) -> None:
 
 def cmd_render(a) -> int:
     doc = load(a.film)
+    SC.gate(doc)
     _gate(doc)
     rec = fixer.render(doc, fresh=a.fresh, scale=a.scale, log=say)
-    counter.add(doc["dir"].name, "render", doc["timeline"]["total"])
+    drawn = rec.get("drawn", "all")                  # specs/050: count only the frames drawn this time
+    frames = doc["timeline"]["total"] if drawn == "all" else sum(b - a0 for _, a0, b in F.ranges(doc, drawn)) if drawn else 0
+    if frames:
+        counter.add(doc["dir"].name, "render", frames)
     if rec.get("black"):
         say(f"! black picture at {', '.join(f'{t:.1f}s' for t in rec['black'])}")
     say(f"✓ {F.raw(doc)} ({doc['timeline']['total']} frames, {rec['renderer']})")
@@ -223,6 +249,11 @@ def master(doc: dict) -> None:
     wi(doc, "master", ["--skip-render"])
     sj = write_shots(doc)
     poster(doc)
+    if L.is_long(doc):                                  # specs/049: the delivery report of a long episode
+        r = L.report(doc)
+        say(f"  long episode: {r['seconds']} s · opening cuts/min {r['opening_cuts_per_min']} · rest cuts/min "
+            f"{r['rest_cuts_per_min']} · chapters {r['chapters']} · shots {r['shots']} · voice chars {r['voice_chars']} "
+            f"· music seconds {r['music_seconds']} → out/report-long.json")
     say(f"✓ {fin} (deliver with: sh bin/studio film replace {doc['dir'].name} {fin} --shots {sj} when approved)")
 
 
@@ -269,6 +300,7 @@ def cmd_fix(a) -> int:
         else:
             say(f"shots whose code changed: {', '.join(ch)}\n→ sh bin/studio remotion fix {doc['dir'].name} {','.join(ch)}")
         return 2
+    SC.gate(doc, want)
     t0 = time.time()
     rec = fixer.fix(doc, want, log=say)
     frames = sum(b - a0 for _, a0, b in F.ranges(doc, want))
@@ -316,8 +348,8 @@ def wi(doc: dict, script: str, args: list, check: bool = True) -> int:
         if (lib / ".venv" / "bin" / "python").is_file():
             py = str(lib / ".venv" / "bin" / "python")
         args = [x for x in args if x != "--force"]
-    if script == "stills":
-        cmd = ["node", str(HERE / "wi" / "stills.mjs"), doc["slug"], *args]
+    if script == "stills":                                    # specs/048: through render.mjs (keeps the stage's links)
+        return _stills(doc, args)
     else:
         cmd = [py, str(HERE / "wi" / f"{script}.py"), doc["slug"], *args]
     env = dict(os.environ)
@@ -329,21 +361,154 @@ def wi(doc: dict, script: str, args: list, check: bool = True) -> int:
     return r.returncode
 
 
+def _stills(doc: dict, args: list) -> int:
+    """wi/stills.mjs's outputs, rendered through render.mjs: stills.mjs bundles without resolve.symlinks false, so the
+    stage's '../../engine' does not resolve (specs/048). Board stills (one per shot at its key frame, from <Id>Board) to
+    out/board/<shot>.png; with --frames N…, frames of the film to out/frames/fNNNN.png."""
+    scale = float(args[args.index("--scale") + 1]) if "--scale" in args else 0.5
+    rest = [x for i, x in enumerate(args) if not x.startswith("--") and (i == 0 or args[i - 1] != "--scale")]
+    out = doc["dir"] / "out"
+    if "--frames" in args:
+        jobs = [{"kind": "still", "frame": int(n), "out": str(out / "frames" / f"f{int(n):04d}.png"), "scale": scale}
+                for n in rest]
+        engine.run(doc, jobs)
+    else:
+        ids = [s["id"] for s in doc["timeline"]["shots"]]
+        bad = [x for x in rest if x not in ids]
+        if bad:
+            raise F.RmError("bad", f"no shot {', '.join(bad)} in the timeline")
+        jobs = [{"kind": "still", "frame": i, "out": str(out / "board" / f"{sid}.png"), "scale": scale}
+                for i, sid in enumerate(ids) if not rest or sid in rest]
+        engine.run(doc, jobs, comp=engine.comp_id(doc) + "Board")
+    say(f"✓ {len(jobs)} stills in {out / ('frames' if '--frames' in args else 'board')}")
+    return 0
+
+
+def _opt(args: list, name: str):
+    """The value after --name in args, and args without the pair."""
+    if name not in args:
+        return None, args
+    i = args.index(name)
+    if i + 1 >= len(args):
+        raise F.RmError("bad", f"{name} needs a value")
+    return args[i + 1], args[:i] + args[i + 2:]
+
+
+def _wi_long(doc: dict, script: str, args: list):
+    """specs/049: the steps a long episode runs through longep. None when the step runs as for a short film."""
+    paid = os.environ.get("STUDIO_RM_PAID") == "1"
+    if script == "voice":
+        if _voice_engine(doc) == "kokoro":
+            raise F.RmError("bad", "a long episode reads its chapters with ElevenLabs; Kokoro is not supported (specs/049)")
+        only, args = _opt(args, "--only")
+        rm = stage.build(doc["dir"], doc["slug"])
+
+        def run(sub: str) -> int:
+            for u in L.units(doc):
+                if u["slug"] == sub:
+                    stage.link_chapter(doc["dir"], doc["slug"], u["uid"])
+            return subprocess.run([sys.executable, str(HERE / "wi" / "voice.py"), sub], cwd=rm).returncode
+        return L.voice(doc, "--yes" in args, (only or "").replace(" ", "").split(",") if only else None, run)
+    if script == "stills":
+        cid, args = _opt(args, "--chapter")
+        if cid:
+            return _stills(doc, [*args, *L.chapter_shots(doc, [cid])])
+        return None
+    if script == "board":
+        cid, _ = _opt(args, "--chapter")
+        for c in [cid] if cid else list(L.chapter_ranges(doc)):
+            say(f"✓ {L.board(doc, c)}")
+        return 0
+    if script == "music":
+        return L.music(doc, dry="--dry" in args, paid=paid, fallback="--fallback" in args)
+    if script == "sfx":
+        rc = L.music(doc, dry="--dry" in args, paid=paid, fallback="--fallback" in args)
+        if rc:
+            return rc
+    return None
+
+
 def cmd_wi(a) -> int:
     if a.script not in WI:
         raise F.RmError("bad", f"no step {a.script!r}; steps: {', '.join(WI)}")
     doc = load(a.film)
+    if L.is_long(doc):
+        rc = _wi_long(doc, a.script, list(a.args))
+        if rc is not None and not (a.script == "sfx" and rc == 0):
+            return rc
+    elif a.script == "music":
+        raise F.RmError("bad", "wi music is for a long episode (episode.json chapters, specs/049)")
     if a.script == "voice" and "--yes" not in a.args and _voice_engine(doc) != "kokoro":
         raise F.RmError("bad", "this voice uses ElevenLabs (paid): add --yes after the user agrees "
                                "(or set episode.json voice.engine to \"kokoro\" for the free voice)")
     args = [x for x in a.args if x != "--yes"]
+    if a.script == "master":                            # master.py renders the film: the stills must pass first
+        SC.gate(doc)
+        if not F.raw(doc).is_file():                   # specs/048: the picture comes from remotion render (GPU, stage)
+            raise F.RmError("bad", f"no picture yet: run sh bin/studio remotion render {doc['dir'].name} --no-mix")
+        if "--skip-render" not in args:
+            args.append("--skip-render")
     return wi(doc, a.script, args, check=False)
+
+
+def cmd_selfcheck(a) -> int:
+    """specs/048 contracts/cli.md: the 11-point storyboard self-check of a What If film."""
+    doc = load(a.film)
+    if not SC.is_whatif(doc):
+        say("not a What If film (film.json has no \"method\": \"whatif\"): no self-check gate")
+        return 0
+    if a.init:
+        todo = SC.init(doc)
+        say(f"self-check file: {SC.path(doc)}")
+    for s, rest in a.set or []:
+        point, _, value = rest.partition("=")
+        note = ""
+        if " " in value:
+            value, note = value.split(" ", 1)
+        SC.set_point(doc, s, point, value, note.strip())
+    if a.pass_:
+        want = a.pass_.split(",")
+        cids = [x for x in want if L.CID.fullmatch(x)]
+        if cids:                                       # specs/049: --pass C03 passes every shot of chapter C03
+            want = [x for x in want if x not in cids] + L.chapter_shots(doc, cids)
+        SC.pass_all(doc, want)
+    only = L.chapter_shots(doc, [a.chapter]) if a.chapter else None
+    rows = SC.status(doc, only)
+    if a.json:
+        print(json.dumps([{"shot": s, "state": st, "points": p, "notes": n} for s, st, p, n in rows], ensure_ascii=False))
+    else:
+        for s, st, p, n in rows:
+            extra = "; ".join(f"{k}: {n.get(k, '')}".rstrip(": ") for k in p) if st in ("fail", "open") else ""
+            say(f"{s} {st}" + (f"  {extra}" if extra else ""))
+        if a.init and todo:
+            say(f"to check (refs/look.md, 11 points): {', '.join(todo)}")
+        for c, ok_, n, left in SC.chapter_summary(doc, rows):
+            say(f"{c} {ok_}/{n} pass" + (f"  open: {', '.join(left[:8])}{'…' if len(left) > 8 else ''}" if left else ""))
+    ok = all(st == "pass" for _, st, _, _ in rows)
+    say("✓ self-check passes" if ok else "✗ self-check not passed")
+    return 0 if ok else 1
+
+
+def cmd_holds(a) -> int:
+    """specs/049 R7: shots standing still for 3 s on the rendered picture."""
+    doc = load(a.film)
+    rows = L.holds(doc)
+    for s, t, n in rows:
+        say(f"{s} still {n:.1f} s at {t:.1f} s: add an action")
+    say("✓ no shot stands still for 3 s" if not rows else f"✗ {len(rows)} still holds")
+    return 1 if rows else 0
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="sh bin/studio remotion")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("new"); p.add_argument("film"); p.add_argument("--from", dest="source"); p.add_argument("--slug")
+    p.add_argument("--whatif", action="store_true", help="film.json method whatif: the 8-step flow with the self-check gate")
+    p = sub.add_parser("selfcheck"); p.add_argument("film"); p.add_argument("--init", action="store_true")
+    p.add_argument("--set", nargs=2, action="append", metavar=("SHOT", "POINT=pass|fail [note]"))
+    p.add_argument("--pass", dest="pass_", metavar="S1,S2|C03|all"); p.add_argument("--json", action="store_true")
+    p.add_argument("--chapter", help="a long episode: only this chapter's shots (C03)")
+    p = sub.add_parser("holds"); p.add_argument("film")
     p = sub.add_parser("status"); p.add_argument("film", nargs="?")
     p = sub.add_parser("build"); p.add_argument("film"); p.add_argument("--shots"); p.add_argument("--scale", type=float, default=0.25)
     p.add_argument("--cpu", action="store_true", help="stills on the CPU (quick looks; not for the film)")
@@ -352,11 +517,13 @@ def main(argv=None) -> int:
     p = sub.add_parser("fix"); p.add_argument("film"); p.add_argument("shots", nargs="?"); p.add_argument("--no-mix", action="store_true")
     p = sub.add_parser("uses"); p.add_argument("film"); p.add_argument("names", nargs="+")
     p = sub.add_parser("frames"); p.add_argument("film"); p.add_argument("job")
+    p = sub.add_parser("state"); p.add_argument("film")
     p = sub.add_parser("wi"); p.add_argument("film"); p.add_argument("script"); p.add_argument("args", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
     try:
         return {"new": cmd_new, "status": cmd_status, "build": cmd_build, "render": cmd_render, "fix": cmd_fix,
-                "uses": cmd_uses, "wi": cmd_wi, "frames": cmd_frames}[a.cmd](a)
+                "uses": cmd_uses, "wi": cmd_wi, "frames": cmd_frames, "selfcheck": cmd_selfcheck,
+                "holds": cmd_holds, "state": cmd_state}[a.cmd](a)
     except F.RmError as e:
         print(f"✗ {e.message}", file=sys.stderr)
         return e.exit

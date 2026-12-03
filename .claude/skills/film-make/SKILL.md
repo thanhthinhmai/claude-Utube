@@ -92,11 +92,71 @@ Bạn đang ở dự án claude-Utube. Luật chung (hiến pháp, mức quy tr�
 ## Phim Remotion (specs/044, hiến pháp 4.1.0 nguyên tắc VII)
 - Dạng thứ hai của bộ máy trang web: `film.json` → `engine: "remotion"` (cùng `slug`, `fps`). Không trộn với AE trong một phim; lệnh `ae …` và `render` từ chối phim Remotion, lệnh `remotion …` từ chối phim khác.
 - Phim chỉ giữ phần riêng trong `episode/`: `episode.json` (kịch bản, giọng, khoảng nghỉ, `edit`, `fx`, `sound`), `index.tsx` (`defineEpisode`), `shots.tsx` (mỗi shot một component `S1`, `S2`…), `parts.tsx` (phần dùng lại trong phim), `timeline.json` và `words.json` (script viết ra). Tệp tập import bộ dựng chung `'../../engine'` = `tools/remotion/kit/` (rig, IK, đám đông, bối cảnh, đạo cụ, máy push/camT, Callout/Bubble/DayChip); không chép kit vào phim, không sửa kit trong việc. `public/` giữ giọng, nhạc, tiếng.
-- Lệnh: `sh bin/studio remotion new <phim>` (mẫu 2 shot) · `remotion wi <phim> voice|plan|sfx|mixcheck|master|board|motiongrid …` (bước What If nguyên bản; `voice` với `episode.json` → `voice.engine: "kokoro"` là giọng Kokoro miễn phí trên máy (`wi/take.py`), mọi giọng khác là ElevenLabs tốn tiền: lệnh từ chối khi chưa có `--yes`, chỉ thêm khi người dùng đồng ý) · `remotion build <phim> [--shots S1,S2]` (kiểm kiểu TS + ảnh ¼ giữa mỗi shot ở `out/.stills/`) · `remotion render <phim>` (toàn phim trên GPU, đoạn 300 khung làm tiếp được, chờ điểm Shots) · `remotion fix <phim> S20,S25` (chỉ các shot đó, ghép theo khung, giữ một bản trước; không nêu shot thì liệt kê shot đã đổi so với lần dựng trước) · `remotion uses <phim> <tên…>` (shot nào dùng tên nào của kit) · `remotion status [<phim>]`. Mã 3 = rơi về software: dừng và báo người dùng. Cài: `sh bin/studio deps remotion`.
+- Lệnh: `sh bin/studio remotion new <phim>` (mẫu 2 shot) · `remotion wi <phim> voice|plan|sfx|mixcheck|master|board|motiongrid …` (bước What If nguyên bản; `voice` với `episode.json` → `voice.engine: "kokoro"` là giọng Kokoro miễn phí trên máy (`wi/take.py`), mọi giọng khác là ElevenLabs tốn tiền: lệnh từ chối khi chưa có `--yes`, chỉ thêm khi người dùng đồng ý) · `remotion build <phim> [--shots S1,S2]` (kiểm kiểu TS + ảnh ¼ giữa mỗi shot ở `out/.stills/`) · `remotion render <phim>` (toàn phim trên GPU, đoạn 300 khung làm tiếp được, chờ điểm Shots) · `remotion fix <phim> S20,S25` (chỉ các shot đó, ghép theo khung, giữ một bản trước; không nêu shot thì liệt kê shot đã đổi so với lần dựng trước) · `remotion render` lần sau chỉ vẽ shot đã đổi, giữ tiếng khi tiếng không đổi, và `(full: …)` báo lý do khi phải vẽ lại cả phim (specs/050) · cách làm: dựng một bản nháp (`render --no-mix`), kiểm **hết** trên bản nháp (holds, `qc shots`, các cú cắt, `wi motiongrid` cho cả phim), gom tất cả vào **một** `fix`, rồi `render` để ra master · `qc shots` chỉ đo lại shot đổi cùng shot kề bên (`--full` đo lại cả phim) · `remotion uses <phim> <tên…>` (shot nào dùng tên nào của kit) · `remotion status [<phim>]`. Mã 3 = rơi về software: dừng và báo người dùng. Cài: `sh bin/studio deps remotion`.
 - Thứ tự: kịch bản và duyệt Script như phim thường → viết `episode.json` → `remotion wi <phim> voice` → `remotion wi <phim> plan` (ra `timeline.json`) → viết `shots.tsx` → `remotion build` (xem ảnh) → `qc plan <phim>` và `qc shots <phim>` (khung do Remotion vẽ, hoặc cắt từ video khi video còn mới) → duyệt Shots → `remotion wi <phim> sfx` → `remotion render` (tự `mixcheck` + `master`, ra `out/<slug>-final.mp4` là tệp mới và `out/shots.json`) → duyệt Mix → gói đăng (specs/046: thumbnail lấy khung của video master tại `t` của mỗi tiêu đề, vì bộ dựng không vẽ phụ đề; chọn `t` tránh chỗ có chữ vẽ sẵn trong hình; phụ đề cắt từ lời đọc tự gộp câu dưới 1 s trong cùng đoạn).
 - Giao phim: `sh bin/studio film replace <phim> out/<slug>-final.mp4 --shots out/shots.json`, chỉ khi người dùng duyệt. Master không bao giờ ghi vào tệp đang hard link với app: tệp cũ được tách ra trước, bản trên app chỉ đổi qua `film replace`.
 - Sửa vài shot (ghi chú phim, "Fix with Claude" trên app): sửa đúng component của shot trong `shots.tsx`, không đổi `timeline.json` hay độ dài shot (đổi độ dài thì phải `remotion render` lại toàn phim) → `remotion build --shots` → `remotion fix <phim> S…` → trả lời từng ghi chú. Lỗi ở kit: viết bản riêng trong `parts.tsx`, `remotion uses` để biết shot nào cần dựng lại.
 - Giấy phép: Remotion 4.x theo Remotion License (miễn phí cho tổ chức ≤ 3 người, xưởng dùng nội bộ), ghi ở `CREDITS`; mỗi lượt `render`/`fix` của việc online được đếm (không chặn), `remotion status` in tổng tháng.
+
+## What If Remotion: 8 bước theo template (specs/048)
+Khi người dùng nói "làm tập What If: …", "làm video What If về …" (hoặc một câu đề "Nếu…/What if…") mà không chọn bộ máy khác: làm phim Remotion theo đúng 8 bước của template `what-if-animation`. Tri thức ở `tools/remotion/refs/` (`README.md` có bảng đổi đường dẫn template → xưởng). Người dùng chốt ngày 2026-12-02:
+- **Tự chạy hết, báo cuối.** Điểm duyệt Script, Shots, Mix: Claude tự duyệt bằng `sh bin/studio point approve <phim> <điểm> --source chat --by claude-auto`, không dừng chờ. Riêng phim có `film.json → "auto_review": false` thì gửi duyệt và chờ như phim thường. Các cổng `qc` và bảng tự soi 11 điểm vẫn chặn cứng, không tự miễn.
+- **Chỉ hai chỗ dừng hỏi, đều vì credit ElevenLabs:**
+  - Trước bước Voice: in số ký tự và ước tính credit, chỉ thêm `--yes` khi người dùng đồng ý.
+  - Trước bước Sound: in kết quả `sfx --dry`, chỉ chạy kèm `STUDIO_RM_PAID=1` khi người dùng đồng ý.
+  - Chạy lại phần đã cache (chỉ đổi khoảng nghỉ hay mức tiếng) không tốn credit thì không hỏi.
+- **Mặc định 15–25 s**, 45–65 từ. Phim dài hơn: làm từng phần 15–25 s, cùng nhân vật và bối cảnh, mỗi phần qua đủ 8 bước và tự soi, rồi ghép.
+
+Mở phim: `sh bin/studio remotion new <phim> --whatif` (ghi `film.json → "method": "whatif"`), `job start` như mọi phim. Ngôn ngữ theo kênh hoặc theo yêu cầu (tiếng Việt được).
+
+1. **Script.** Đọc `refs/formula.md`.
+   - Tìm trên YouTube xem đề đã có tập trùng chưa. Trùng thì đổi năng lực hoặc luật, không làm lại tựa của kênh khác.
+   - Chốt từ khoá của năng lực, luật, 3 màn demo tăng dần, và cú ngoặt: một sự thật có con số, tính và ghi nguồn trong `science`.
+   - Viết `episode/episode.json`: `title` hai dòng, `script` mỗi nhịp một mục, `science`. 45–65 từ, câu nào cũng phải là một hình nhìn thấy được.
+   - Nối vào luồng chung: `script check`, rồi tự duyệt điểm Script.
+2. **Voice.** Dừng hỏi credit (xem trên), rồi `sh bin/studio remotion wi <phim> voice --yes`. Kiểm độ dài 15–25 s và mốc từ. Muốn chỉnh khoảng nghỉ thì sửa `gaps` trong `episode.json` rồi chạy lại: miễn phí, không hỏi.
+3. **Shot list.** Đọc phần Pace và Shot vocabulary của `refs/look.md`.
+   - Thêm `shots`, `edit`, `fx` vào `episode.json`, thường 9–14 shot, mỗi lần cắt đổi cỡ và góc.
+   - `remotion wi <phim> plan` ra `timeline.json` và `out/shotlist.md`.
+   - Phải đạt: đoạn mở ≥ 27 cắt mỗi phút, không shot tĩnh quá khoảng 3 s, không hai shot liền nhau trùng cả cỡ lẫn góc.
+   - `qc plan <phim>`. Sửa mọi điều bị báo trước khi vẽ.
+4. **Storyboard.** Đọc `refs/kit.md`.
+   - Viết `episode/shots.tsx`: mỗi shot một component, là hàm thuần theo `t`, chép mẫu từ các tập mẫu. Viết `index.tsx`. Ở bước này mỗi shot chỉ cần đúng ở khung `key`.
+   - Bối cảnh thiếu thì dựng bằng room kit trong `episode/parts.tsx`, không sửa kit.
+   - `remotion build <phim>`, rồi `remotion wi <phim> stills` và `remotion wi <phim> board` ra `out/storyboard.jpg`.
+5. **Self-check: không được bỏ.**
+   - `remotion selfcheck <phim> --init`.
+   - Xem `storyboard.jpg`, rồi mở từng ảnh ở cỡ thật. Chấm thật thà từng shot theo 11 điểm của `refs/look.md`: `read, sizes, light, pop, depth, full, perspective, acting, continuity, text, ours`.
+   - Ghi điểm trượt: `selfcheck <phim> --set S3 "light=fail không có nguồn sáng"`. Shot đạt cả 11 điểm: `--pass S1,S2`.
+   - Tra `refs/traps.md` trước khi tự nghĩ cách sửa. Sửa, dựng lại ảnh của đúng các shot đó (`wi stills S3`), chạy `--init` (shot đổi mã thì về "chưa soi"), soi lại.
+   - Lặp tới khi `selfcheck` báo ✓. Chạy thêm `qc shots <phim>`, rồi tự duyệt điểm Shots.
+   - `remotion render`, `fix` và `wi master` từ chối phim What If khi bảng tự soi chưa đạt hoặc đã cũ so với mã shot.
+6. **Animate.**
+   - Cho từng shot chuyển động từ tư thế khoá: `poseAt` có lấy đà, giữ nhịp, quán tính; `faceAt` cho biểu cảm; máy quay bằng `kf`; `fx`. Không dùng `Math.random`, không giữ state.
+   - Bản nháp: `remotion render <phim> --no-mix` (GPU, qua stage; `wi master` không tự dựng hình, chỉ chuẩn âm lượng bản đã dựng), rồi `remotion wi <phim> motiongrid S2 S5`.
+   - Đọc lưới như sách lật, theo bảng kiểm chuyển động của `refs/look.md`: lấy đà, giữ 2 khung, quán tính, không gì đứng yên quá khoảng 1 s, hành động rơi đúng từ trong khoảng 3 khung.
+   - Sửa và dựng lại tới khi đọc được. Shot đổi mã thì phải soi lại ở bước 5.
+7. **Sound.** Đọc `refs/sound.md`.
+   - Thêm `sound` vào `episode.json`: mỗi hành động nhìn thấy được một tiếng, có ambience, nhạc nền.
+   - `remotion wi <phim> sfx --dry`, dừng hỏi credit, rồi `STUDIO_RM_PAID=1 sh bin/studio remotion wi <phim> sfx`.
+   - `remotion wi <phim> mixcheck` tới khi chỉ còn chỗ chồng tiếng cố ý. Mọi từ phải to hơn tiếng và nhạc ít nhất 3 dB. Tiếng minh hoạ một từ đặt ở khoảng lặng ngay sau từ đó, lùi 4–6 khung.
+   - Tự duyệt điểm Mix.
+8. **Master và giao.**
+   - `remotion render <phim>`: dựng trên GPU, tự `mixcheck` và `master`, ra −14 LUFS, đỉnh dưới −1 dBTP, kèm `report.json`.
+   - Xem hết video một lượt, có tiếng. `qc <phim>`. Gói đăng như phim Remotion (specs/046).
+   - Phim mới lên app bằng `job done … --film`. Bản đã có trên app chỉ đổi qua `film replace` khi người dùng duyệt.
+   - Tin giao ghi: độ dài, LUFS, số cắt mỗi phút ở đoạn mở, **số credit ElevenLabs** (đọc lại bộ đếm trước khi báo), các điểm đã tự duyệt, những gì còn muốn sửa. Gửi kèm `storyboard.jpg`.
+
+## Tập What If dài (specs/049)
+Khi tập What If dài hơn 60 s (tập đầy đủ 7–10 phút của `refs/formula.md`, kết "Part 1"): **một phim, nhiều chương**, vẫn 8 bước ở trên, với các chỗ khác sau:
+- **Kịch bản theo chương.** `episode.json` có `chapters` (`[{"id": "C01", "beat": 1, "title", "mood"}]`, id `C` + 2 số, nhịp 1–7 không giảm) và mỗi khối `script[]` có `chapter` (các khối của một chương liền nhau). Chia chương theo 7 nhịp của `refs/formula.md`, 10–20 chương, mỗi chương 400–900 ký tự. Chương nhịp 4 mang số liệu thật, có nguồn. `mood` để trống thì nhịp 1–3 là `fun`, 4–6 là `dark`, 7 là `climax`.
+- **Giọng (hỏi credit lần 1).** `remotion wi <phim> voice` in số ký tự từng chương và tổng rồi dừng (mã 1). Báo người dùng, đồng ý thì thêm `--yes`. Mỗi chương đọc riêng, cache riêng: sửa một chương chỉ đọc lại chương đó (`--only C03` để đọc riêng). Lệnh tự sửa mốc đầu câu của eleven_v3, siết khoảng nghỉ, ghép thành `public/voice.wav`, `episode/words.json`, `episode/chapters.json`. API lỗi giữa chừng (mã 3): các chương đã đọc được giữ, chạy lại để đọc nốt.
+- **Nhịp.** 90 s đầu nhanh như tập ngắn (≥ 27 cắt/phút, shot ≤ 3,2 s). Phần sau ≥ 13 cắt/phút, shot tới 12 s nhưng luôn có hành động bên trong (`refs/look.md`). `qc plan` tự dùng luật này cho phim What If > 60 s.
+- **Storyboard và tự soi theo chương.** `wi <phim> stills --chapter C03`, `wi <phim> board [--chapter C03]` → `out/board-C03.jpg`. `selfcheck <phim> --chapter C03` và `--pass C03`; `selfcheck` in thêm dòng tóm mỗi chương. Làm và soi lần lượt từng chương. `render` báo chương nào còn chưa đạt.
+- **Nhạc theo tâm trạng (hỏi credit lần 2, cùng lúc với tiếng).** `episode.json` → `sound.moods` (`{"fun": ["prompt", 90], "dark": [...], "climax": [...]}`, 3–4 đoạn 60–120 s). `wi <phim> music --dry` liệt kê, rồi hỏi credit cho nhạc và tiếng cùng một lần. Sau đó `STUDIO_RM_PAID=1 … wi <phim> music` (Music API bị từ chối, mã 3: thêm `--fallback`). Lệnh dựng một bed dài bằng cả tập, đổi theo chương, có crossfade, rồi ghi `sound.music.clip`. `wi sfx` của tập dài tự chạy `music` trước. Các đoạn nhạc nằm trong thư viện, dùng lại được cho tập sau.
+- **Dựng.** `remotion render` cả tập trên GPU. Sửa vài shot bằng `remotion fix <phim> S40,S41`. Sau bản nháp chạy `remotion holds <phim>` để tìm shot đứng yên 3 s, thêm hành động vào các shot đó.
+- **Giao.** Master in và ghi `out/report-long.json`: độ dài, cắt/phút đoạn mở và phần sau, số chương, số shot, ký tự giọng, giây nhạc. Credit đã tiêu nằm ở `out/costs-long.json`.
+- **Nhiều phiên.** Tập dài làm qua nhiều phiên. Cuối mỗi phiên (hoặc khi người dùng nói "đóng gói"), ghi `films/<phim>/HANDOFF.md` gồm: chương đã xong tới bước nào, chương đang dở, lệnh kế tiếp.
 
 ## Lệnh của xưởng
 - `bin/studio`: `setup` · `status [--json]` · `kit use <phim> [--style S] [--update]` · `people list|new|sheet|approve|use|check` · `render <phim> [--skip-checks R] [--no-stop] [--fresh]` · `voice asr|make <phim>` · `qc voice|plan|shots|final <phim>` · `qc except|accept-style <phim> …` · `page still|events|readcheck|clip <phim>` · `deps gpu` · `config render auto|software` · `deps [voice] [music]` · `deps learn [--extra]` · `learn <lệnh>` · `deps ui` · `ui [open|status|stop]` · `job …` · `review …` · `deps online` · `admin create <email>` · `online up|down|logs|admin <email>` · `script check|review|status|skip <phim>` · `web fetch <url>` · `app start|status|stop|import` · `qc <phim>` · `publish <phim>` · `shots export <phim>` · `notes show|reply <phim> …` · `cast check|status|approve|use|library|notes show|notes reply <phim>` · `ae sheet <phim> [--only id,id]` · `ae rigs [--check|--lock id]` (specs/034) · `remotion new|build|render|fix|uses|status|wi <phim>` (specs/044) · `film replace <phim> <video> [--shots F]` (ghi chú từng shot trên trang phim, specs/029: `tools/filmcheck/shotnotes.py`, `shotsexport.py`) · `channel …` · `lesson …` · `topics …` · `config youtube-key` · `config model [<id>]` (một model Claude cho mọi lượt gọi, danh sách ở `tools/models.json`, specs/024); test: `sh tests/run.sh`, `sh tests/render/run.sh`, `sh tests/learn/run.sh`, `sh tests/ui/run.sh`, `sh tests/filmcheck/run.sh`, `sh tests/online/run.sh`, `sh tests/license/run.sh` (bài chạy thật, tốn tiền: `sh tests/online/live.sh`)

@@ -7,6 +7,8 @@ What If studio and its scripts expect, so the kit, the episode files and the scr
 .rm/src/episodes/index.ts   written: exports EPISODES = [this episode]
 .rm/public/<slug>         → films/<name>/public
 .rm/out/<slug>            → films/<name>/out
+.rm/src/episodes/<slug>--c03, .rm/public/<slug>--c03, .rm/out/<slug>--c03
+                          → films/<name>/chapters/C03/{episode,public,out}  (specs/049: a long episode's chapters)
 .rm/library               → $STUDIO_DATA/remotion   (library/sfx: the shared sound clips)
 .rm/node_modules, package.json → tools/remotion/…; .rm/tsconfig.json written (preserveSymlinks)
 """
@@ -72,8 +74,26 @@ def build(film: Path, slug: str) -> Path:
     text = f"import {{ {name} }} from './{slug}';\nexport const EPISODES = [{name}];\n"
     if not idx.is_file() or idx.read_text() != text:
         idx.write_text(text)
-    for old in (rm / "src" / "episodes").iterdir():            # a slug renamed since the last stage
-        if old.is_symlink() and old.name != slug:
+    for base in (rm / "src" / "episodes", rm / "public", rm / "out"):
+        for old in base.iterdir():                             # a slug renamed, or a chapter no longer in the film
+            if not old.is_symlink() or old.name == slug:
+                continue
+            if old.name.startswith(slug + "--") and old.resolve().is_dir():
+                continue                                       # a chapter of this film (specs/049)
             old.unlink()
     (rm / "stage.json").write_text(json.dumps({"film": str(film), "slug": slug}))
     return rm
+
+
+def link_chapter(film: Path, slug: str, uid: str) -> str:
+    """specs/049: a chapter of a long episode as a sub-episode on the stage, so wi/voice.py reads it unchanged.
+    Returns the sub-episode's slug (<slug>--c03)."""
+    film = Path(film).resolve()
+    rm, d = film / ".rm", film / "chapters" / uid
+    sub = f"{slug}--{uid.lower()}"
+    for part in ("episode", "public", "out"):
+        (d / part).mkdir(parents=True, exist_ok=True)
+    _link(rm / "src" / "episodes" / sub, d / "episode")
+    _link(rm / "public" / sub, d / "public")
+    _link(rm / "out" / sub, d / "out")
+    return sub
