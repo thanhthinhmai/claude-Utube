@@ -20,19 +20,22 @@ RGB = {"red": (200, 40, 40), "blue": (40, 40, 200), "green": (40, 180, 40), "gra
 
 class Fakes:
     def __init__(self, d):
-        self.d, self.drawn, self.labelled = d, [], []
+        self.d, self.drawn, self.labelled, self.mode = d, [], [], "gpu"
 
     def frames(self, d, job):
         doc = F.load(Path(d))
         fps = doc["timeline"]["fps"]
         out = Path(job["out"])
-        res = {"mode": "gpu", "renderer": "fake", "frames": [], "motion": []}
+        res = {"mode": self.mode, "renderer": "fake", "frames": [], "motion": []}
         for kind, sub in (("frames", ""), ("motion", "motion")):
             for f in job.get(kind) or []:
                 color = rmfake.color_of(doc, int(round(f["t"] * fps)))
                 p = out / sub / f"{f['key']}.jpg"
                 p.parent.mkdir(parents=True, exist_ok=True)
-                Image.new("RGB", (96, 54), RGB.get(color, (128, 128, 128))).save(p)
+                rgb = RGB.get(color, (128, 128, 128))
+                if self.mode == "video":                       # a frame cut from the encoded video differs a little
+                    rgb = tuple(min(255, c + 3) for c in rgb)
+                Image.new("RGB", (96, 54), rgb).save(p)
                 res[kind].append(dict(f, file=str(p)))
                 self.drawn.append(f["key"])
         return res
@@ -126,7 +129,7 @@ class IncrementalQc(unittest.TestCase):
         (self.d / "episode" / "words.json").write_text(json.dumps([{"w": "Hi", "s": 0, "e": 0.2, "p": "."}]))
         self.run_qc()
         self.assertEqual(len(self.fk.drawn), 8)
-        fr = self.d / ".check" / "shots" / "frames.json"
+        fr = self.d / ".check" / "shots" / "frames-still.json"
         doc = json.loads(fr.read_text())
         doc["mode"] = "software"                                        # last run drawn another way
         fr.write_text(json.dumps(doc))
@@ -147,7 +150,7 @@ class IncrementalQc(unittest.TestCase):
             full = self.run_qc(full=True)
             self.assertEqual(self.problems(inc), self.problems(full))
             self.assertEqual(inc["measures"].get("motion_frames", None), full["measures"].get("motion_frames", None))
-            fr = json.loads((self.d / ".check" / "shots" / "frames.json").read_text())
+            fr = json.loads((self.d / ".check" / "shots" / "frames-still.json").read_text())
             self.assertEqual(len(fr["motion"]), 32)
             self.assertNotEqual(self.problems(first), self.problems(full))
         finally:
@@ -158,6 +161,7 @@ class IncrementalQc(unittest.TestCase):
         real = rmfilm.state
         gen = {"n": 1}
         rmfilm.state = lambda d: dict(real(d), mode="video", frames_gen=gen["n"])
+        self.fk.mode = "video"                                          # state "video": frames are cut from the video
         try:
             self.run_qc()
             self.recolor("S4", "yellow")
@@ -169,6 +173,72 @@ class IncrementalQc(unittest.TestCase):
             self.assertEqual(len(self.fk.drawn), 8)
         finally:
             rmfilm.state = real
+
+    def use_mode(self, kind):
+        """specs/051: the film's raw video matches its code ("video") or not ("still", Remotion draws on the GPU)."""
+        self.fk.mode = "video" if kind == "video" else "gpu"
+        real = self.real_state
+        rmfilm.state = lambda d: dict(real(d), mode=kind, frames_gen=1 if kind == "video" else None)
+
+    def test_other_mode_keeps_the_baseline(self):
+        self.real_state = rmfilm.state
+        try:
+            self.use_mode("video")
+            self.run_qc()
+            self.assertEqual(len(self.fk.drawn), 8)
+            self.recolor("S5", "black")
+            self.use_mode("still")                                     # qc before fix: the raw video is stale
+            self.run_qc()
+            self.assertEqual(len(self.fk.drawn), 8)                    # no still baseline yet
+            self.assertEqual(self.fk.labelled, ["S5"])                 # labels do not depend on the mode
+            self.use_mode("video")                                     # after fix
+            inc = self.run_qc()
+            self.assertEqual(sorted(self.fk.drawn), ["S4", "S5", "S6"])
+            self.assertEqual(self.fk.labelled, [])                     # same code as the still run: its labels hold
+            self.assertEqual(inc["measures"]["incremental"]["redrawn"], ["S4", "S5", "S6"])
+            full = self.run_qc(full=True)
+            self.assertEqual(self.problems(inc), self.problems(full))
+            self.assertIn(("S5", "dark", "block"), self.problems(full))
+            self.recolor("S2", "black")
+            self.use_mode("still")                                     # the still baseline is still there
+            self.run_qc()
+            self.assertEqual(sorted(self.fk.drawn), ["S1", "S2", "S3"])
+            out = self.d / ".check" / "shots"
+            self.use_mode("video")                                     # S2 fixed: video pictures come back from its copy
+            self.run_qc()
+            self.assertEqual(sorted(self.fk.drawn), ["S1", "S2", "S3"])
+            self.assertEqual(Image.open(out / "S8.jpg").getpixel((5, 5))[0], RGB["gray"][0] + 3)
+            self.assertTrue((out / "frames-video.json").is_file())
+            self.assertTrue((out / "frames-still.json").is_file())
+        finally:
+            rmfilm.state = self.real_state
+
+    def test_changed_image_is_measured_again(self):
+        self.run_qc()
+        out = self.d / ".check" / "shots"
+        good = (out / "S3.jpg").read_bytes()
+        Image.new("RGB", (96, 54), (1, 2, 3)).save(out / "S3.jpg")              # drawn over: the mode's copy is put back
+        self.run_qc()
+        self.assertEqual(self.fk.drawn, [])
+        self.assertEqual((out / "S3.jpg").read_bytes(), good)
+        Image.new("RGB", (96, 54), (1, 2, 3)).save(out / "S3.jpg")              # no good copy either: measure again
+        Image.new("RGB", (96, 54), (1, 2, 3)).save(out / ".mode-still" / "S3.jpg")
+        self.run_qc()
+        self.assertEqual(sorted(self.fk.drawn), ["S2", "S3", "S4"])
+
+    def test_old_single_file_is_read(self):
+        self.run_qc()
+        out = self.d / ".check" / "shots"
+        doc = json.loads((out / "frames-still.json").read_text())
+        for f in doc["frames"] + doc["motion"]:
+            f.pop("sha", None)
+        (out / "frames.json").write_text(json.dumps(doc))
+        (out / "frames-still.json").unlink()
+        self.recolor("S7", "yellow")
+        self.run_qc()
+        self.assertEqual(sorted(self.fk.drawn), ["S6", "S7", "S8"])
+        self.assertFalse((out / "frames.json").exists())
+        self.assertTrue((out / "frames-still.json").is_file())
 
 
 if __name__ == "__main__":
