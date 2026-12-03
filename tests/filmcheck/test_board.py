@@ -212,7 +212,7 @@ class Rules(unittest.TestCase):
         ok, note = boardcheck.same_size_angle(doc, "S2")
         self.assertFalse(ok)
         self.assertIn("S1", note)
-        doc["shot_plan"]["S2"]["angle"] = "high"
+        doc["shot_plan"]["S2"]["cam_height"] = "high"
         self.assertTrue(boardcheck.same_size_angle(doc, "S2")[0])
 
     def test_traps_from_book(self):

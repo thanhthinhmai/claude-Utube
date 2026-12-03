@@ -78,15 +78,21 @@ def same_size_angle(doc: dict, sid: str):
     if sid not in shots:
         return True, ""
     i = shots.index(sid)
-    me = _plan(doc, sid)
-    if not me.get("size"):
+    me = _size_height(_plan(doc, sid))
+    if not me[0]:
         return True, "no size in the plan"
     for j in (i - 1, i + 1):
         if 0 <= j < len(shots):
-            o = _plan(doc, shots[j])
-            if o.get("size") == me.get("size") and (o.get("angle") or "eye") == (me.get("angle") or "eye"):
-                return False, f"same size ({me['size']}) and angle ({me.get('angle') or 'eye'}) as {shots[j]}"
+            if _size_height(_plan(doc, shots[j])) == me:
+                return False, f"same size ({me[0]}) and angle ({me[1]}) as {shots[j]}"
     return True, ""
+
+
+def _size_height(p: dict) -> tuple:
+    """(size, camera height) of a shot plan: the chosen angle of specs/043 (shot_plan.<S>.angle, an object) wins over
+    the plan's own size and cam_height; no height = eye level."""
+    a = p.get("angle") if isinstance(p.get("angle"), dict) else {}
+    return (a.get("size") or p.get("size"), a.get("height") or p.get("cam_height") or "eye")
 
 
 def text_layers(d: Path, doc: dict, sid: str) -> int:

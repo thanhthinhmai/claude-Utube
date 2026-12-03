@@ -80,3 +80,11 @@ Test: run 87/87, filmcheck 577, ae 104, learn 161, blender 30, ui 107 đều qua
 | SC-006 | Đạt ở mức tính trước | `camsuggest.exposed`, `CU.camInside`, overscan plate (`test_camblock_new`, `test_campath`). Bản render thật thuộc SC-001 |
 | SC-007 | Đạt trên tín hiệu tổng hợp | `test_soundrules`, `test_soundmix.test_voice_margin_report`. Phim thật dùng `sound check` |
 | SC-008 | Đạt | `tests/ae/fixtures/legacy_cam_keys.json` trùng khoá |
+
+## Sau khi rebase lên main (2026-12-03)
+
+Nhánh rebase lên `main` 15bdb85 (đã có 043–051). Vì 043 đổi `shot_plan.<S>.angle` thành hướng máy đã chọn (object), luật "trùng cỡ và góc" của Board giờ đọc độ cao máy từ `angle.height` (043) hoặc `cam_height`. Phim thử `board_seeded` và `test_board` đổi sang `cam_height`.
+
+Test: run 87/87, filmcheck 608 + 23, ui 111 + 44, render 5, learn 164, ae 105, blender 30, remotion 83: đều qua.
+
+SC-001 và vế ảnh thật của SC-003 vẫn **chờ**: cần một phim AE + Blender dựng thật (AE trên Windows, render GPU, giọng ElevenLabs tốn credit). Chỉ chạy khi người dùng đồng ý.

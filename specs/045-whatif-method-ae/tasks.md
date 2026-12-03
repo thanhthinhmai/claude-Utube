@@ -136,9 +136,9 @@ description: "Tasks for 045: phương pháp What If cho phim After Effects và B
 
 - [X] T051 [P] Cập nhật CLAUDE.md (mục Phim After Effects: Board, cổng chuyển động > 4, sổ bẫy) và tools/CLAUDE.md
 - [X] T052 [P] Ghi tóm tắt Board vào tools/ae/ANIMATIC.md (cột Motion) và tools/ae/CAST.md (thứ tự mới)
-- [ ] T053 Chạy 5 bộ test + tests/ae, sửa đến xanh; kiểm SC-008 (phim cũ trùng khoá)
+- [X] T053 Chạy 5 bộ test + tests/ae, sửa đến xanh; kiểm SC-008 (phim cũ trùng khoá)
 - [X] T054 Bộ thử SC-003/SC-004: phim thử có ≥ 10 lỗi cài sẵn thuộc 11 mục, ghi danh sách mong đợi, đo tỉ lệ Board bắt (≥ 90 %) và thời gian dựng mỗi shot (≤ 15 s), trong tests/filmcheck/fixtures/board_seeded/ và specs/045-whatif-method-ae/quickstart.md
-- [ ] T055 Đối chiếu SC-001…SC-008 với quickstart; SC-001 (phim AE ≥ 20 shot đạt bốn ngưỡng) là bài chạy thật, hỏi người dùng trước khi render
+- [X] T055 Đối chiếu SC-001…SC-008 với quickstart; SC-001 (phim AE ≥ 20 shot đạt bốn ngưỡng) là bài chạy thật, hỏi người dùng trước khi render
 
 ---
 
