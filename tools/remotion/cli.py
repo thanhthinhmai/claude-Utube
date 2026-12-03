@@ -22,6 +22,7 @@ import fixer  # noqa: E402
 import longep as L  # noqa: E402
 import selfcheck as SC  # noqa: E402
 import stage  # noqa: E402
+import templates as TPL  # noqa: E402
 import uses as U  # noqa: E402
 
 WI = ("voice", "plan", "sfx", "mixcheck", "master", "board", "motiongrid", "stills", "music")
@@ -57,6 +58,13 @@ def cmd_new(a) -> int:
         raise F.RmError("bad", f"{d} already has a film.json")
     if (d / "episode").exists():
         raise F.RmError("bad", f"{d}/episode already exists")
+    if a.template:                                      # specs/052: a film opened from a template in my-styles/
+        if a.source or a.whatif:
+            raise F.RmError("bad", "--template takes the method of the template: not with --from or --whatif")
+        TPL.new_from(a.film, a.template)
+        say(f"✓ new Remotion film {a.film} from template {a.template} (starter shots, the template's parts, look and settings). "
+            f"Next: sh bin/studio remotion build {a.film}")
+        return 0
     d.mkdir(parents=True, exist_ok=True)
     if not a.source:
         shutil.copytree(HERE / "template" / "episode", d / "episode")
@@ -489,6 +497,27 @@ def cmd_selfcheck(a) -> int:
     return 0 if ok else 1
 
 
+def cmd_template(a) -> int:
+    """specs/052: save a film as a template in my-styles/<name>/, or list the templates."""
+    if a.action == "list":
+        rows = TPL.list_()
+        for r in rows:
+            say(f"{r['name']}  from {r['source']}  {r['saved']}  {r['parts']} parts"
+                f"{', ' + str(r['chapters']) + ' chapters' if r['chapters'] else ''}  ({r['method'] or 'remotion'})")
+        say(f"{len(rows)} template(s) in my-styles/" if rows else "no Remotion template in my-styles/")
+        return 0
+    if not a.film or not a.name:
+        raise F.RmError("bad", "usage: remotion template save <film> <name> [--force]")
+    m = TPL.save(a.film, a.name, force=a.force)
+    draw = sum(1 for p in m["parts"] if p["kind"] in ("component", "look"))
+    say(f"✓ template my-styles/{a.name}/ from {a.film}: {len(m['parts'])} parts ({draw} drawings or looks), "
+        f"{len(m['preview'])} preview frames, {m['chapters']} chapters")
+    for w in m["warnings"]:
+        say(f"  ! {w}")
+    say(f"Next film: sh bin/studio remotion new <film> --template {a.name}")
+    return 0
+
+
 def cmd_holds(a) -> int:
     """specs/049 R7: shots standing still for 3 s on the rendered picture."""
     doc = load(a.film)
@@ -504,6 +533,9 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("new"); p.add_argument("film"); p.add_argument("--from", dest="source"); p.add_argument("--slug")
     p.add_argument("--whatif", action="store_true", help="film.json method whatif: the 8-step flow with the self-check gate")
+    p.add_argument("--template", help="specs/052: open the film from a template saved in my-styles/<name>/")
+    p = sub.add_parser("template"); p.add_argument("action", choices=("save", "list"))
+    p.add_argument("film", nargs="?"); p.add_argument("name", nargs="?"); p.add_argument("--force", action="store_true")
     p = sub.add_parser("selfcheck"); p.add_argument("film"); p.add_argument("--init", action="store_true")
     p.add_argument("--set", nargs=2, action="append", metavar=("SHOT", "POINT=pass|fail [note]"))
     p.add_argument("--pass", dest="pass_", metavar="S1,S2|C03|all"); p.add_argument("--json", action="store_true")
@@ -523,7 +555,7 @@ def main(argv=None) -> int:
     try:
         return {"new": cmd_new, "status": cmd_status, "build": cmd_build, "render": cmd_render, "fix": cmd_fix,
                 "uses": cmd_uses, "wi": cmd_wi, "frames": cmd_frames, "selfcheck": cmd_selfcheck,
-                "holds": cmd_holds, "state": cmd_state}[a.cmd](a)
+                "holds": cmd_holds, "state": cmd_state, "template": cmd_template}[a.cmd](a)
     except F.RmError as e:
         print(f"✗ {e.message}", file=sys.stderr)
         return e.exit

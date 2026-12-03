@@ -1,0 +1,14 @@
+{
+ "slug": "whatif-ngu-ho",
+ "en": "whatif-ngu-ho",
+ "cn": "",
+ "source": "remotion-template",
+ "engine": "remotion",
+ "method": "whatif",
+ "film": "whatif-ngu-ho",
+ "based_on": "",
+ "borrows": [],
+ "line": "Template Remotion từ phim whatif-ngu-ho: 18 phần vẽ riêng, 15 chương. Mở phim mới: sh bin/studio remotion new <phim> --template whatif-ngu-ho",
+ "created": "2026-12-03",
+ "updated": "2026-12-03"
+}

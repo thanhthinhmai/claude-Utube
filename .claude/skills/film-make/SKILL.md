@@ -112,6 +112,8 @@ Khi người dùng nói "làm tập What If: …", "làm video What If về …"
 
 Mở phim: `sh bin/studio remotion new <phim> --whatif` (ghi `film.json → "method": "whatif"`), `job start` như mọi phim. Ngôn ngữ theo kênh hoặc theo yêu cầu (tiếng Việt được).
 
+Template (specs/052): người dùng nói "theo template <tên>" hoặc "giống phim <phim>" thì mở bằng `sh bin/studio remotion new <phim> --template <tên>` thay cho `--whatif` (xem `sh bin/studio remotion template list`; mô tả và ảnh ở `my-styles/<tên>/STYLE.md`). Phim mới có sẵn phần vẽ riêng (`parts.tsx`), look (`index.tsx`), giọng, khoảng lặng, nhạc theo tâm trạng và khung chương; vẫn đi đủ 8 bước với đề mới, dùng lại phần vẽ riêng ở bước Storyboard và đổi look (chip, màu năng lực) theo đề. Phim xong mà người dùng muốn giữ khuôn: `sh bin/studio remotion template save <phim> <tên>` (thêm `--force` để cập nhật template cùng tên).
+
 1. **Script.** Đọc `refs/formula.md`.
    - Tìm trên YouTube xem đề đã có tập trùng chưa. Trùng thì đổi năng lực hoặc luật, không làm lại tựa của kênh khác.
    - Chốt từ khoá của năng lực, luật, 3 màn demo tăng dần, và cú ngoặt: một sự thật có con số, tính và ghi nguồn trong `science`.

@@ -1,0 +1,1219 @@
+{
+ "id": "NguHo",
+ "accent": "NGỦ HỘ",
+ "voice": {
+  "engine": "elevenlabs",
+  "id": "UsgbMVmY3U59ijwK5mdh",
+  "model": "eleven_v3",
+  "settings": {
+   "stability": 0.5,
+   "similarity_boost": 0.8,
+   "style": 0.3,
+   "use_speaker_boost": true
+  }
+ },
+ "gaps": {
+  "sentence": 0.3,
+  "question": 0.45,
+  "comma": 0.16,
+  "word": 0.08,
+  "chapter": 0.6,
+  "pairs": {}
+ },
+ "sound": {
+  "moods": {
+   "fun": [
+    "playful light orchestral pizzicato and marimba, bouncy, kid adventure cartoon, warm, no vocals",
+    90
+   ],
+   "curious": [
+    "mysterious soft music box and celesta, gentle wonder, night time, cartoon, no vocals",
+    75
+   ],
+   "dark": [
+    "tense low strings drone with slow pulse, ticking clock feel, suspense cartoon underscore, no vocals",
+    120
+   ],
+   "climax": [
+    "emotional rising strings and piano, heartbeat drums, dramatic choice moment, cartoon finale, no vocals",
+    75
+   ]
+  },
+  "clips": {
+   "bed_whatif-ngu-ho": [
+    "bed 0cbe64713b12",
+    552.3
+   ],
+   "rewind_start": [
+    "a quick reverse swoosh, like a sound being sucked backwards",
+    0.7
+   ],
+   "title_boom": [
+    "a cinematic whoosh rising into a deep boom impact",
+    1.6
+   ],
+   "sparkle": [
+    "a short bright magical sparkle twinkle, cartoon",
+    0.8
+   ],
+   "pop": [
+    "a cartoon speech bubble pop, short and bright",
+    0.5
+   ],
+   "ding": [
+    "a correct answer ding, bright bell chime",
+    0.8
+   ],
+   "buzzer": [
+    "a game show wrong answer buzzer, short",
+    0.8
+   ],
+   "counter_tick": [
+    "a fast mechanical counter ticking up rapidly, digits rolling over, getting faster",
+    1.6
+   ],
+   "glitch": [
+    "a short digital glitch, an electric buzz and crackle flickering like an unstable hologram",
+    1.5
+   ],
+   "drone_hit": [
+    "a dark ominous low drone hit, deep cinematic horror sting",
+    2.6
+   ],
+   "gulp": [
+    "a nervous cartoon gulp, short",
+    0.5
+   ],
+   "gasp": [
+    "two young people gasping in surprise at the same moment, cartoon, short",
+    0.8
+   ],
+   "laugh": [
+    "a small classroom of kids bursting out laughing",
+    1.6
+   ],
+   "class_murmur": [
+    "a quiet classroom murmur, kids whispering, chairs shuffling",
+    2.0
+   ],
+   "room_tone": [
+    "quiet indoor room tone in the evening, faint distant city hum, no voices",
+    12.5
+   ],
+   "step": [
+    "a single sneaker footstep on a wooden stair, close",
+    0.5
+   ],
+   "switch_off": [
+    "a heavy electrical breaker switching off with a dull clunk",
+    0.5
+   ],
+   "land": [
+    "a heavy body landing flat on a wooden floor, cartoon thud",
+    0.6
+   ],
+   "paper_land": [
+    "a thick stack of paper sheets dropped flat on a wooden desk, a soft slap and rustle",
+    0.7
+   ],
+   "copy_click": [
+    "a crisp satisfying computer copy click with a tiny soft digital chime, short",
+    0.5
+   ],
+   "select_draw": [
+    "a quick digital selection sound, a soft rising electronic shimmer as a box is drawn on screen, short",
+    0.6
+   ],
+   "fall_whoosh": [
+    "a small object falling fast through the air, short soft whoosh",
+    0.6
+   ],
+   "catch": [
+    "a hand catching a ceramic mug mid-air, soft slap and thud",
+    0.5
+   ],
+   "clock_tick": [
+    "a single loud dry clock tick, close up, wall clock",
+    0.5
+   ],
+   "clock_flip": [
+    "a mechanical flip clock digit flipping over, crisp plastic clack",
+    0.6
+   ],
+   "knock3": [
+    "three slow heavy knocks on a wooden apartment door, ominous",
+    1.8
+   ],
+   "doorbell": [
+    "an apartment doorbell ding dong at night, slightly muffled",
+    1.5
+   ],
+   "paper_tear": [
+    "a thick sheet of paper contract torn in two, quick and loud rip",
+    0.8
+   ],
+   "cat_yowl": [
+    "a cat yowling loudly on a rooftop at night, short",
+    1.2
+   ],
+   "snore": [
+    "a gentle cartoon snore, one slow breath in and out, cute",
+    1.6
+   ],
+   "bread_crunch": [
+    "a crusty baguette snapped open, crisp crackle of crust",
+    0.8
+   ],
+   "girl_sob": [
+    "a little girl sobbing softly in bed at night, cartoon, short",
+    1.8
+   ],
+   "girl_scream": [
+    "a little girl gasping awake from a nightmare with a short scream, cartoon",
+    1.0
+   ],
+   "moto_horn": [
+    "a motorbike horn blaring very close with engine roar rushing past",
+    1.6
+   ],
+   "brake": [
+    "a bicycle brake squealing to a sudden hard stop",
+    0.9
+   ],
+   "heartbeat": [
+    "a slow heavy heartbeat, deep, two beats",
+    1.6
+   ],
+   "coin": [
+    "a single coin dropping onto a wooden table, bright clink",
+    0.6
+   ],
+   "cha_ching": [
+    "a cash register cha-ching, bright cartoon",
+    0.9
+   ],
+   "typing": [
+    "fast typing on a laptop keyboard, close",
+    1.5
+   ],
+   "notif": [
+    "a soft phone message notification chime",
+    0.6
+   ],
+   "car_window": [
+    "a car power window sliding down slowly, electric motor whir",
+    1.4
+   ],
+   "car_idle": [
+    "a big car engine idling low at night, then slowly rolling away",
+    3.0
+   ],
+   "shimmer": [
+    "a soft magical silver shimmer, gentle airy rising twinkle, dreamy",
+    1.5
+   ],
+   "stamp": [
+    "a rubber stamp pressed hard on paper, firm thump",
+    0.5
+   ],
+   "briefcase": [
+    "a leather briefcase set down on a tile floor, soft thud and latch click",
+    0.8
+   ],
+   "page_rips": [
+    "calendar pages torn off one after another, quick paper rips",
+    1.4
+   ],
+   "milk_pour": [
+    "milk glugging and splashing as it pours into a cloth school bag",
+    1.4
+   ],
+   "wash_flow": [
+    "gentle liquid flowing and washing, soft underwater swish",
+    2.0
+   ],
+   "whoosh": [
+    "a quick soft whoosh, cartoon transition",
+    0.5
+   ],
+   "night_amb": [
+    "quiet night ambience outside a window, crickets, distant city hum, no voices",
+    8.0
+   ],
+   "birds": [
+    "morning birds chirping softly outside a window, gentle",
+    3.0
+   ],
+   "kids_play": [
+    "kids playing in a school yard, distant happy shouts",
+    3.0
+   ],
+   "pills": [
+    "small pills popping out of a blister pack, tiny plastic clicks",
+    1.0
+   ],
+   "footsteps_run": [
+    "sneakers running up concrete stairs, quick steps",
+    1.3
+   ]
+  },
+  "events": [
+   [
+    "S1",
+    "night_amb",
+    0.07,
+    "onset",
+    "S8"
+   ],
+   [
+    "S1+4",
+    "clock_flip",
+    0.16
+   ],
+   [
+    "S1+30",
+    "drone_hit",
+    0.07
+   ],
+   [
+    "S4",
+    "heartbeat",
+    0.12
+   ],
+   [
+    "S5",
+    "clock_tick",
+    0.12
+   ],
+   [
+    "S5+30",
+    "clock_tick",
+    0.12
+   ],
+   [
+    "S5+60",
+    "clock_tick",
+    0.12
+   ],
+   [
+    "S6",
+    "drone_hit",
+    0.08
+   ],
+   [
+    "S7+6",
+    "paper_land",
+    0.08
+   ],
+   [
+    "S8",
+    "girl_sob",
+    0.1,
+    "onset",
+    "S10"
+   ],
+   [
+    "S10",
+    "heartbeat",
+    0.12
+   ],
+   [
+    "S12",
+    "girl_sob",
+    0.08,
+    "onset",
+    "S13"
+   ],
+   [
+    "S13",
+    "glitch",
+    0.1
+   ],
+   [
+    "S13+14",
+    "rewind_start",
+    0.16
+   ],
+   [
+    "S14",
+    "room_tone",
+    0.05,
+    "onset",
+    "S16"
+   ],
+   [
+    "S15",
+    "shimmer",
+    0.1
+   ],
+   [
+    "S16",
+    "birds",
+    0.07,
+    "onset",
+    "S19"
+   ],
+   [
+    "S20",
+    "sparkle",
+    0.14
+   ],
+   [
+    "S20+4",
+    "shimmer",
+    0.08
+   ],
+   [
+    "S22",
+    "cat_yowl",
+    0.12
+   ],
+   [
+    "S23",
+    "shimmer",
+    0.07
+   ],
+   [
+    "S24+10",
+    "snore",
+    0.1
+   ],
+   [
+    "S26",
+    "night_amb",
+    0.06,
+    "onset",
+    "S28"
+   ],
+   [
+    "S27",
+    "shimmer",
+    0.07
+   ],
+   [
+    "S28",
+    "bread_crunch",
+    0.16
+   ],
+   [
+    "S30",
+    "pop",
+    0.1
+   ],
+   [
+    "S30+8",
+    "pop",
+    0.1
+   ],
+   [
+    "S30+16",
+    "pop",
+    0.1
+   ],
+   [
+    "S32",
+    "title_boom",
+    0.1,
+    "peak"
+   ],
+   [
+    "S33",
+    "sparkle",
+    0.12
+   ],
+   [
+    "S35",
+    "select_draw",
+    0.09
+   ],
+   [
+    "S36",
+    "select_draw",
+    0.09
+   ],
+   [
+    "S37+20",
+    "pop",
+    0.1
+   ],
+   [
+    "S38+20",
+    "counter_tick",
+    0.07
+   ],
+   [
+    "S39",
+    "select_draw",
+    0.09
+   ],
+   [
+    "S40",
+    "whoosh",
+    0.1
+   ],
+   [
+    "S42",
+    "select_draw",
+    0.09
+   ],
+   [
+    "S43+10",
+    "fall_whoosh",
+    0.1
+   ],
+   [
+    "S45",
+    "catch",
+    0.1
+   ],
+   [
+    "S49",
+    "sparkle",
+    0.1
+   ],
+   [
+    "S50",
+    "buzzer",
+    0.06
+   ],
+   [
+    "S51",
+    "night_amb",
+    0.06,
+    "onset",
+    "S56"
+   ],
+   [
+    "S54",
+    "sparkle",
+    0.12
+   ],
+   [
+    "S55",
+    "shimmer",
+    0.1
+   ],
+   [
+    "S56",
+    "class_murmur",
+    0.07,
+    "onset",
+    "S59"
+   ],
+   [
+    "S57+40",
+    "ding",
+    0.1
+   ],
+   [
+    "S59",
+    "gulp",
+    0.08
+   ],
+   [
+    "S60",
+    "birds",
+    0.06,
+    "onset",
+    "S61"
+   ],
+   [
+    "S61",
+    "class_murmur",
+    0.05,
+    "onset",
+    "S63"
+   ],
+   [
+    "S63",
+    "snore",
+    0.08
+   ],
+   [
+    "S64",
+    "birds",
+    0.06,
+    "onset",
+    "S65"
+   ],
+   [
+    "S66",
+    "sparkle",
+    0.1
+   ],
+   [
+    "S67",
+    "ding",
+    0.1
+   ],
+   [
+    "S69",
+    "cha_ching",
+    0.12
+   ],
+   [
+    "S70",
+    "typing",
+    0.1
+   ],
+   [
+    "S71",
+    "copy_click",
+    0.1
+   ],
+   [
+    "S72",
+    "notif",
+    0.1
+   ],
+   [
+    "S72+30",
+    "notif",
+    0.1
+   ],
+   [
+    "S72+60",
+    "notif",
+    0.1
+   ],
+   [
+    "S73",
+    "counter_tick",
+    0.07
+   ],
+   [
+    "S77",
+    "laugh",
+    0.04
+   ],
+   [
+    "S78",
+    "ding",
+    0.08
+   ],
+   [
+    "S79",
+    "pop",
+    0.08
+   ],
+   [
+    "S81",
+    "typing",
+    0.06
+   ],
+   [
+    "S83",
+    "notif",
+    0.11
+   ],
+   [
+    "S85",
+    "cha_ching",
+    0.1
+   ],
+   [
+    "S87",
+    "cha_ching",
+    0.1
+   ],
+   [
+    "S90",
+    "counter_tick",
+    0.08
+   ],
+   [
+    "S90+60",
+    "coin",
+    0.1
+   ],
+   [
+    "S90+70",
+    "coin",
+    0.1
+   ],
+   [
+    "S90+80",
+    "coin",
+    0.1
+   ],
+   [
+    "S91",
+    "stamp",
+    0.1
+   ],
+   [
+    "S91+30",
+    "stamp",
+    0.1
+   ],
+   [
+    "S91+60",
+    "stamp",
+    0.1
+   ],
+   [
+    "S92",
+    "kids_play",
+    0.06,
+    "onset",
+    "S93"
+   ],
+   [
+    "S94",
+    "kids_play",
+    0.06,
+    "onset",
+    "S95"
+   ],
+   [
+    "S97",
+    "title_boom",
+    0.06,
+    "peak"
+   ],
+   [
+    "S98",
+    "shimmer",
+    0.1
+   ],
+   [
+    "S102",
+    "page_rips",
+    0.12
+   ],
+   [
+    "S103",
+    "night_amb",
+    0.06,
+    "onset",
+    "S105"
+   ],
+   [
+    "S103+30",
+    "clock_tick",
+    0.08
+   ],
+   [
+    "S105",
+    "milk_pour",
+    0.12
+   ],
+   [
+    "S107",
+    "glitch",
+    0.06
+   ],
+   [
+    "S109",
+    "class_murmur",
+    0.04,
+    "onset",
+    "S111"
+   ],
+   [
+    "S110",
+    "drone_hit",
+    0.07
+   ],
+   [
+    "S112",
+    "buzzer",
+    0.06
+   ],
+   [
+    "S115",
+    "wash_flow",
+    0.1
+   ],
+   [
+    "S117",
+    "counter_tick",
+    0.08
+   ],
+   [
+    "S118",
+    "ding",
+    0.11
+   ],
+   [
+    "S120",
+    "snore",
+    0.1
+   ],
+   [
+    "S121",
+    "step",
+    0.1
+   ],
+   [
+    "S121+20",
+    "step",
+    0.1
+   ],
+   [
+    "S121+40",
+    "step",
+    0.1
+   ],
+   [
+    "S123",
+    "heartbeat",
+    0.08
+   ],
+   [
+    "S124",
+    "gasp",
+    0.09
+   ],
+   [
+    "S125",
+    "switch_off",
+    0.11
+   ],
+   [
+    "S126",
+    "switch_off",
+    0.08
+   ],
+   [
+    "S126+30",
+    "switch_off",
+    0.08
+   ],
+   [
+    "S129",
+    "moto_horn",
+    0.1
+   ],
+   [
+    "S130",
+    "brake",
+    0.15
+   ],
+   [
+    "S132",
+    "heartbeat",
+    0.13
+   ],
+   [
+    "S132+45",
+    "heartbeat",
+    0.11
+   ],
+   [
+    "S136",
+    "coin",
+    0.09
+   ],
+   [
+    "S136+12",
+    "coin",
+    0.09
+   ],
+   [
+    "S138",
+    "typing",
+    0.07
+   ],
+   [
+    "S140",
+    "counter_tick",
+    0.08
+   ],
+   [
+    "S141",
+    "glitch",
+    0.07
+   ],
+   [
+    "S143",
+    "counter_tick",
+    0.07
+   ],
+   [
+    "S146",
+    "drone_hit",
+    0.1
+   ],
+   [
+    "S147",
+    "whoosh",
+    0.1
+   ],
+   [
+    "S149",
+    "doorbell",
+    0.09
+   ],
+   [
+    "S150",
+    "drone_hit",
+    0.08
+   ],
+   [
+    "S151",
+    "briefcase",
+    0.12
+   ],
+   [
+    "S153",
+    "pop",
+    0.08
+   ],
+   [
+    "S153+15",
+    "pop",
+    0.08
+   ],
+   [
+    "S153+30",
+    "pop",
+    0.08
+   ],
+   [
+    "S156",
+    "select_draw",
+    0.09
+   ],
+   [
+    "S158",
+    "counter_tick",
+    0.08
+   ],
+   [
+    "S161",
+    "stamp",
+    0.08
+   ],
+   [
+    "S162",
+    "paper_land",
+    0.08
+   ],
+   [
+    "S163",
+    "sparkle",
+    0.08
+   ],
+   [
+    "S165",
+    "pills",
+    0.1
+   ],
+   [
+    "S167",
+    "drone_hit",
+    0.08
+   ],
+   [
+    "S170",
+    "paper_land",
+    0.09
+   ],
+   [
+    "S172",
+    "select_draw",
+    0.08
+   ],
+   [
+    "S173",
+    "paper_tear",
+    0.18
+   ],
+   [
+    "S175",
+    "switch_off",
+    0.08
+   ],
+   [
+    "S176",
+    "car_idle",
+    0.08,
+    "onset",
+    "S177"
+   ],
+   [
+    "S178",
+    "footsteps_run",
+    0.12
+   ],
+   [
+    "S181",
+    "gulp",
+    0.06
+   ],
+   [
+    "S187",
+    "laugh",
+    0.05
+   ],
+   [
+    "S191",
+    "car_idle",
+    0.09,
+    "onset",
+    "S194"
+   ],
+   [
+    "S192",
+    "car_window",
+    0.12
+   ],
+   [
+    "S194",
+    "drone_hit",
+    0.08
+   ],
+   [
+    "S195",
+    "girl_scream",
+    0.11
+   ],
+   [
+    "S197",
+    "clock_flip",
+    0.1
+   ],
+   [
+    "S197+24",
+    "clock_flip",
+    0.1
+   ],
+   [
+    "S197+48",
+    "clock_flip",
+    0.1
+   ],
+   [
+    "S204",
+    "shimmer",
+    0.08
+   ],
+   [
+    "S206",
+    "clock_flip",
+    0.13
+   ],
+   [
+    "S207",
+    "glitch",
+    0.06
+   ],
+   [
+    "S208",
+    "knock3",
+    0.17
+   ],
+   [
+    "S211",
+    "girl_sob",
+    0.08,
+    "onset",
+    "S212"
+   ],
+   [
+    "S212",
+    "notif",
+    0.11
+   ],
+   [
+    "S215",
+    "clock_flip",
+    0.13
+   ],
+   [
+    "S216",
+    "clock_tick",
+    0.16
+   ],
+   [
+    "S217",
+    "clock_tick",
+    0.13
+   ],
+   [
+    "S217+25",
+    "clock_tick",
+    0.13
+   ],
+   [
+    "S218",
+    "shimmer",
+    0.08
+   ],
+   [
+    "S219",
+    "cha_ching",
+    0.07
+   ],
+   [
+    "S222",
+    "land",
+    0.08
+   ],
+   [
+    "S224",
+    "shimmer",
+    0.12
+   ],
+   [
+    "S225",
+    "sparkle",
+    0.1
+   ],
+   [
+    "S226",
+    "birds",
+    0.07,
+    "onset",
+    "S228"
+   ],
+   [
+    "S230",
+    "glitch",
+    0.07
+   ],
+   [
+    "S231",
+    "snore",
+    0.07
+   ],
+   [
+    "S232",
+    "drone_hit",
+    0.07
+   ],
+   [
+    "S233",
+    "title_boom",
+    0.1,
+    "peak"
+   ],
+   [
+    "S236",
+    "whoosh",
+    0.08
+   ],
+   [
+    "S237",
+    "whoosh",
+    0.08
+   ],
+   [
+    "S238",
+    "whoosh",
+    0.08
+   ],
+   [
+    "S239",
+    "whoosh",
+    0.08
+   ],
+   [
+    "S240",
+    "night_amb",
+    0.06
+   ]
+  ],
+  "levels": {
+   "sfx_lu": -14,
+   "music_lu": -15
+  },
+  "music": {
+   "clip": "bed_whatif-ngu-ho"
+  }
+ },
+ "fx": [],
+ "chapters": [
+  {
+   "id": "C01",
+   "beat": 1,
+   "title": "Mở giữa hành động",
+   "mood": "curious"
+  },
+  {
+   "id": "C02",
+   "beat": 1,
+   "title": "Ba lần ngủ hộ",
+   "mood": "fun"
+  },
+  {
+   "id": "C03",
+   "beat": 2,
+   "title": "Luật chơi",
+   "mood": "curious"
+  },
+  {
+   "id": "C04",
+   "beat": 3,
+   "title": "Đêm đầu tiên",
+   "mood": "fun"
+  },
+  {
+   "id": "C05",
+   "beat": 3,
+   "title": "Giấc ngủ có giá",
+   "mood": "fun"
+  },
+  {
+   "id": "C06",
+   "beat": 3,
+   "title": "Lịch kín",
+   "mood": "fun"
+  },
+  {
+   "id": "C07",
+   "beat": 4,
+   "title": "Phần không vui",
+   "mood": "dark"
+  },
+  {
+   "id": "C08",
+   "beat": 4,
+   "title": "Cơ thể đòi nợ",
+   "mood": "dark"
+  },
+  {
+   "id": "C09",
+   "beat": 4,
+   "title": "Giới hạn",
+   "mood": "dark"
+  },
+  {
+   "id": "C10",
+   "beat": 5,
+   "title": "Người mặc vest",
+   "mood": "dark"
+  },
+  {
+   "id": "C11",
+   "beat": 5,
+   "title": "Hợp đồng",
+   "mood": "dark"
+  },
+  {
+   "id": "C12",
+   "beat": 5,
+   "title": "Mo",
+   "mood": "dark"
+  },
+  {
+   "id": "C13",
+   "beat": 6,
+   "title": "Em gái",
+   "mood": "dark"
+  },
+  {
+   "id": "C14",
+   "beat": 6,
+   "title": "Lựa chọn",
+   "mood": "climax"
+  },
+  {
+   "id": "C15",
+   "beat": 7,
+   "title": "Phần một",
+   "mood": "climax"
+  }
+ ]
+}
