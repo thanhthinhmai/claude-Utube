@@ -10,6 +10,14 @@ Dạng thứ hai của bộ máy trang web (hiến pháp 4.1.0 nguyên tắc VII
 ## Lệnh (`sh bin/studio remotion …`, mã thoát 0/1/2/3/4/5 như `contracts/cli.md`)
 - `new <phim> [--whatif] [--from <wi-studio> --slug <slug>]` · `selfcheck <phim> [--init] [--set S3 "light=fail ghi chú"] [--pass S1,S2|all] [--json]` (specs/048) · `status [<phim>]` · `build <phim> [--shots] [--cpu]` · `render <phim> [--fresh] [--no-mix]` · `fix <phim> [S1,S2] [--no-mix]` · `uses <phim> <tên…>` · `wi <phim> <bước> …` · `frames <phim> <job.json>` (cho qc tầng 2).
 - GPU bắt buộc (`probe`), trừ `config render software` hoặc việc online. Ảnh màu ra `yuv420p`/`bt709` để `fix` chép nguyên các shot không đổi.
+- Dùng lại (specs/050):
+  - `render` giữ nguyên video thô khi kit, phần chung (`index.tsx`, `parts.tsx`, đầu `shots.tsx`, `timeline.json` trừ `audio`, `episode.json` trừ `sound`), độ dài shot và tỉ lệ đều giống lần trước, và lần trước dựng bằng GPU. Khi đó, không shot nào đổi thì không vẽ gì; có shot đổi thì chỉ vẽ các shot đó, như `fix`. Còn lại thì vẽ lại toàn phim, và dòng `(full: <lý do>)` cho biết vì sao. `--fresh` luôn vẽ lại toàn phim.
+  - Tiếng được giữ ở `out/.cache/sound-<khoá>.aac`. Khoá gồm các tệp tiếng, âm lượng, độ dài phim, `kit/episode.tsx` và bản Remotion. Shot có `<Audio>` thì tiếng luôn dựng lại.
+  - `build.json` ghi `reused`, `drawn`, `why_full`, `sound`, `frames_gen`.
+  - `state <phim>` in JSON cho qc tăng dần.
+  - Nháp → master: chạy `render --no-mix`, kiểm hết, gom tất cả vào một `fix`, rồi `render` (không vẽ lại gì, chỉ chạy master).
+- `wi motiongrid` đọc video một lượt: cả phim 9 phút mất ~35 s. Kiểm chuyển động cho mọi shot được.
+- `qc shots` của phim Remotion chỉ vẽ, đo và gán nhãn lại các shot đổi cùng shot kề bên, dựa vào `.check/shots/frames.json` và `labels.json`. Chạy đầy đủ khi phần chung, lời đọc, phong cách hay cách vẽ đổi, hoặc khi một fix phải mã hoá lại video. `qc shots --full` buộc đo lại cả phim.
 - `wi … sfx` bỏ `ELEVENLABS_API_KEY` trừ khi `STUDIO_RM_PAID=1`; `wi … voice`: `voice.engine: "kokoro"` chạy `wi/take.py` (Kokoro + faster-whisper, Python của thư viện, miễn phí); mọi giọng khác là `wi/voice.py` (ElevenLabs) và cần `--yes`.
 
 ## What If (specs/048)

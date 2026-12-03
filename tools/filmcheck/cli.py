@@ -833,7 +833,7 @@ def cmd_qc_shots(a) -> int:
         out(a, {"files": files}, [f"✓ {f}" for f in files] + ["  (no tier result: run qc shots on the whole film before the review)"])
         return 0
     try:
-        r = shotcheck.run(d, lib_dir(), say=(lambda x: None) if a.json else print)
+        r = shotcheck.run(d, lib_dir(), say=(lambda x: None) if a.json else print, full=getattr(a, "full", False))
     except shotcheck.ShotError as e:
         print(f"✗ {e}", file=sys.stderr)
         return 2
@@ -2230,6 +2230,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("qc-shots", help="tier 2: one frame per shot, frame faults and the style (specs/020)")
     s.add_argument("--only", default=None, help="S012,S013: draw these shots again, write no tier result (specs/026)")
+    s.add_argument("--full", action="store_true", help="Remotion films: measure every shot again (specs/050)")
     s.add_argument("film")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("qc-accept-style", help="accept the style warnings with a reason (specs/020)")

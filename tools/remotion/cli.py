@@ -161,10 +161,26 @@ def cmd_build(a) -> int:
     return 0
 
 
+def _raw_current(doc: dict) -> bool:
+    """The raw video is from the same kit and film as now (last render or fix): qc frames can be cut from it."""
+    raw, rec = F.raw(doc), F.build_record(doc)
+    return raw.is_file() and rec.get("kind") in ("render", "fix") and all(rec.get(k) == v for k, v in F.hashes(doc).items())
+
+
+def cmd_state(a) -> int:
+    """specs/050 US4: what qc shots needs to measure only changed shots, one JSON line."""
+    doc = F.load(Path(a.film) if os.sep in a.film and Path(a.film).is_dir() else F.film_dir(a.film))
+    cur = _raw_current(doc)
+    print(json.dumps({"reuse_key": F.reuse_key(doc), "shot_hashes": F.shot_hashes(doc),
+                      "mode": "video" if cur else "still",
+                      "frames_gen": (F.build_record(doc).get("frames_gen") or 0) if cur else None}))
+    return 0
+
+
 def _from_raw(doc: dict, rows: list, w: int) -> bool:
     """Frames cut from the current raw video (same kit and film as the last render or fix): no drawing needed."""
-    raw, rec = F.raw(doc), F.build_record(doc)
-    if not raw.is_file() or rec.get("kind") not in ("render", "fix") or any(rec.get(k) != v for k, v in F.hashes(doc).items()):
+    raw = F.raw(doc)
+    if not _raw_current(doc):
         return False
     fps = doc["timeline"].get("fps") or 30
     for frame, out in rows:
@@ -210,7 +226,10 @@ def cmd_render(a) -> int:
     SC.gate(doc)
     _gate(doc)
     rec = fixer.render(doc, fresh=a.fresh, scale=a.scale, log=say)
-    counter.add(doc["dir"].name, "render", doc["timeline"]["total"])
+    drawn = rec.get("drawn", "all")                  # specs/050: count only the frames drawn this time
+    frames = doc["timeline"]["total"] if drawn == "all" else sum(b - a0 for _, a0, b in F.ranges(doc, drawn)) if drawn else 0
+    if frames:
+        counter.add(doc["dir"].name, "render", frames)
     if rec.get("black"):
         say(f"! black picture at {', '.join(f'{t:.1f}s' for t in rec['black'])}")
     say(f"✓ {F.raw(doc)} ({doc['timeline']['total']} frames, {rec['renderer']})")
@@ -498,12 +517,13 @@ def main(argv=None) -> int:
     p = sub.add_parser("fix"); p.add_argument("film"); p.add_argument("shots", nargs="?"); p.add_argument("--no-mix", action="store_true")
     p = sub.add_parser("uses"); p.add_argument("film"); p.add_argument("names", nargs="+")
     p = sub.add_parser("frames"); p.add_argument("film"); p.add_argument("job")
+    p = sub.add_parser("state"); p.add_argument("film")
     p = sub.add_parser("wi"); p.add_argument("film"); p.add_argument("script"); p.add_argument("args", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
     try:
         return {"new": cmd_new, "status": cmd_status, "build": cmd_build, "render": cmd_render, "fix": cmd_fix,
                 "uses": cmd_uses, "wi": cmd_wi, "frames": cmd_frames, "selfcheck": cmd_selfcheck,
-                "holds": cmd_holds}[a.cmd](a)
+                "holds": cmd_holds, "state": cmd_state}[a.cmd](a)
     except F.RmError as e:
         print(f"✗ {e.message}", file=sys.stderr)
         return e.exit

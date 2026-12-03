@@ -117,3 +117,12 @@ def frames(d: Path, job: dict) -> dict:
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip()[-400:] or f"remotion frames exited {r.returncode}")
     return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def state(d: Path) -> dict:
+    """specs/050 US4: {reuse_key, shot_hashes, mode: video|still, frames_gen} of a Remotion film (remotion state)."""
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "remotion" / "cli.py"), "state", str(Path(d).resolve())],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout).strip()[-400:] or f"remotion state exited {r.returncode}")
+    return json.loads(r.stdout.strip().splitlines()[-1])
