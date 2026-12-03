@@ -582,16 +582,16 @@ REMOTION_PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <style>html,body{margin:0;background:#000;overflow:hidden;font-family:"Bricolage Grotesque",sans-serif}
 img{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}</style></head>
 <body><img id="f" alt=""><script>
-const FR = __FRAMES__, keys = Object.keys(FR).map(Number), cache = {}, el = document.getElementById('f');
+const FR = __FRAMES__, keys = Object.keys(FR), cache = {}, el = document.getElementById('f');
 const load = (u) => new Promise((ok) => { const i = new Image(); i.onload = i.onerror = () => ok(i); i.src = u; cache[u] = i; });
 window.render = (t) => {
-  const k = keys.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a), keys[0]);
+  const k = keys.reduce((a, b) => (Math.abs(Number(b) - t) < Math.abs(Number(a) - t) ? b : a), keys[0]);
   el.src = cache[FR[k]] ? cache[FR[k]].src : FR[k];
 };
 const fonts = document.fonts.load('800 100px "Bricolage Grotesque"').catch(() => null).then(() => document.fonts.ready);
 const wait = new Promise((ok) => setTimeout(ok, 8000));
 Promise.race([Promise.all([fonts, ...Object.values(FR).map(load)]), wait]).then(() => {
-  window.render(keys[0]);
+  window.render(Number(keys[0]));
   (el.decode ? el.decode().catch(() => null) : Promise.resolve()).then(() => { window.READY = true; });
 });
 </script></body></html>

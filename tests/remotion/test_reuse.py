@@ -182,6 +182,19 @@ class RenderReuseTest(Base):
         self.assertEqual(frame_md5(raw), before)
         self.assertEqual(F.build_record(self.doc), rec0)
 
+    def test_broken_part_is_drawn_again(self):
+        """A machine that stopped mid-write left an empty part under its final name: the next run draws it again."""
+        COUNT["fail_after"] = 0
+        with self.assertRaises(F.RmError):
+            self.render()
+        COUNT["fail_after"] = None
+        work = next((self.d / "out" / ".parts").iterdir())
+        (work / "p0000.mp4").write_bytes(b"")
+        COUNT.update(video_frames=0)
+        self.render()
+        self.assertEqual(COUNT["video_frames"], 90)
+        self.assertEqual(splice.frame_count(F.raw(self.doc)), 90)
+
     def test_fix_after_shared_change_forgets_the_key(self):
         self.render()
         self.edit("parts.tsx", lambda s: s + "\n// x\n")
