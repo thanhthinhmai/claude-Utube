@@ -16,6 +16,16 @@ Dạng thứ hai của bộ máy trang web (hiến pháp 4.1.0 nguyên tắc VII
 - `film.json → "method": "whatif"`: luồng 8 bước của template (skill `film-make`, mục "What If Remotion"). `render`, `fix` (shot nêu tên) và `wi … master` từ chối khi `selfcheck.json` (ở gốc phim, không ở `episode/` để không đổi `film_hash`) chưa đạt 11 điểm cho mỗi shot hoặc dấu shot đã đổi (mã shot trong `shots.tsx`, khung trong timeline, `parts.tsx` + `index.tsx`).
 - `refs/`: năm tài liệu của template chép nguyên (formula, look, kit, sound, traps); `refs/README.md` có bảng đổi đường dẫn. Không sửa.
 
+## Tập What If dài (specs/049)
+- Phim What If có `chapters` trong `episode.json`. Mô-đun `longep.py`; `cli.py` chỉ chuyển hướng.
+- Lệnh:
+  - `wi <phim> voice [--yes] [--only C03]`: mỗi chương là một tập con trên sân khấu (`.rm/src/episodes/<slug>--c03` → `chapters/C03/{episode,public,out}`), `wi/voice.py` chạy nguyên. Mốc đầu câu được sửa theo năng lượng (`out/onset.json`, bản gốc `words_raw.orig.json`). Ghép với `gaps.chapter` 0,45 s → `public/voice.wav`, `episode/words.json`, `episode/chapters.json`.
+  - `wi stills|board --chapter C03` · `selfcheck --chapter C03 | --pass C03`.
+  - `wi music [--dry] [--fallback]`: đoạn `mood_<tâm trạng>` ở thư viện; bed `bed_<slug>` ở thư viện, được ghi vào `sound.clips` và `sound.music.clip`; kế hoạch bed ở `out/bed.json`.
+  - `holds <phim>`.
+- Luật nhịp: `rhythm.WHATIF_LONG`, áp khi phim What If dài > 60 s (`stylerefs.whatif_seconds`).
+- Credit ghi ở `out/costs-long.json`; báo cáo giao ở `out/report-long.json`.
+
 ## Bẫy
 - Không sửa `kit/` trong việc của khách; lỗi ở kit thì viết bản riêng trong `episode/parts.tsx`.
 - Không sửa `wi/` (Q3: chép nguyên). Muốn đổi hành vi thì bọc ở `cli.py`.
@@ -26,3 +36,5 @@ Dạng thứ hai của bộ máy trang web (hiến pháp 4.1.0 nguyên tắc VII
 - Khoá ElevenLabs có thể không có quyền đọc lịch sử (`spent_since` trả 401 sau khi đã có tiếng): báo credit theo số ký tự của kịch bản.
 - Nhịp What If (specs/048): phim `method: "whatif"` dùng `rhythm.WHATIF` (shot 0,7–3,2 s, không luật cắt sau câu/shot câu cuối, lặng ≤ 40%) thay cho luật nhịp chung.
 - Thêm `sound` vào `episode.json` làm điểm Shots "đã đổi" (dấu tính trên cả tệp): chạy lại `qc plan`, `qc shots` rồi duyệt lại Shots trước `remotion render` có tiếng.
+- Tập dài: `voice.py` trả mã ≠ 0 khi đọc lịch sử bị 401 dù tiếng đã lưu. `longep` xét chương đã đọc xong theo `voice_meta.json` (dấu khớp, có tệp), không theo mã thoát.
+- Tập dài: `chapters/` nằm ngoài `episode/`, nên đọc lại giọng không đổi `film_hash`. Chỉ `words.json` và `chapters.json` của tập chính đổi.

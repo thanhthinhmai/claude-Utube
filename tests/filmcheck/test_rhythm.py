@@ -149,6 +149,56 @@ class Rules(unittest.TestCase):
             (d / "film.json").write_text('{"engine": "remotion"}')
             self.assertNotIn("shot_min", stylerefs.load(d))
 
+    def _long(self, open_len, rest_len, total=600.0):                   # specs/049: shots of a long episode
+        lengths, t = [], 0.0
+        while t < 90 - 1e-6:
+            lengths.append(min(open_len, 90 - t)); t += lengths[-1]
+        while t < total - 1e-6:
+            lengths.append(min(rest_len, total - t)); t += lengths[-1]
+        return self._shots(*lengths)
+
+    def test_whatif_long_pace(self):                                     # specs/049 US3
+        L = rhythm.WHATIF_LONG
+        shots, dur = self._long(2.0, 10.0)                               # 45 cuts/min open, 6/min after: too slow
+        _, iss = rhythm.measure([], [], dur, shots=shots, style=L)
+        self.assertEqual({i["rule"] for i in iss}, {"pace_rest"})
+        shots, dur = self._long(2.0, 4.0)                                # 15/min after, shots ≤ 12 s: passes
+        m, iss = rhythm.measure([], [], dur, shots=shots, style=L)
+        self.assertEqual(iss, [])
+        self.assertGreaterEqual(m["pace_open"], 27)
+        shots, dur = self._long(2.0, 3.0)                                # a few 8–12 s holds after the opening pass
+        t = shots[-12]["t0"]
+        shots = shots[:-12] + [{"id": "H1", "t0": t, "t1": t + 10.0}, {"id": "H2", "t0": t + 10.0, "t1": t + 18.0},
+                               {"id": "H3", "t0": t + 18.0, "t1": t + 30.0}, {"id": "H4", "t0": t + 30.0, "t1": t + 36.0}]
+        self.assertEqual(rhythm.measure([], [], t + 36.0, shots=shots, style=L)[1], [])
+        shots, dur = self._long(3.0, 2.8)                                # opening 20/min: too slow
+        _, iss = rhythm.measure([], [], dur, shots=shots, style=L)
+        self.assertEqual({i["rule"] for i in iss}, {"pace_open"})
+        self.assertIn("at least 27", rhythm.message([i for i in iss if i["rule"] == "pace_open"][0]))
+        shots, dur = self._long(2.0, 4.0)
+        shots[-2]["t1"] = shots[-1]["t0"] = shots[-2]["t0"] + 13.0       # a 13 s shot after the opening
+        shots[-1]["t1"] = shots[-1]["t0"] + 2.0
+        _, iss = rhythm.measure([], [], shots[-1]["t1"], shots=shots, style=L)
+        self.assertEqual([(i["rule"], i["limit"]) for i in iss], [("shot_long", 12.0)])
+        shots, dur = self._long(2.0, 4.0)
+        shots[3]["t1"] = shots[4]["t1"]                                  # a 4 s shot in the first 90 s
+        del shots[4]
+        _, iss = rhythm.measure([], [], dur, shots=shots, style=L)
+        self.assertEqual([(i["rule"], i["limit"]) for i in iss], [("shot_long", 3.2)])
+
+    def test_whatif_long_film_takes_the_long_pace(self):                 # specs/049 T010
+        from filmcheck import stylerefs
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "film.json").write_text('{"engine": "remotion", "method": "whatif"}')
+            (d / "episode").mkdir()
+            (d / "episode" / "timeline.json").write_text('{"fps": 30, "total": 780}')       # 26 s: short pace
+            self.assertEqual(stylerefs.load(d)["shot_max"], 3.2)
+            self.assertNotIn("open_s", stylerefs.load(d))
+            (d / "episode" / "timeline.json").write_text('{"fps": 30, "total": 18000}')     # 10 min: long pace
+            self.assertEqual(stylerefs.load(d)["shot_max"], 12.0)
+            self.assertEqual(stylerefs.load(d)["open_s"], 90.0)
+
 
 if __name__ == "__main__":
     unittest.main()

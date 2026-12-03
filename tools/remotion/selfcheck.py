@@ -146,5 +146,37 @@ def gate(doc: dict, shots=None) -> None:
     bad = [(s, st, pts) for s, st, pts, _ in status(doc, shots) if st != "pass"]
     if bad:
         why = ", ".join(f"{s} {st}" + (f" {'/'.join(p)}" if st == "fail" else "") for s, st, p in bad)
+        ch = chapter_of(doc)
+        if ch:                                    # specs/049: a long episode names the chapters still open
+            by = {}
+            for s, _, _ in bad:
+                by.setdefault(ch.get(s, "?"), []).append(s)
+            why = "; ".join(f"{c}: {len(v)} shots ({', '.join(v[:6])}{'…' if len(v) > 6 else ''})" for c, v in by.items())
         raise F.RmError("check", f"self-check not passed: {why} → sh bin/studio remotion selfcheck "
                                  f"{Path(doc['dir']).name} (refs/look.md, step 5)")
+
+
+def chapter_of(doc: dict) -> dict:
+    """specs/049: {shot: chapter} of a long episode; {} for other films."""
+    try:
+        import longep
+    except ImportError:
+        return {}
+    return longep.shot_chapters(doc)
+
+
+def chapter_summary(doc: dict, rows: list) -> list:
+    """[(chapter, passed, total, [open shots])] in chapter order, for a long episode's status lines."""
+    ch = chapter_of(doc)
+    if not ch:
+        return []
+    out = {}
+    for s, st, _, _ in rows:
+        c = ch.get(s, "?")
+        e = out.setdefault(c, [0, 0, []])
+        e[1] += 1
+        if st == "pass":
+            e[0] += 1
+        else:
+            e[2].append(s)
+    return [(c, a, b, o) for c, (a, b, o) in out.items()]

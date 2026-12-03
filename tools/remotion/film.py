@@ -22,7 +22,7 @@ FILM_FILES = ("index.tsx", "shots.tsx", "parts.tsx", "timeline.json", "episode.j
 
 class RmError(Exception):
     """code → exit: bad input 2, check failed 1, software 3, deps 4, waiting for a review point 5."""
-    EXIT = {"bad": 2, "check": 1, "software": 3, "deps": 4, "review": 5}
+    EXIT = {"bad": 2, "check": 1, "software": 3, "service": 3, "deps": 4, "review": 5}
 
     def __init__(self, code: str, message: str):
         super().__init__(message)

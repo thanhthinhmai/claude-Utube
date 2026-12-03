@@ -11,6 +11,12 @@ SHOT_MIN, SHOT_MAX, CUE_MIN, CUE_PAD = 1.1, 6.0, 1.8, 0.6
 # specs/048: the What If template's pace (refs/look.md "Pace"): shots 0.7 to 3 s, a cut may land in the pause right
 # before the next sentence's first word, no hold rule for a paragraph's last shot, a staccato read. Other rules stay.
 WHATIF = {"shot_min": 0.7, "shot_max": 3.2, "cut_after": 0.0, "key_shot": 0.0, "silence_max": 0.40}
+# specs/049: a long What If episode (> 60 s, refs/look.md): the first 90 s as fast as a short one (≥ 27 cuts/min,
+# shots ≤ 3.2 s), after it about half that pace (≥ 13 cuts/min) with shots held up to 12 s. A part shorter than
+# 30 s is not judged on cuts per minute.
+WHATIF_LONG = {"open_s": 90.0, "open_cpm": 27.0, "open_shot_max": 3.2, "rest_cpm": 13.0, "shot_min": 0.7,
+               "shot_max": 12.0, "cut_after": 0.0, "key_shot": 0.0, "silence_max": 0.40}
+LONG_FROM, PACE_PART_MIN = 60.0, 30.0
 EPS = 0.05
 SENT_END = re.compile(r"[.?!…。？！][\"'”’)]*$")
 SPLIT = re.compile(r"(?<=[.?!…。？！])[\"'”’)]*\s+|(?<=[。？！])")
@@ -195,14 +201,30 @@ def measure(sents, words, dur, *, shots=None, cuts=None, cues=None, cards=None, 
         issues.append(_issue("tail", "film", dur, m["tail_s"], TAIL_MAX, fix="end the film sooner after the last word"))
     # shot lengths (020)
     m["shots_short"], m["shots_long"] = [], []
+    open_s = float(style["open_s"]) if style.get("open_s") is not None else None
+    open_max = float(style.get("open_shot_max") or shot_max)
     for s in shots or []:
         L = round(s["t1"] - s["t0"], 3)
+        lim = open_max if open_s is not None and s["t0"] < open_s - 1e-6 else shot_max
         if L < shot_min - 1e-6 and s["t1"] < dur - 1e-6:          # the very last shot may be a short tail
             m["shots_short"].append({"shot": s["id"], "length": L})
             issues.append(_issue("shot_short", s["id"], s["t0"], L, shot_min, fix=f"merge or lengthen to ≥ {shot_min:g} s"))
-        if L > shot_max + 1e-6:
+        if L > lim + 1e-6:
             m["shots_long"].append({"shot": s["id"], "length": L})
-            issues.append(_issue("shot_long", s["id"], s["t0"], L, shot_max, fix=f"split the shot (≤ {shot_max:g} s)"))
+            where = (" in the opening" if lim == open_max else " after the opening") if open_s is not None else ""
+            issues.append(_issue("shot_long", s["id"], s["t0"], L, lim, fix=f"split the shot (≤ {lim:g} s{where})"))
+    # specs/049: cuts per minute in the opening and after it (a long What If episode)
+    if open_s is not None and (shots or cuts):
+        inner = [c for c in cuts if EPS < c < dur - EPS]
+        for rule, a, b, need in (("pace_open", 0.0, min(open_s, dur), style.get("open_cpm")),
+                                 ("pace_rest", min(open_s, dur), dur, style.get("rest_cpm"))):
+            if need is None or b - a < PACE_PART_MIN - 1e-6:
+                continue
+            cpm = round(len([c for c in inner if a - 1e-6 <= c < b]) / ((b - a) / 60), 1)
+            m[rule] = cpm
+            if cpm < float(need) - 1e-6:
+                issues.append(_issue(rule, "film", a, cpm, float(need),
+                                     fix=f"split shots between {a:.0f} s and {b:.0f} s (≥ {float(need):g} cuts/min)"))
     # subtitles (FR-006 as clarified 2026-11-12): ≥ 1.8 s; up until the cue's last word ends; a cue before a pause
     # (≥ 0.6 s to the next word) stays ≥ 0.6 s after its last word
     m["cues_short"] = []
@@ -242,6 +264,8 @@ MESSAGES = {   # the finished-film qc keeps its 010 wording
     "tail": lambda i: f"the film ends {i['measure']:.1f} s after the last word; at most {TAIL_MAX} s",
     "shot_short": lambda i: f"shot {i['ref']} lasts {i['measure']:.2f} s; at least {i['limit']:g} s",
     "shot_long": lambda i: f"shot {i['ref']} lasts {i['measure']:.2f} s; at most {i['limit']:g} s",
+    "pace_open": lambda i: f"the opening has {i['measure']:g} cuts/min; at least {i['limit']:g} (the first 90 s are fast)",
+    "pace_rest": lambda i: f"after the opening the film has {i['measure']:g} cuts/min; at least {i['limit']:g}",
     "cue_short": lambda i: f"{i['ref']} is on screen {i['measure']:.2f} s; at least {i['limit']:.2f} s",
     "card_read": lambda i: f"the card \"{i['text']}\" at {i['at']:.1f} s is on screen {i['measure']:.2f} s; reading needs {i['limit']:.2f} s",
 }
