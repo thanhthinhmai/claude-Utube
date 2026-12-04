@@ -69,7 +69,7 @@ class ApiDocs(unittest.TestCase):
     def test_groups_in_menu_order(self):
         names = [t["name"] for t in self.online["tags"]]
         self.assertEqual(names[:3], ["Jobs", "Reviews", "Films"])
-        self.assertEqual(names[-1], "System")
+        self.assertEqual(names[-2:], ["System", "Guide"])
 
     def test_intro_covers_the_rules(self):
         text = self.online["info"]["description"]

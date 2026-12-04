@@ -142,6 +142,14 @@ class Api(unittest.TestCase):
         self.assertEqual(self.c.get("/api/v1/styles/nope").status_code, 404)
 
     # ---------- SC-007 ----------
+    def test_guide_local(self):
+        """specs/057: the Guide in local mode (no accounts)."""
+        r = self.c.get("/api/v1/guide")
+        self.assertEqual(r.status_code, 200)
+        first = r.json()["articles"][0]["slug"]
+        self.assertIn("html", self.c.get(f"/api/v1/guide/{first}").json())
+        self.assertEqual(self.c.get("/api/v1/guide/99-none").status_code, 404)
+
     def test_every_api_path_versioned_documented_and_tested(self):
         spec = self.c.get("/api/v1/openapi.json").json()
         paths = set(spec["paths"])

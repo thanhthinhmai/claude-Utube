@@ -11,6 +11,9 @@ Mỗi yêu cầu đi đúng **một** luồng:
 | Học phong cách của một kênh YouTube, danh sách video hoặc file video mẫu | **Học phong cách**: làm theo skill `.claude/skills/style-learn/SKILL.md`. Không tạo spec |
 | Xây hoặc sửa skill, công cụ, cấu trúc của xưởng | **Spec-kit** (các mục bên dưới) |
 
+### Hướng dẫn cho người dùng (specs/057)
+- `docs/guide/NN-<bài>.md` (tiếng Việt): làm việc với agent, dùng app, học một kênh, làm một video, video Remotion, quy trình tập dài như `thousand-days`. Trang Guide của app hiện đúng các tệp này. Người dùng hỏi "làm … thế nào" thì đọc bài liên quan trước; đổi quy trình thì sửa bài tương ứng (`tests/online/test_guide.py` chặn lệnh hay link không còn).
+
 ### Chạy app trên máy (specs/014, nền cho app desktop)
 - `sh bin/studio app start` chạy cả xưởng (giao diện, proxy, worker) trên máy này, không cần Docker, rồi in `URL: http://127.0.0.1:<cổng>`. Dữ liệu nằm ở `~/.local/share/claude-utube` (đổi bằng `--data`), không ghi vào thư mục dự án. Lần đầu mở: tạo chủ xưởng, rồi đăng nhập tài khoản Claude của chính người dùng ở AI accounts.
 - `app status` · `app stop` (còn việc đang chạy thì từ chối, `--force` để dừng) · `app models` (tải mô hình Whisper) · `app import` (chép `films/`, `my-styles/`, `channels/` của dự án vào app).

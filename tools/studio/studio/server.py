@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import APP_ID, VERSION, actions, aebridge, apidocs, donesofar, filmsteps, gate, jobs, resources, reviews, store
+from . import APP_ID, VERSION, actions, aebridge, apidocs, donesofar, filmsteps, gate, guide, jobs, resources, reviews, store
 from .resources import shotnotes
 from urllib.parse import urlsplit
 from .store import StudioError
@@ -727,6 +727,16 @@ def create_app() -> FastAPI:
         return FileResponse(resources.styleframe(slug), media_type="image/jpeg")
 
     # ---------- style library (004) ----------
+    @app.get(api + "/guide")
+    def guide_list():
+        """The Guide's articles in order (specs/057)."""
+        return {"articles": guide.articles()}
+
+    @app.get(api + "/guide/{slug}")
+    def guide_article(slug: str):
+        """One article of the Guide as safe HTML, with links between articles turned into app links (specs/057)."""
+        return guide.article(slug)
+
     @app.get(api + "/library")
     def get_library():
         return resources.library()

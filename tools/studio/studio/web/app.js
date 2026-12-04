@@ -4451,6 +4451,21 @@ function drawAccount() {
   document.querySelectorAll(".user-menu a").forEach((a) => a.addEventListener("click", () => a.closest("details").removeAttribute("open")));
 }
 
+// ---------- Guide (specs/057): Vietnamese how-to articles from docs/guide/ ----------
+/** @param {string} [slug] */
+async function pageGuide(slug) {
+  const { articles } = await get("/guide");
+  const cur = slug || (articles[0] && articles[0].slug);
+  const a = cur ? await get(`/guide/${encodeURIComponent(cur)}`) : null;
+  const list = articles.map((/** @type {any} */ x, /** @type {number} */ i) =>
+    `<li><a href="#/guide/${esc(x.slug)}" class="${x.slug === cur ? "on" : ""}"${x.slug === cur ? ' aria-current="page"' : ""}>
+      <span class="g-n">${i + 1}</span><span><strong>${esc(x.title)}</strong><small>${esc(x.summary)}</small></span></a></li>`).join("");
+  $app.innerHTML = `${head("Guide", "Hướng dẫn", "Cách làm việc với agent và app, học phong cách một kênh, làm một video, video Remotion và quy trình một tập dài. Agent đọc cùng nội dung ở <code>docs/guide/</code>.")}
+    <div class="guide"><nav class="guide-list" aria-label="Bài hướng dẫn"><ol>${list}</ol></nav>
+      <article class="panel guide-body md" lang="vi">${a ? `<h2>${esc(a.title)}</h2><p class="lead">${esc(a.summary)}</p>${a.html.replace(/^\s*<p>[\s\S]*?<\/p>/, "")}` : "<p>Chưa có bài nào.</p>"}</article></div>`;
+  if (slug) document.querySelector(".guide-body")?.scrollIntoView({ block: "start" });
+}
+
 // ---------- router, live updates, waiting badge, notifications ----------
 /** @type {Array<[RegExp, (id?: string) => Promise<void>, string]>} */
 const routes = [
@@ -4461,7 +4476,7 @@ const routes = [
   [/^#\/library(\?.*)?$/, pageLibrary, "library"], [/^#\/library\/([^/?]+)$/, pageLibStyle, "library"],
   [/^#\/styles$/, pageStyles, "styles"], [/^#\/styles\/([^/?]+)$/, pageStyle, "styles"],
   [/^#\/new(\?.*)?$/, pageNew, "new"], [/^#\/learn$/, pageLearn, "learn"], [/^#\/(?:admin|settings)(?:\/(general|users|usage|worker|tokens|lessons))?(\?.*)?$/, pageSettings, "settings"], [/^#\/admin\/claude$/, pageClaude, "ai"],
-  [/^#\/account$/, pageAccount, "account"],
+  [/^#\/account$/, pageAccount, "account"], [/^#\/guide(?:\/([^/?]+))?$/, pageGuide, "guide"],
   [/^#\/channels$/, pageChannels, "channels"], [/^#\/channels\/([^/?]+)$/, pageChannel, "channels"],
 ];
 /** pages open without logging in (online mode) */

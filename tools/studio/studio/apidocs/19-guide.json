@@ -1,0 +1,18 @@
+{
+  "tag": {
+    "name": "Guide",
+    "description": "How-to articles (Vietnamese) on working with the agent, the app, learning a channel, making a video, Remotion and the long-episode workflow."
+  },
+  "operations": {
+    "GET /api/v1/guide": {
+      "summary": "List the Guide's articles",
+      "description": "Answers `{\"articles\": [{\"slug\", \"title\", \"summary\"}]}` in reading order. The articles are the Markdown files of `docs/guide/` in the repo, so an agent with the repo can also read them directly.",
+      "access": "member"
+    },
+    "GET /api/v1/guide/{slug}": {
+      "summary": "Read one Guide article",
+      "description": "Answers `{\"slug\", \"title\", \"summary\", \"html\"}`. `html` is the article rendered from Markdown with raw HTML shown as text; links to other articles point at the app (`#/guide/<slug>`). A slug must look like `01-bat-dau`; anything else, or an article that does not exist, answers 404 `not_found`.",
+      "access": "member"
+    }
+  }
+}
