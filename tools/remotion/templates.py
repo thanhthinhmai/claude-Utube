@@ -5,7 +5,8 @@ my-styles/<name>/
   remotion/template.json                   what was kept (parts, voice, moods, chapters, preview, warnings)
   remotion/film.json                       engine, fps, method (no slug)
   remotion/episode/index.tsx, parts.tsx    the film's look and its own drawings, copied as they are
-  remotion/episode/episode.json            only the settings in KEEP; chapters without their times
+  remotion/episode/<helper>.ts(x)          the film's helper files (camera, shot kinds, inserts; specs/055), as they are
+  remotion/episode/episode.json            only the settings in KEEP; chapters without their times; sound without events
   remotion/preview/S<n>.jpg                ≤ 12 frames of the master, the first shot using each part
 
 Never kept: the script, the science, the shot list, shot code, words, chapter times, the self-check, any audio or
@@ -25,6 +26,8 @@ HERE = Path(__file__).resolve().parent
 SOURCE = "remotion-template"
 KEEP = ("id", "accent", "voice", "gaps", "sound", "fx")
 CHAPTER_KEYS = ("id", "beat", "title", "mood")
+NOT_HELPERS = ("shots.tsx", "index.tsx", "parts.tsx")
+DECL_EXPORT = re.compile(r"^export\s+(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:const|let|var|function\*?|type|interface|class|enum)\s+([A-Za-z_$][\w$]*)", re.M)
 MAX_PREVIEW = 12
 EXPORT = re.compile(r"^export\s+const\s+(\w+)\s*(?::\s*([^=]+?))?\s*=\s*(.*)$", re.M)
 EXPORT_LIST = re.compile(r"^export\s*\{([^}]*)\}", re.M)
@@ -91,6 +94,34 @@ def _master(d: Path, slug: str):
     return None
 
 
+def _helper_kinds(d: Path, shots_f: Path) -> dict:
+    """{shot: exported helper names its own code calls} (wide, macro, sch …)."""
+    names = {n for p in helper_files(d / "episode") for n in exports(p.read_text(encoding="utf-8"))}
+    if not names:
+        return {}
+    _, bl = U.blocks(shots_f.read_text(encoding="utf-8"))
+    return {shot: sorted(F._words(b, names)) for shot, b in bl.items()}
+
+
+def _shot_uses(d: Path, shots_f: Path, names: list) -> dict:
+    """{shot: names of parts it uses}, directly in shots.tsx or through the film's helper files (specs/055: a shot
+    that calls `macro` from inserts.tsx shows the parts `macro` draws)."""
+    used = {k: set(v) for k, v in U.uses(shots_f, names).items()}
+    helper_src = [p.read_text(encoding="utf-8") for p in helper_files(d / "episode")]
+    if helper_src:
+        texts = {}
+        for src in helper_src:
+            for n, t in F._split_top(src)[0]:
+                texts[n] = texts.get(n, "") + t
+        parts_of = {n: F._words(t, names) for n, t in texts.items()}
+        h = F.helpers({"dir": d})
+        _, bl = U.blocks(shots_f.read_text(encoding="utf-8"))
+        for shot, b in bl.items():
+            for n in F._reach(b, h):
+                used.setdefault(shot, set()).update(parts_of.get(n, ()))
+    return {k: sorted(v) for k, v in used.items()}
+
+
 def _preview(d: Path, slug: str, plist: list, dest: Path, warnings: list) -> list:
     """≤ 12 frames: for each component/look, the middle of the first shot (timeline order) that uses it. Cut from
     the master; a film without one (a cast and set pack) uses the stills of `remotion build` (out/.stills/S<n>.png)."""
@@ -103,7 +134,7 @@ def _preview(d: Path, slug: str, plist: list, dest: Path, warnings: list) -> lis
     names = [p["name"] for p in plist if p["kind"] in ("component", "look")]
     if not names or not shots_f.is_file() or not tl.get("segments"):
         return []
-    used = U.uses(shots_f, names)
+    used = _shot_uses(d, shots_f, names)
     fps = tl.get("fps") or 30
     first, rows = {}, []
     for seg in tl["segments"]:
@@ -113,6 +144,11 @@ def _preview(d: Path, slug: str, plist: list, dest: Path, warnings: list) -> lis
     for n in names:
         if n in first:
             by_shot.setdefault(first[n]["shot"], (first[n], []))[1].append(n)
+    kinds = _helper_kinds(d, shots_f)                     # specs/055: one frame per shot kind of the helper files
+    for seg in tl["segments"]:
+        for k in kinds.get(seg["shot"], []):
+            if not any(k in v[1] for v in by_shot.values()):
+                by_shot.setdefault(seg["shot"], (seg, []))[1].append(k)
     order = sorted(by_shot.values(), key=lambda v: v[0]["a"])
     if len(order) > MAX_PREVIEW:
         warnings.append(f"{len(order)} shots show the parts: only the first {MAX_PREVIEW} are in the preview")
@@ -157,8 +193,30 @@ def _sheet(files: list, out: Path) -> bool:
 
 
 # ------------------------------------------------------------------ save
+def helper_files(ep_dir: Path) -> list:
+    """specs/055: the film's own helper files: every episode/*.ts(x) but shots.tsx, index.tsx, parts.tsx."""
+    return sorted(p for p in ep_dir.glob("*.ts*") if p.suffix in (".ts", ".tsx") and p.name not in NOT_HELPERS)
+
+
+def exports(src: str) -> list:
+    """Exported names of a helper file, in file order: declarations and `export { a, b as c }`."""
+    found = [(m.start(), m.group(1)) for m in DECL_EXPORT.finditer(src)]
+    for m in EXPORT_LIST.finditer(src):
+        for item in m.group(1).split(","):
+            name = item.strip().split(" as ")[-1].strip()
+            if name:
+                found.append((m.start(), name))
+    out = []
+    for _, n in sorted(found):
+        if n not in out:
+            out.append(n)
+    return out
+
+
 def _episode_settings(ep: dict) -> dict:
     out = {k: ep[k] for k in KEEP if k in ep}
+    if isinstance(out.get("sound"), dict):                       # per-shot events belong to the film (specs/055)
+        out["sound"] = {k: v for k, v in out["sound"].items() if k != "events"}
     out["chapters"] = [{k: c[k] for k in CHAPTER_KEYS if k in c} for c in ep.get("chapters") or []]
     return out
 
@@ -192,6 +250,12 @@ def _write_md(tdir: Path, name: str, meta: dict) -> None:
         lines += [f"| `{p['name']}` | {kinds.get(p['kind'], p['kind'])} | {shot_of.get(p['name'], '')} |" for p in meta["parts"]]
     else:
         lines.append("Không có: phim gốc chỉ dùng bộ dựng chung.")
+    hl = meta.get("helpers") or []
+    if hl:
+        lines += ["", f"## Tệp trợ giúp ({len(hl)})", "",
+                  "Máy quay, kiểu shot, cảnh chèn của phim gốc (`episode/`), chép nguyên vào phim mới. Shot gọi chúng"
+                  " trong `shots.tsx`.", "", "| Tệp | Xuất |", "|---|---|"]
+        lines += [f"| `{h['file']}` | {', '.join('`' + n + '`' for n in h['exports'])} |" for h in hl]
     lines += ["", "## Thiết lập", ""]
     lines.append(f"- Giọng: {v.get('engine', '?')} {v.get('model', '')} `{v.get('id', '')}`".rstrip())
     if meta["moods"]:
@@ -224,7 +288,8 @@ def save(film: str, name: str, force: bool = False) -> dict:
     ep = _read(d / "episode" / "episode.json") or {}
     src_parts = (d / "episode" / "parts.tsx").read_text(encoding="utf-8") if (d / "episode" / "parts.tsx").is_file() else ""
     warnings = []
-    for f in ("index.tsx", "parts.tsx"):
+    helpers = helper_files(d / "episode")
+    for f in ["index.tsx", "parts.tsx"] + [h.name for h in helpers]:
         p = d / "episode" / f
         found = sorted(set(STATIC.findall(p.read_text(encoding="utf-8")))) if p.is_file() else []
         if found:
@@ -238,6 +303,10 @@ def save(film: str, name: str, force: bool = False) -> dict:
         shutil.copy2(d / "episode" / "index.tsx", r / "episode" / "index.tsx")
         if src_parts:
             shutil.copy2(d / "episode" / "parts.tsx", r / "episode" / "parts.tsx")
+        hlist = []
+        for h in helpers:
+            shutil.copy2(h, r / "episode" / h.name)
+            hlist.append({"file": h.name, "exports": exports(h.read_text(encoding="utf-8"))})
         settings = _episode_settings(ep)
         _write(r / "episode" / "episode.json", settings)
         plist = parts(src_parts)
@@ -245,7 +314,7 @@ def save(film: str, name: str, force: bool = False) -> dict:
         today = datetime.date.today().isoformat()
         old = _read(dest / "style.json") or {}
         voice = settings.get("voice") or {}
-        meta = {"name": name, "source": film, "saved": today, "method": fj.get("method"), "parts": plist,
+        meta = {"name": name, "source": film, "saved": today, "method": fj.get("method"), "parts": plist, "helpers": hlist,
                 "voice": {k: voice[k] for k in ("engine", "model", "id") if k in voice},
                 "moods": sorted((settings.get("sound") or {}).get("moods") or {}), "chapters": len(settings["chapters"]),
                 "preview": preview, "warnings": warnings}
@@ -295,7 +364,7 @@ def new_from(film: str, name: str) -> Path:
     d.mkdir(parents=True, exist_ok=True)
     shutil.copytree(HERE / "template" / "episode", d / "episode")      # the starter timeline and shots: it builds
     (d / "public").mkdir(exist_ok=True)
-    for f in ("index.tsx", "parts.tsx"):
+    for f in ["index.tsx", "parts.tsx"] + [h.name for h in helper_files(t / "remotion" / "episode")]:
         p = t / "remotion" / "episode" / f
         if p.is_file():
             shutil.copy2(p, d / "episode" / f)

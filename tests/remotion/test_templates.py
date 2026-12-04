@@ -195,5 +195,69 @@ class NewTest(Base):
         self.assertEqual(self.run_cli("new", "fresh2", "--template", "night", "--whatif")[0], 2)
 
 
+
+KINDS = """import React from 'react';
+import { BD } from './parts';
+// the calm camera
+export const Move = () => null;
+export type Mv = { z?: [number, number] };
+const inner = 1;
+export function cu() { return inner; }
+export { inner as hidden };
+"""
+INSERTS = "import { staticFile } from 'remotion';\nexport const macro = () => staticFile('demo/tick.png');\n"
+
+
+class HelpersTest(Base):
+    """specs/055: helper files and the sound kit travel; per-shot sound events do not."""
+
+    def setUp(self):
+        super().setUp()
+        ep = self.film / "episode"
+        (ep / "kinds.tsx").write_text(KINDS)
+        (ep / "inserts.tsx").write_text(INSERTS)
+        doc = json.loads((ep / "episode.json").read_text())
+        doc["sound"] = {**doc["sound"], "clips": {"door": "sfx/door.wav"}, "levels": {"sfx": 0.3},
+                        "music": {"clip": "bed_demo"}, "events": [["S1", "door", 0.2]]}
+        (ep / "episode.json").write_text(json.dumps(doc, ensure_ascii=False))
+
+    def test_save_and_new(self):
+        m = TPL.save("demo", "night")
+        t = self.tmp / "my-styles" / "night" / "remotion" / "episode"
+        self.assertEqual((t / "kinds.tsx").read_text(), KINDS)
+        self.assertEqual((t / "inserts.tsx").read_text(), INSERTS)
+        self.assertFalse((t / "shots.tsx").exists())
+        self.assertEqual(m["helpers"], [{"file": "inserts.tsx", "exports": ["macro"]},
+                                        {"file": "kinds.tsx", "exports": ["Move", "Mv", "cu", "hidden"]}])
+        self.assertTrue(any("inserts.tsx" in w and "demo/tick.png" in w for w in m["warnings"]))
+        snd = json.loads((t / "episode.json").read_text())["sound"]
+        self.assertNotIn("events", snd)
+        self.assertEqual(set(snd), {"moods", "clips", "levels", "music"})
+        md = (self.tmp / "my-styles" / "night" / "STYLE.md").read_text()
+        self.assertIn("`kinds.tsx`", md)
+        self.assertIn("`Move`", md)
+        d = TPL.new_from("fresh", "night")
+        self.assertEqual((d / "episode" / "kinds.tsx").read_text(), KINDS)
+        self.assertEqual((d / "episode" / "inserts.tsx").read_text(), INSERTS)
+        self.assertNotIn("events", json.loads((d / "episode" / "episode.json").read_text())["sound"])
+
+    def test_preview_follows_helpers(self):
+        ep = self.film / "episode"
+        (ep / "inserts.tsx").write_text("import { Hall } from './parts';\nconst room = () => <Hall t={1} />;\n"
+                                        "export const macro = () => () => room();\n")
+        (ep / "shots.tsx").write_text(SHOTS.replace("export const S1: React.FC = () => <g><BigClock x={1} /></g>;",
+                                                    "import { macro } from './inserts';\nexport const S1 = macro();"))
+        m = TPL.save("demo", "night")
+        rows = {r["shot"]: r["names"] for r in m["preview"]}
+        self.assertEqual(rows["S1"], ["Hall", "macro"])              # Hall reached through macro → room; the kind macro
+
+    def test_force_resave_drops_old_helpers(self):
+        TPL.save("demo", "night")
+        (self.film / "episode" / "inserts.tsx").unlink()
+        m = TPL.save("demo", "night", force=True)
+        t = self.tmp / "my-styles" / "night" / "remotion" / "episode"
+        self.assertFalse((t / "inserts.tsx").exists())
+        self.assertEqual([h["file"] for h in m["helpers"]], ["kinds.tsx"])
+
 if __name__ == "__main__":
     unittest.main()
