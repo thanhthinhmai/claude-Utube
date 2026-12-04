@@ -1,0 +1,40 @@
+{
+  "tag": {"name": "Lessons", "description": "Lessons learned from films, per channel and shared across the studio, fed into each new film's brief."},
+  "operations": {
+    "POST /api/v1/channels/{slug}/lessons": {
+      "summary": "Add a channel lesson",
+      "description": "Adds an active lesson with `what`, `why` and `stop` (each 1–400 characters), an optional `film` and an optional checkable `rule`. Answers 201 with the lesson, including its number `n` and `rule_valid`. 422 `invalid` for missing text, 409 `limit` past 200 lessons, 404 for an unknown channel.",
+      "access": "member"
+    },
+    "PUT /api/v1/channels/{slug}/lessons/{n}": {
+      "summary": "Edit a draft lesson",
+      "description": "Changes `what`, `why`, `stop` or `rule` of draft lesson `n` (only the fields sent) and answers the lesson. 409 `not_draft` when the lesson is already active or retired, 404 `not_found` for an unknown lesson or channel, 422 `invalid` for bad text.",
+      "access": "member"
+    },
+    "POST /api/v1/channels/{slug}/lessons/{n}/approve": {
+      "summary": "Approve a draft lesson",
+      "description": "Makes draft lesson `n` active so it goes into the channel's next film briefs, and answers the lesson. 409 `not_draft` when it is not a draft, 404 for an unknown lesson or channel.",
+      "access": "member"
+    },
+    "POST /api/v1/channels/{slug}/lessons/{n}/retire": {
+      "summary": "Retire a channel lesson",
+      "description": "Marks lesson `n` retired so it no longer reaches film briefs, and answers the lesson. Retiring an already retired lesson changes nothing. 404 for an unknown lesson or channel.",
+      "access": "member"
+    },
+    "GET /api/v1/lessons/shared": {
+      "summary": "List shared lessons",
+      "description": "Answers `{lessons: [...]}`, the studio-wide lessons applied to every channel's films. Owner only: other people get 403 `forbidden`.",
+      "access": "owner"
+    },
+    "POST /api/v1/lessons/shared": {
+      "summary": "Add a shared lesson",
+      "description": "Adds an active studio-wide lesson with `what`, `why`, `stop` (each 1–400 characters) and an optional `rule`; answers 201 with the lesson. 403 `forbidden` for non-owners, 422 `invalid` for bad text, 409 `limit` past 200 lessons.",
+      "access": "owner"
+    },
+    "POST /api/v1/lessons/shared/{n}/retire": {
+      "summary": "Retire a shared lesson",
+      "description": "Marks shared lesson `n` retired and answers it; it stops reaching film briefs. 403 `forbidden` for non-owners, 404 `not_found` for an unknown lesson.",
+      "access": "owner"
+    }
+  }
+}

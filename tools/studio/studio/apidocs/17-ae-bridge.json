@@ -1,0 +1,35 @@
+{
+  "tag": {"name": "After Effects bridge", "description": "For the desktop app's After Effects bridge only, not for agents: it claims build requests, uploads results and reports back."},
+  "operations": {
+    "GET /api/v1/ae/bridge/next": {
+      "summary": "Claim the next After Effects build",
+      "description": "Claims the oldest queued After Effects request and answers it (id, film, shots, kind…), or 204 with no body when nothing is queued or a request is already claimed or running (one at a time). Calls must come from loopback with the `X-CU-Bridge` header equal to the desktop app's key; otherwise 403 `forbidden`.",
+      "access": "bridge"
+    },
+    "POST /api/v1/ae/bridge/hello": {
+      "summary": "Report the bridge is alive",
+      "description": "Body: `version`, `os`, `found` (After Effects was found) and the `afterfx`/`aerender` paths. Records the heartbeat; the studio counts the bridge as ready for 30 s after each hello (shown in `GET /api/v1/me` as `ae.ready`). Answers `{\"ok\": true}`.",
+      "access": "bridge"
+    },
+    "GET /api/v1/ae/bridge/{rid}/bundle": {
+      "summary": "Download a request's build bundle",
+      "description": "Answers the request's `bundle.tar` (the film's files and scripts for After Effects) as `application/x-tar`. 404 `not_found` for an unknown request, 409 `not_active` when it is no longer claimed or running.",
+      "access": "bridge"
+    },
+    "POST /api/v1/ae/bridge/{rid}/progress": {
+      "summary": "Report build progress",
+      "description": "Body: `state: \"running\"` with `shot`, `index`, `total` and optionally `frame`/`frames`; any body also counts as a heartbeat. Answers the updated request. 404 `not_found`, 409 `not_active` when the request is finished.",
+      "access": "bridge"
+    },
+    "PUT /api/v1/ae/bridge/{rid}/result/{name}": {
+      "summary": "Upload one build result",
+      "description": "Raw request body: the rendered file for `name` (`MASTER`, a shot like `S12`, or a cast sheet view). Answers 201 `{bytes}`. Errors: 422 `invalid` for a name After Effects results may not have, 409 `not_active`, 413 `too_big` above 500 MB.",
+      "access": "bridge"
+    },
+    "POST /api/v1/ae/bridge/{rid}/finish": {
+      "summary": "Finish a build request",
+      "description": "JSON body: `{ok: true, checks, marks, duration, keys, gpu, version}` on success, or `{ok: false, error: {code, message, log_tail}}` on failure. Marks the request done or failed and answers it. 422 `invalid` without a JSON body or for `ok` with no uploaded result; 409 `not_active` when already finished.",
+      "access": "bridge"
+    }
+  }
+}

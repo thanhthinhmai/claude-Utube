@@ -1,0 +1,20 @@
+{
+  "tag": {"name": "Reviews", "description": "Approval requests a job raises at its review points, and your decisions on them."},
+  "operations": {
+    "GET /api/v1/reviews": {
+      "summary": "List reviews",
+      "description": "Lists review requests with their kind, job, decision and summary as HTML. The optional `status` query param is `pending` or `decided`. Online, a member sees only reviews of their own jobs.",
+      "access": "member"
+    },
+    "GET /api/v1/reviews/{rid}": {
+      "summary": "Get one review",
+      "description": "Answers one review request with its summary (as `summary_html`), the fingerprint shown, and the decision if made. Another member's review answers 404.",
+      "access": "member"
+    },
+    "POST /api/v1/reviews/{rid}/decision": {
+      "summary": "Decide a review",
+      "description": "Records a decision: `value` is `approve`, `revise` (needs a `note` of at least 3 characters), `accept_anyway` or `stop`. Approving a review point from the browser needs `base`, the fingerprint shown; `anyway` approves an animatic over the silence limit (browser only). 409 `already_decided` when it was decided before, 422 for a value the review does not allow or a missing note.",
+      "access": "member"
+    }
+  }
+}

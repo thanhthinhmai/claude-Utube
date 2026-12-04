@@ -1,0 +1,45 @@
+{
+  "tag": {
+    "name": "Cast",
+    "description": "The channel cast library: approved characters, their sheets, newer rigs, redraws and approvals."
+  },
+  "operations": {
+    "GET /api/v1/cast-library": {
+      "summary": "List the cast library",
+      "description": "Lists the caller's cast library by channel. Answers `{\"available\": false, \"channels\": []}` outside the studio app, where there is no library.",
+      "access": "member"
+    },
+    "GET /api/v1/cast-library/{channel}/{cid}": {
+      "summary": "Get one character of the cast",
+      "description": "Answers a character with its current version, all versions, character data and sheet, a rig preview and a pending version if any, a newer rig if one exists, and the id of a redraw job in progress. 404 for an unknown channel or character, or outside the app (`no_library`).",
+      "access": "member"
+    },
+    "GET /api/v1/cast-library/{channel}/{cid}/{ver}/{name}": {
+      "summary": "Get a file of a character sheet",
+      "description": "Serves one file of a character's sheet for version `ver` (such as `v2` or `v2.preview`): a JPEG frame, an MP4 or `sheet.json`. Any other name or a missing file answers 404.",
+      "access": "member"
+    },
+    "POST /api/v1/cast-library/{channel}/{cid}/preview": {
+      "summary": "Preview a character on a newer rig",
+      "description": "Creates a redraw job that draws the character with `rig`, a locked rig version such as `ball@2`, and answers the job id. 422 `bad_rig` for any other rig; 409 when the AE bridge is not ready or the character is already being redrawn; a read-only token gets 403. No credit is used.",
+      "access": "member",
+      "claude": true
+    },
+    "POST /api/v1/cast-library/{channel}/{cid}/fix": {
+      "summary": "Redraw a character from notes",
+      "description": "Creates a redraw job from `notes` (1 to 10 notes of up to 2000 characters) and answers the job id. 422 for bad notes; 409 when the AE bridge is not ready or the character is already being redrawn; a read-only token gets 403. No credit is used.",
+      "access": "member",
+      "claude": true
+    },
+    "POST /api/v1/cast-library/{channel}/{cid}/update": {
+      "summary": "Adopt the rig preview as a new version",
+      "description": "Turns the latest rig preview of the character into its next version and answers the new version number `v`. 409 `app_only` outside the app, 404 for an unknown character, 422 `no_preview` when no preview has been made; a read-only token gets 403.",
+      "access": "member"
+    },
+    "POST /api/v1/cast-library/{channel}/{cid}/approve": {
+      "summary": "Approve the character's latest version",
+      "description": "Approves the character's latest (pending) version, recording the account's email, and answers the version number `v`. 409 `app_only` outside the app, 404 for an unknown character, 422 `nothing_to_approve` when the latest version is already approved; a read-only token gets 403.",
+      "access": "member"
+    }
+  }
+}

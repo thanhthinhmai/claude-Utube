@@ -1,0 +1,15 @@
+{
+  "tag": {"name": "Users", "description": "Accounts with their credits, usage and storage, and per-account credits and locking (owner only)."},
+  "operations": {
+    "GET /api/v1/admin/accounts": {
+      "summary": "List accounts",
+      "description": "Query `q` filters by part of the email. Answers up to 200 accounts, newest first, each with its public fields, own credit overrides (`quota_films`, `quota_learns`, null = studio default), this month's `quota`, `tokens_month` and `storage_mb`. 403 `forbidden` for non-owners.",
+      "access": "owner"
+    },
+    "PUT /api/v1/admin/accounts/{account_id}": {
+      "summary": "Change an account's credits or lock it",
+      "description": "Body: any of `quota_films`, `quota_learns` (0–1000), `use_default_films`, `use_default_learns` (back to the studio default) and `locked`. Locking stops every unfinished job of that account. Answers the updated account row. Errors: 404 `not_found`, 422 `invalid` when an owner tries to lock their own account.",
+      "access": "owner"
+    }
+  }
+}

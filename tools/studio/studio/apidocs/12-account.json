@@ -1,0 +1,10 @@
+{
+  "tag": {"name": "Account", "description": "Who you are signed in as, your monthly credits and the studio's limits."},
+  "operations": {
+    "GET /api/v1/me": {
+      "summary": "Show the signed-in account",
+      "description": "Answers the caller's `id`, `email`, `role`, `verified`, `locked` and `email_notify`, plus `quota` (films and learns used and allowed this month, `resets_at`), `limits` (longest film, most learn videos, upload size and length, rights text) and `ae.ready` (whether the desktop app's After Effects bridge can build right now, with a `message` when not). Changing or deleting the account (`PUT`/`DELETE /api/v1/me`) is browser-only: an API token gets 403 `token_forbidden`.",
+      "access": "member"
+    }
+  }
+}

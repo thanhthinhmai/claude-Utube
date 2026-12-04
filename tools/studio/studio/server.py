@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import APP_ID, VERSION, actions, aebridge, donesofar, filmsteps, gate, jobs, resources, reviews, store
+from . import APP_ID, VERSION, actions, aebridge, apidocs, donesofar, filmsteps, gate, jobs, resources, reviews, store
 from .resources import shotnotes
 from urllib.parse import urlsplit
 from .store import StudioError
@@ -81,7 +81,20 @@ def owner(request: Request):
 def create_app() -> FastAPI:
     online = store.mode() == "online"
     app = FastAPI(title="claude-Utube studio API", version=VERSION,
-                  openapi_url="/api/v1/openapi.json", docs_url="/api/v1/docs", redoc_url=None)
+                  openapi_url="/api/v1/openapi.json", docs_url=None, redoc_url=None)
+
+    @app.get("/api/v1/docs", include_in_schema=False)
+    def api_docs():
+        """The readable reference (specs/056): keeps the pasted token, links each operation, filters groups."""
+        return apidocs.page_html("/api/v1/openapi.json", app.title + " · API docs")
+
+    def openapi_written():
+        """The generated OpenAPI with the written docs of apidocs/ laid over it (specs/056)."""
+        if not app.openapi_schema:
+            from fastapi.openapi.utils import get_openapi
+            app.openapi_schema = apidocs.apply(get_openapi(title=app.title, version=app.version, routes=app.routes))
+        return app.openapi_schema
+    app.openapi = openapi_written
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -831,17 +844,15 @@ def create_app() -> FastAPI:
                 return app.openapi_schema
             from fastapi.openapi.utils import get_openapi
             from . import tokens
-            spec = get_openapi(title=app.title, version=app.version, routes=app.routes,
-                               description="Film Studio API. Send `Authorization: Bearer <token>` (make a token on your "
-                                           "account page). MCP server: /api/mcp.")
+            spec = get_openapi(title=app.title, version=app.version, routes=app.routes)
             for path in list(spec.get("paths", {})):
                 for method in list(spec["paths"][path]):
                     if tokens.is_forbidden(method, path):
                         del spec["paths"][path][method]
                 if not spec["paths"][path]:
                     del spec["paths"][path]
-            app.openapi_schema = spec
-            return spec
+            app.openapi_schema = apidocs.apply(spec)                  # the written docs (specs/056)
+            return app.openapi_schema
         app.openapi = openapi_for_tokens
         from starlette.routing import Route
         from . import mcp_server

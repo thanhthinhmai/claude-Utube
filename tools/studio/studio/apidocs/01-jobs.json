@@ -1,0 +1,77 @@
+{
+  "tag": {"name": "Jobs", "description": "Film, revision and learn jobs: order them, follow their steps, edit at review points, stop them."},
+  "operations": {
+    "GET /api/v1/jobs": {
+      "summary": "List jobs",
+      "description": "Lists jobs, newest first, with status, step, kind and links. Optional query params `status` and `kind` filter the list. Online, a member sees only their own jobs (the owner sees everyone's, with queue position and cost).",
+      "access": "member"
+    },
+    "POST /api/v1/jobs": {
+      "summary": "Order a film, revision or learn job",
+      "description": "Creates a job from `kind`: `film` (needs `style`, `idea`, `seconds`, or a `channel` whose profile fills them; optional `engine`, `reviews`, `topic`), a revision (`kind: film` with `revise_of` and a `note` of at least 3 characters), or `learn` (`source` `youtube` with `channel` and `rights_confirmed`, or `upload` with `uploads`). A film or revision uses one film credit and a learn job one learn credit (402 `quota_exceeded` when none are left, 409 `too_many_queued` past the open-job limit). With an API token the token must be allowed to spend (403 `spend_not_allowed`). An `Idempotency-Key` header makes a repeat with the same body return the first job (200, `Idempotent-Replayed: true`); the same key with a different body is refused with 409.",
+      "access": "member",
+      "paid": true
+    },
+    "GET /api/v1/jobs/{job_id}": {
+      "summary": "Get one job",
+      "description": "Answers the job with its log, links and its reviews (summary as HTML). Online it also carries `usage` (Claude calls and tokens of this job). Another member's job answers 404.",
+      "access": "member"
+    },
+    "GET /api/v1/jobs/{job_id}/done": {
+      "summary": "Show what a film job has made so far",
+      "description": "Summarises the parts of a film job already done: the film folder, steps and sections such as script lines and QC tiers. Answers an empty summary before the film folder exists; 404 when the job is not a film job.",
+      "access": "member"
+    },
+    "GET /api/v1/jobs/{job_id}/files/{path}": {
+      "summary": "Download a file of a film job",
+      "description": "Serves one file from the film job's folder by its relative `path` (paths outside the folder are refused). Sent with `Cache-Control: no-cache`; 404 when the job is not a film job, has no folder yet, or the file is missing.",
+      "access": "member"
+    },
+    "GET /api/v1/jobs/{job_id}/camera-ref/{path}": {
+      "summary": "Get a camera option's reference frame",
+      "description": "Serves a reference frame shown with a camera option at the Camera review point. Only files inside the style's or reference set's camera library are served; anything else, or a job without a film folder, answers 404.",
+      "access": "member"
+    },
+    "GET /api/v1/jobs/{job_id}/angles": {
+      "summary": "Get the shot-angle storyboard",
+      "description": "Answers the storyboard of shot angles for a film job: per scene the blocking map, the board and the shots in order. 404 when the job has no film folder yet; 409 `bad_blocking` when the film's `blocking.json` or angles cannot be read.",
+      "access": "member"
+    },
+    "GET /api/v1/jobs/{job_id}/angles-file/{path}": {
+      "summary": "Get a storyboard map, board or still",
+      "description": "Serves an image of the storyboard. Only files under the film's `angles/` or `camera/stills/` folders are served; anything else answers 404.",
+      "access": "member"
+    },
+    "GET /api/v1/jobs/{job_id}/steps": {
+      "summary": "Get the steps and review points of a film job",
+      "description": "Answers the film's steps with their status, the review points that are on, what each point would redo, and edit locks. Carries an `ETag`; send it back in `If-None-Match` to get 304 when nothing changed. 404 when the job is not a film job or has no film folder yet.",
+      "access": "member"
+    },
+    "POST /api/v1/jobs/{job_id}/actions": {
+      "summary": "Queue an edit at a review point",
+      "description": "Queues one edit of a film job (`point`, `op`, `args`, optional `base` fingerprint), for example rewording a script paragraph, choosing a camera option or adding a note. Edits run one at a time and answer 202 with the action `id` and `status`. 422 for an op that does not belong to the point or bad args, 409 `finished` once the job has ended, 429 past 30 edits a minute.",
+      "access": "member"
+    },
+    "GET /api/v1/jobs/{job_id}/actions/{aid}": {
+      "summary": "Get the result of an edit",
+      "description": "Answers one queued edit of the job with its status (`queued`, `running`, `done`, `failed`, `invalid`, `conflict`, `busy`) and output. 404 when the edit or the job is not found.",
+      "access": "member"
+    },
+    "PUT /api/v1/jobs/{job_id}/points": {
+      "summary": "Choose the review points of a film job",
+      "description": "Sets which review points the film stops at (`on`: a list such as `script`, `cast`, `camera`, `voice`, `animatic`, `mix`). Answers the points now on. 409 `point_locked` when a point cannot change any more, for example one already passed or waiting for a decision.",
+      "access": "member"
+    },
+    "POST /api/v1/jobs/{job_id}/stop": {
+      "summary": "Stop a job",
+      "description": "Stops the job and marks it `stopped` with the error \"Stopped by the customer\", then answers the job. Members can stop their own jobs; the owner can stop anyone's. Another member's job answers 404.",
+      "access": "member"
+    },
+    "POST /api/v1/jobs/{job_id}/cast/resend": {
+      "summary": "Send cast notes again after a failed redraw",
+      "description": "Reopens a film job that failed or was stopped during a cast redraw at the Cast step, so Claude redraws from the still-open notes. No new credit is used unless a studio failure had given it back, in which case it is taken again (402 `quota_exceeded` if none is left). 409 `not_allowed` when the job did not stop during a cast redraw, 422 `no_notes` when no notes are open.",
+      "access": "member",
+      "claude": true
+    }
+  }
+}

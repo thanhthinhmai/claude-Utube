@@ -1,0 +1,31 @@
+{
+  "tag": {"name": "Topics", "description": "Score topic ideas for a channel against YouTube numbers and pick the next one to make."},
+  "operations": {
+    "GET /api/v1/channels/{slug}/topics": {
+      "summary": "List a channel's topics",
+      "description": "Answers every scored topic (scores, total, verdict, evidence, status), the `queue` of topic numbers in making order, the `stale` ones (scored over 14 days ago) and `usage` with today's scored count and the daily limit. 404 for an unknown channel.",
+      "access": "member"
+    },
+    "POST /api/v1/channels/{slug}/topics/score": {
+      "summary": "Score topic ideas",
+      "description": "Queues a `topics` job that scores 1–20 `topics` (each 3–120 characters) on demand, heat, competition, overlap with films already made and fit; `suggest: true` also asks for suggested topics. Answers 201 with the job; no film credit is used. Errors: 422 `invalid`, 503 `youtube_not_ready` when the studio has no YouTube key, 429 `topics_limit` (with `retry_at`) past the daily topic limit.",
+      "access": "member",
+      "claude": true
+    },
+    "POST /api/v1/channels/{slug}/topics/{n}/type": {
+      "summary": "Set a topic's type",
+      "description": "Sets topic `n`'s `type` to one of `explainer`, `comparison`, `list`, `true story`, `q&a`, `other` and answers the topic. The take rule uses types to avoid three films of the same type in a row. 422 `invalid` for an unknown type or topic number.",
+      "access": "member"
+    },
+    "POST /api/v1/channels/{slug}/topics/{n}/fit": {
+      "summary": "Set a topic's fit by hand",
+      "description": "Overrides topic `n`'s fit with `score`, a whole number 0–10, marked as set by hand; the total and verdict are recomputed from the stored numbers. Answers the topic. 422 `invalid` for a bad score or unknown topic number.",
+      "access": "member"
+    },
+    "POST /api/v1/channels/{slug}/topics/take": {
+      "summary": "Preview the next topic to make",
+      "description": "A dry run that answers the next queued topic and the ones `skipped` with reasons (same type as the last two films, or stale unless `allow_stale: true`). Nothing is saved: the topic becomes in progress only when a film is made with it. 409 `none_left` (with `skipped`) when no topic can be taken.",
+      "access": "member"
+    }
+  }
+}

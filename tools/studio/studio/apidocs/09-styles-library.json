@@ -1,0 +1,40 @@
+{
+  "tag": {"name": "Styles & library", "description": "Your own learned styles (my-styles) and the read-only style library."},
+  "operations": {
+    "GET /api/v1/styles": {
+      "summary": "List your saved styles",
+      "description": "Answers `{styles: [...]}`: each saved style's `style.json` fields plus `slug`, `has_styleframe` and `based_on_in_library`. In online mode each person sees only their own styles.",
+      "access": "member"
+    },
+    "GET /api/v1/styles/{slug}": {
+      "summary": "Get one saved style",
+      "description": "Answers the style's metadata plus `style_html` and `evidence_html`, its STYLE.md and EVIDENCE.md rendered to HTML (raw HTML in them is escaped). 404 `not_found` when there is no such style.",
+      "access": "member"
+    },
+    "DELETE /api/v1/styles/{slug}": {
+      "summary": "Delete a saved style",
+      "description": "Deletes the style's folder and its line in the styles catalog, answering 204. 404 `not_found` for an unknown style; 409 `in_use` while one of your unfinished jobs uses it.",
+      "access": "member"
+    },
+    "GET /api/v1/styles/{slug}/styleframe": {
+      "summary": "Get a style's styleframe image",
+      "description": "Answers the style's proof frame drawn in code, as a JPEG. 404 `not_found` when the style has no styleframe.",
+      "access": "member"
+    },
+    "GET /api/v1/library": {
+      "summary": "List the style library",
+      "description": "Answers the pinned style library: `installed`, `version` (short commit), `styles` with their number, names, sample film and use counts, `groups` by category, poster counts and `skipped` entries. When the library is not installed it answers `installed: false` with empty lists.",
+      "access": "member"
+    },
+    "GET /api/v1/library/styles/{slug}": {
+      "summary": "Get one library style",
+      "description": "Answers one library style's entry plus `style_html`, its STYLE.md rendered to HTML. 404 `not_found` when the library has no such style.",
+      "access": "member"
+    },
+    "GET /api/v1/library/styles/{slug}/poster": {
+      "summary": "Get a library style's poster",
+      "description": "Answers the library style's poster as a JPEG, cacheable for a day. 404 `not_found` for an unknown style or a missing poster.",
+      "access": "member"
+    }
+  }
+}

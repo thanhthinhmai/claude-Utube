@@ -1,0 +1,55 @@
+{
+  "tag": {"name": "Owner settings", "description": "Studio-wide settings, outside service keys, usage and worker health (owner only)."},
+  "operations": {
+    "GET /api/v1/admin/settings": {
+      "summary": "Read the studio settings",
+      "description": "Answers every studio setting (default monthly credits, film and upload limits, concurrency, review timeout, model, price table, YouTube daily units, topics per day, Claude order), the allowed `models`, whether a YouTube key is set with its last 4 characters and today's YouTube units, and the ElevenLabs key status. Keys themselves are never answered. 403 `forbidden` for non-owners.",
+      "access": "owner"
+    },
+    "PUT /api/v1/admin/settings": {
+      "summary": "Change studio settings",
+      "description": "Body: a JSON object with only the settings to change (e.g. `film_max_seconds`, `concurrency`, `model`, `price_table`). Each value is checked against its allowed range; answers the full settings after saving. 422 `invalid` for an unknown setting, a value out of range, a model not allowed or missing from the price table, or a body that is not an object.",
+      "access": "owner"
+    },
+    "PUT /api/v1/admin/youtube-key": {
+      "summary": "Save the YouTube Data API key",
+      "description": "Body `{key}`. Tries the key with one 1-unit YouTube call, then saves it for topic search; answers `{set: true, last4}` and never the key. 422 `youtube_key_invalid` when YouTube refuses it (the key is redacted from the message).",
+      "access": "owner"
+    },
+    "DELETE /api/v1/admin/youtube-key": {
+      "summary": "Remove the YouTube key",
+      "description": "Deletes the saved YouTube Data API key so topic search stops using it. Answers 204 with no body, also when no key was set.",
+      "access": "owner"
+    },
+    "PUT /api/v1/admin/elevenlabs-key": {
+      "summary": "Save the ElevenLabs key",
+      "description": "Body `{key, model?}`. Tries the key with one subscription call, then stores it encrypted with the voice model (default model when omitted). Answers the key status (`set`, `last4`, `model`, `tier`, characters `left`/`limit`, `reset_at`, `status`), never the key. 422 `elevenlabs_key_invalid` for a refused key; 502 `elevenlabs_quota` or `elevenlabs_error` when ElevenLabs fails.",
+      "access": "owner"
+    },
+    "DELETE /api/v1/admin/elevenlabs-key": {
+      "summary": "Remove the ElevenLabs key",
+      "description": "Deletes the stored ElevenLabs key and its saved status, so voice steps can no longer call ElevenLabs. Answers 204 with no body.",
+      "access": "owner"
+    },
+    "POST /api/v1/admin/elevenlabs-key/test": {
+      "summary": "Check the saved ElevenLabs key again",
+      "description": "Calls ElevenLabs once with the saved key and records the result. Answers the key status, whose `status` is `ok`, `invalid` or `quota` (characters used up); with no key saved it answers `set: false` and `status: \"none\"`.",
+      "access": "owner"
+    },
+    "PUT /api/v1/admin/elevenlabs-model": {
+      "summary": "Change the ElevenLabs voice model",
+      "description": "Body `{model}` (lowercase letters, digits, `_ . -`, e.g. `eleven_v3`). Saves the model next to the stored key and answers the key status. Without a saved key nothing is stored. 422 `invalid` for a malformed model id.",
+      "access": "owner"
+    },
+    "GET /api/v1/admin/usage": {
+      "summary": "Show Claude usage over a date range",
+      "description": "Query `from` and `to` (`YYYY-MM-DD`, Vietnam days, at most 366 days; default the last 30 days). Answers calls, tokens, distinct jobs and USD (only for calls through the API key) per day, per member and per Claude account (`via`), tiles for today, 7 and 30 days, a per-day series split by account, totals and total storage in MB. 422 `invalid` for bad dates or a range that is too long or reversed.",
+      "access": "owner"
+    },
+    "GET /api/v1/admin/worker": {
+      "summary": "Show worker health and recent jobs",
+      "description": "Answers each worker process seen in the last 10 minutes (`running`, or `not_responding` after 30 s without a heartbeat, with what it is busy with), counts of queued, running, waiting-for-review and waiting-for-Claude jobs, the 20 most recently updated jobs of everyone (with owner email and a short error), and the render mode set by the desktop host.",
+      "access": "owner"
+    }
+  }
+}
