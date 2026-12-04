@@ -171,9 +171,13 @@ def cmd_build(a) -> int:
 
 
 def _raw_current(doc: dict) -> bool:
-    """The raw video is from the same kit and film as now (last render or fix): qc frames can be cut from it."""
+    """The raw video's picture is the film's picture now (last render or fix): qc frames can be cut from it. specs/054:
+    the picture keys (kit, shared code, shot list and lengths, each shot's code), not the sound."""
     raw, rec = F.raw(doc), F.build_record(doc)
-    return raw.is_file() and rec.get("kind") in ("render", "fix") and all(rec.get(k) == v for k, v in F.hashes(doc).items())
+    if not raw.is_file() or rec.get("kind") not in ("render", "fix") or (rec.get("scale") or 1) != 1:
+        return False
+    return (rec.get("kit_hash") == F.hashes(doc)["kit_hash"] and rec.get("reuse_key") == F.reuse_key(doc)
+            and rec.get("segments_key") == F.segments_key(doc) and rec.get("shot_hashes") == F.shot_hashes(doc))
 
 
 def cmd_state(a) -> int:

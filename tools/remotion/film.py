@@ -133,24 +133,98 @@ def kit_hashes() -> dict:
     return {str(f.relative_to(KIT)): _hash_files([f]) for f in kit_files()}
 
 
+CORE_CODE = ("shots.tsx", "index.tsx", "parts.tsx")      # parts/index: shared; shots: one block per shot
+
+
+def code_files(doc: dict) -> list:
+    """specs/054: every .ts/.tsx of the film's episode/ (helper files such as kinds.tsx, inserts.tsx included)."""
+    ep = doc["dir"] / "episode"
+    return sorted(f for f in ep.iterdir() if f.is_file() and f.suffix in (".ts", ".tsx")) if ep.is_dir() else []
+
+
 def hashes(doc: dict) -> dict:
     ep = doc["dir"] / "episode"
-    return {"kit_hash": _hash_files(kit_files()),
-            "film_hash": _hash_files([ep / f for f in FILM_FILES if (ep / f).is_file()])}
+    data = [ep / f for f in FILM_FILES if f.endswith(".json") and (ep / f).is_file()]
+    return {"kit_hash": _hash_files(kit_files()), "film_hash": _hash_files(code_files(doc) + data)}
+
+
+_TOP = re.compile(r"^[A-Za-z@]", re.M)
+_DECL = re.compile(r"^(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?"
+                   r"(?:const|let|var|function\*?|type|interface|class|enum)\s+([A-Za-z_$][\w$]*)")
+
+
+def _split_top(src: str) -> tuple:
+    """([(name, text)] top-level declarations, [other top-level text]) of a TS file: a block starts at a column-0 line
+    that begins with a letter and runs to the next one (comments and closing lines stay with the block above)."""
+    starts = [m.start() for m in _TOP.finditer(src)]
+    head = src[:starts[0]] if starts else src
+    decls, other = [], [head] if head.strip() else []
+    for i, a in enumerate(starts):
+        block = src[a:starts[i + 1] if i + 1 < len(starts) else len(src)]
+        m = _DECL.match(block)
+        if m:
+            decls.append((m.group(1), block))
+        else:
+            other.append(block)
+    return decls, other
+
+
+_COMMENTS = re.compile(r"/\*.*?\*/|^[ \t]*//[^\n]*", re.S | re.M)
+
+
+def _words(text: str, names) -> set:
+    """Declared names used in a block; whole-line // comments and /* */ comments do not count (a section header
+    such as `// kind: macro inserts` would tie every shot of the declaration above it to `macro`)."""
+    text = _COMMENTS.sub("", text)
+    return {n for n in names if re.search(r"(?<![\w$])" + re.escape(n) + r"(?![\w$])", text)}
+
+
+def helpers(doc: dict) -> dict:
+    """specs/054: the film's helper files (every episode/*.ts(x) but shots, index, parts) by top-level declaration.
+    {"decls": {name: hash}, "deps": {name: names it uses}, "shared": text whose change touches every shot}."""
+    blocks, shared = {}, []
+    for f in code_files(doc):
+        if f.name in CORE_CODE:
+            continue
+        decls, other = _split_top(f.read_text(encoding="utf-8"))
+        shared.append(f"== {f.name}\n" + "".join(other))
+        for name, text in decls:
+            if name in blocks:                       # declared twice: the whole film depends on both
+                shared.append(f"== {f.name} {name}\n{text}")
+            blocks[name] = blocks.get(name, "") + text
+    names = sorted(blocks)
+    shared.append("names " + " ".join(names))
+    deps = {n: _words(t, names) - {n} for n, t in blocks.items()}
+    return {"decls": {n: hashlib.sha256(t.encode()).hexdigest()[:12] for n, t in blocks.items()},
+            "deps": deps, "shared": "\n".join(shared)}
+
+
+def _reach(text: str, h: dict) -> list:
+    todo, seen = list(_words(text, h["decls"])), set()
+    while todo:
+        n = todo.pop()
+        if n not in seen:
+            seen.add(n)
+            todo += list(h["deps"].get(n, ()))
+    return sorted(seen)
 
 
 def shot_hashes(doc: dict) -> dict:
-    """Hash of each shot's source in shots.tsx: `export const S12 … ` up to the next export (FR-011)."""
+    """Hash of each shot's source in shots.tsx (`export const S12 … ` up to the next export, FR-011) and, specs/054,
+    of the helper declarations that source reaches."""
     p = doc["dir"] / "episode" / "shots.tsx"
     if not p.is_file():
         return {}
     src = p.read_text(encoding="utf-8")
     pat = re.compile(r"^export const (S[0-9]{1,3}[a-z]?)\b", re.M)
     hits = list(pat.finditer(src))
+    h = helpers(doc)
     out = {}
     for i, m in enumerate(hits):
         end = hits[i + 1].start() if i + 1 < len(hits) else len(src)
-        out[m.group(1)] = hashlib.sha256(src[m.start():end].encode()).hexdigest()[:12]
+        block = src[m.start():end]
+        dep = "".join(f"|{n}:{h['decls'][n]}" for n in _reach(block, h))
+        out[m.group(1)] = hashlib.sha256((block + dep).encode()).hexdigest()[:12]
     return out
 
 
@@ -192,6 +266,7 @@ def reuse_key(doc: dict) -> str:
     h.update(b"shots.tsx\0" + src[:m.start() if m else len(src)].encode() + b"\0")
     h.update(b"timeline\0" + _json_without(ep / "timeline.json", "audio") + b"\0")
     h.update(b"episode\0" + _json_without(ep / "episode.json", "sound") + b"\0")
+    h.update(b"helpers\0" + helpers(doc)["shared"].encode() + b"\0")      # specs/054
     return h.hexdigest()[:16]
 
 
@@ -200,10 +275,8 @@ _AUDIO_IN_CODE = re.compile(r"<Audio\b|\bAudio\b[^;]*from\s+['\"]remotion['\"]")
 
 def audio_cacheable(doc: dict) -> bool:
     """False when the film's own code may play sound (an <Audio> in a shot): then its sound is always made again."""
-    ep = doc["dir"] / "episode"
-    for name in ("index.tsx", "parts.tsx", "shots.tsx"):
-        f = ep / name
-        if f.is_file() and _AUDIO_IN_CODE.search(f.read_text(encoding="utf-8")):
+    for f in code_files(doc):                         # specs/054: helper files too
+        if _AUDIO_IN_CODE.search(f.read_text(encoding="utf-8")):
             return False
     return True
 
