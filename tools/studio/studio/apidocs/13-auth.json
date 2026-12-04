@@ -1,0 +1,45 @@
+{
+  "tag": {"name": "Auth", "description": "First-visit setup, signing in and out with a session cookie, and password reset links."},
+  "operations": {
+    "POST /api/v1/auth/signup": {
+      "summary": "Sign up (closed)",
+      "description": "Public sign-up is closed: this always answers 403 `signup_closed`. The studio owner adds people in Settings → Users instead.",
+      "access": "public"
+    },
+    "GET /api/v1/auth/setup": {
+      "summary": "Check whether the studio needs an owner",
+      "description": "Answers `{\"needed\": true}` while the studio has no owner (admin) account yet, so the first visit can show the setup form; `false` afterwards.",
+      "access": "public"
+    },
+    "POST /api/v1/auth/setup": {
+      "summary": "Create the first owner account",
+      "description": "Body `{email, password}`. Creates the studio's first owner, verified, and signs them in with a session cookie; answers 201 `{email, role: \"admin\"}`. If that email already has an account with the same password, it is promoted to owner. Errors: 409 `already_set_up` once an owner exists, 409 `email_taken_password` for an existing email with another password, 422 `invalid` or `weak_password`, 429 `rate_limited`.",
+      "access": "public"
+    },
+    "POST /api/v1/auth/verify": {
+      "summary": "Verify an email address",
+      "description": "Body `{token}` from the verification link. Marks the account's email as verified and answers `{\"verified\": true}`. Errors: 404 `not_found` for an unknown link, 410 `token_expired` when it was already used or has expired.",
+      "access": "public"
+    },
+    "POST /api/v1/auth/login": {
+      "summary": "Sign in",
+      "description": "Body `{email, password}`. Sets an HTTP-only session cookie valid for 30 days and answers `{\"ok\": true}`. A wrong email and a wrong password give the same 401 `bad_login`; 403 `locked` for a locked account; 429 `rate_limited` (with `Retry-After`) after too many tries per email or address. Agents should use an API token rather than this cookie.",
+      "access": "public"
+    },
+    "POST /api/v1/auth/logout": {
+      "summary": "Sign out",
+      "description": "Ends the session named by the session cookie (if any), clears the cookie and answers 204 with no body. Calling it without a session is harmless.",
+      "access": "public"
+    },
+    "POST /api/v1/auth/forgot": {
+      "summary": "Ask for a password reset email",
+      "description": "Body `{email}`. If the email has an account, a reset link is emailed. Always answers 202 `{\"ok\": true}`, so it never tells whether an account exists; 429 `rate_limited` after too many requests for one email.",
+      "access": "public"
+    },
+    "POST /api/v1/auth/reset": {
+      "summary": "Set a new password from a reset link",
+      "description": "Body `{token, password}`. Sets the new password, uses up the link and signs the account out everywhere; answers `{\"ok\": true}`. Errors: 422 `weak_password`, 404 `not_found` for an unknown link, 410 `token_expired` when used or expired.",
+      "access": "public"
+    }
+  }
+}

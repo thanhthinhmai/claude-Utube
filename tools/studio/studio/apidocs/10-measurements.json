@@ -1,0 +1,30 @@
+{
+  "tag": {"name": "Measurements", "description": "Reference sets from style learning: per-video measurements, contact sheets and proof frames."},
+  "operations": {
+    "GET /api/v1/sets": {
+      "summary": "List reference sets",
+      "description": "Answers `{sets: [...]}` with each reference set's name, number of videos, how many are measured and whether its media was removed. In online mode each person sees only their own sets.",
+      "access": "member"
+    },
+    "GET /api/v1/sets/{name}": {
+      "summary": "Get a reference set's measurements",
+      "description": "Answers the set's creation time, the measured `summary`, per-video numbers (orientation, duration, fps, cuts per minute, still ratio, shot length, palette, audio, speech, state) and the proof `compare` result. 404 `not_found` for an unknown set.",
+      "access": "member"
+    },
+    "GET /api/v1/sets/{name}/sheets": {
+      "summary": "List a set's contact sheets",
+      "description": "Answers `{removed, sheets}` where `sheets` maps each video id to its contact-sheet file names; `removed: true` when no sheets are left. 404 for an unknown set.",
+      "access": "member"
+    },
+    "GET /api/v1/sets/{name}/sheets/{file}": {
+      "summary": "Get one contact sheet",
+      "description": "Answers a contact-sheet JPEG named like `v01_0001.jpg`. 400 `bad_name` for any other file name, 404 `not_found` when it does not exist.",
+      "access": "member"
+    },
+    "GET /api/v1/sets/{name}/proof/{file}": {
+      "summary": "Get one proof frame",
+      "description": "Answers a proof JPEG from the set's style proof: `ref.jpg` or an `ours_r<n>_<score>.jpg` round. 400 `bad_name` for any other file name, 404 `not_found` when it does not exist.",
+      "access": "member"
+    }
+  }
+}

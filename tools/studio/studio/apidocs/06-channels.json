@@ -1,0 +1,50 @@
+{
+  "tag": {"name": "Channels", "description": "Channel profiles: niche, audience, style, voice, rules, decisions and reference channels."},
+  "operations": {
+    "GET /api/v1/channels": {
+      "summary": "List channels",
+      "description": "Lists your channels with `slug`, `name`, `language`, `seconds`, `style` and the counts `lessons_active` and `lessons_draft`. In online mode each person sees only their own channels.",
+      "access": "member"
+    },
+    "POST /api/v1/channels": {
+      "summary": "Create a channel",
+      "description": "Creates a channel from a profile (`slug`, `name`, `niche`, `audience`, `language`, `seconds` 5–900, `style`, `voice`, `speed` 0.5–2.0, title and thumbnail rules, `hashtags` ≤ 5, `banned` ≤ 50, `reviews`). Answers 201 with the saved channel. Errors: 422 `invalid` lists every bad field (unknown style or voice included), 409 `exists` for a taken slug, 409 `limit` past 20 channels.",
+      "access": "member"
+    },
+    "GET /api/v1/channels/{slug}": {
+      "summary": "Get one channel",
+      "description": "Answers the full channel profile plus its `lessons` list (draft, active and retired). 404 `not_found` when there is no such channel.",
+      "access": "member"
+    },
+    "PUT /api/v1/channels/{slug}": {
+      "summary": "Update a channel",
+      "description": "Changes only the fields you send (the `slug` cannot change); the whole profile is validated again before saving. Sending `reviews` marks the cast, camera and animatic review choices as made, so a review left out stays off. 404 for an unknown channel, 422 `invalid` with the bad fields.",
+      "access": "member"
+    },
+    "GET /api/v1/channels/{slug}/voice": {
+      "summary": "Get the channel's voices",
+      "description": "Answers the channel's narrator and the voices of each side-part role (`boy`, `girl`, `woman`, `man`, `old_man`, `old_woman`), with defaults where nothing is chosen. Also answers `roles_order` and `voice_rows`, the Kokoro and ElevenLabs catalog for voice pickers. 404 for an unknown channel.",
+      "access": "member"
+    },
+    "PUT /api/v1/channels/{slug}/voice": {
+      "summary": "Set the narrator or a role's voices",
+      "description": "Send `narrator` to set and approve the narrator voice (stamped with who approved it), and/or `role` with `settings` (1–6 voice settings) to set that role's voices. Answers the channel's voices as GET does. 422 `invalid` for an unknown role, an empty list or a bad voice setting; 404 for an unknown channel.",
+      "access": "member"
+    },
+    "POST /api/v1/channels/{slug}/decisions": {
+      "summary": "Record a channel decision",
+      "description": "Adds `{date: today, text}` to the channel's decisions (`text` 1–300 characters, at most 100 decisions) and answers 201 with the saved channel. 404 for an unknown channel, 422 `invalid` past the limits.",
+      "access": "member"
+    },
+    "GET /api/v1/channels/{slug}/references": {
+      "summary": "List reference channels",
+      "description": "Answers `{channels: [{id, title, added}]}`: the YouTube channels whose videos are checked when topics are scored. 404 for an unknown channel.",
+      "access": "member"
+    },
+    "PUT /api/v1/channels/{slug}/references": {
+      "summary": "Replace reference channels",
+      "description": "Replaces the list with `channels`, up to 10 YouTube channel ids (`UC` + 22 characters); duplicates are dropped and entries already known keep their title and date. Answers the saved list. 422 `invalid` for a bad id or more than 10.",
+      "access": "member"
+    }
+  }
+}

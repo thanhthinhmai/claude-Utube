@@ -1,0 +1,20 @@
+{
+  "tag": {"name": "System", "description": "Health check, the live event stream and the terms page."},
+  "operations": {
+    "GET /api/v1/health": {
+      "summary": "Check the studio is up",
+      "description": "Answers `{ok: true, version, app, mode}` with `mode` `online` or `local`; in local mode also the project `root`. Needs no sign-in and still answers while the desktop license is locked, so it is safe for health probes.",
+      "access": "public"
+    },
+    "GET /api/v1/events": {
+      "summary": "Stream live updates (server-sent events)",
+      "description": "A `text/event-stream` that pushes `job.updated`, `review.created`, `review.decided` and `film.updated` events, each with `data: {\"id\": …}`, for the caller's own jobs, reviews and films (everything in local mode). Query `interval` (seconds, 0.05–5, default 1) sets how often changes are checked; a `: ping` comment is sent after 15 s of quiet. Fetch the changed item by its id to see what changed.",
+      "access": "member"
+    },
+    "GET /terms": {
+      "summary": "Show the terms of use",
+      "description": "An HTML page with the studio's terms of use and content policy, written by the studio owner (a placeholder when none is written). Online mode only; needs no sign-in.",
+      "access": "public"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "tag": {
+    "name": "Uploads & downloads",
+    "description": "Upload reference videos and make one-time links so agents move files without the token."
+  },
+  "operations": {
+    "POST /api/v1/uploads": {
+      "summary": "Upload a reference video",
+      "description": "Takes one video as multipart `file` (mp4, mov, mkv, webm, m4v or avi) and answers 201 with `upload_id` and `seconds`, for use by a learn job. The file is never served back. Errors: 413 `too_large` past the size limit, 422 `bad_video` for another type or an unreadable video, 422 `too_long` past the length limit.",
+      "access": "member"
+    },
+    "POST /api/v1/uploads/tickets": {
+      "summary": "Make a one-time upload link",
+      "description": "From `filename` and `size_bytes`, answers 201 with `upload_url`, `expires_at` (30 minutes) and a ready `curl -T` line, so an agent can upload one video without the token in its shell. 422 `bad_video` for a non-video name, 413 `too_large` past the size limit.",
+      "access": "member"
+    },
+    "PUT /api/v1/uploads/t/{secret}": {
+      "summary": "Upload a video through a link",
+      "description": "Takes the video as the raw request body; the secret in the URL is the key, no cookie or token. The link works once, within 30 minutes, and accepts at most the declared size plus 1 MB. Answers 201 with `upload_id` and `seconds`. 404 `not_found` for a wrong, used or expired link; 413, 422 as for direct uploads.",
+      "access": "link"
+    },
+    "POST /api/v1/films/{name}/tickets": {
+      "summary": "Make a one-time download link",
+      "description": "Answers 201 with `download_url`, `expires_at` (30 minutes) and a ready `curl -o` line to download your finished film's video once without the token. 404 `not_found` unless the film is yours and has a finished video.",
+      "access": "member"
+    },
+    "GET /api/v1/films/t/{secret}": {
+      "summary": "Download a film by one-time link",
+      "description": "The URL returned by `POST /api/v1/films/{name}/tickets`. Sends the film's video as `<name>.mp4` with no cookie and no token: the secret in the path is the key. Works once, within 30 minutes; a used, expired or unknown secret answers 404.",
+      "access": "link"
+    }
+  }
+}

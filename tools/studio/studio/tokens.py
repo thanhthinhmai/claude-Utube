@@ -22,7 +22,7 @@ TICKET_MINUTES = 30
 IDEMPOTENCY_HOURS = 24
 BLOCKED = ("forbidden", "token_forbidden", "no_spend", "rate_limit")
 # Paths no token may use, with any method (FR-213); matched against the path without the /api/v1 prefix
-FORBIDDEN = ("/me/tokens", "/admin/tokens", "/admin/users", "/admin/claude")
+FORBIDDEN = ("/me/tokens", "/admin/tokens", "/admin/users", "/admin/accounts", "/admin/claude")   # accounts: specs/056
 FORBIDDEN_EXACT = {("PUT", "/me"), ("DELETE", "/me")}
 
 

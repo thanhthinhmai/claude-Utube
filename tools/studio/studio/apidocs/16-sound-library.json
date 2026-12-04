@@ -1,0 +1,45 @@
+{
+  "tag": {"name": "Sound library", "description": "The studio's local sound library (Sonniss folders, Freesound CC0, own sounds): folders, index, key, search and preview."},
+  "operations": {
+    "GET /api/v1/admin/sound": {
+      "summary": "Show the sound library",
+      "description": "Answers the library folders (`roots`), sound counts per source, broken entries, the state of the background index (`running`, last result, error) and the Freesound key status (`set`, `last4`, `status`), never the key. 403 `forbidden` for non-owners.",
+      "access": "owner"
+    },
+    "POST /api/v1/admin/sound": {
+      "summary": "Add a sound folder",
+      "description": "Body `{path}`: a folder on the studio machine (a Sonniss pack). Adds it to the library and starts indexing in the background (file names and text only); answers the library state. 422 `sound_folder_not_found` for a missing folder, 422 `sound_folder_forbidden` for a folder that may not be used.",
+      "access": "owner"
+    },
+    "DELETE /api/v1/admin/sound": {
+      "summary": "Remove a sound folder",
+      "description": "Query `path`: the folder to drop from the library. Removes it, starts a background re-index and answers the library state. The files on disk are not deleted.",
+      "access": "owner"
+    },
+    "POST /api/v1/admin/sound/index": {
+      "summary": "Re-index the sound library",
+      "description": "Starts indexing every library folder again in the background (does nothing new if an index is already running) and answers the library state at once; poll `GET /api/v1/admin/sound` to see `index.running` end.",
+      "access": "owner"
+    },
+    "PUT /api/v1/admin/sound/freesound-key": {
+      "summary": "Save the Freesound key",
+      "description": "Body `{key}`. Tries the key with one Freesound search, then stores it encrypted; it is used to fetch CC0 sounds when the library has few good hits. Answers the key status, never the key. 422 `freesound_key_invalid` for a refused key, 502 `freesound_error` when Freesound fails.",
+      "access": "owner"
+    },
+    "DELETE /api/v1/admin/sound/freesound-key": {
+      "summary": "Remove the Freesound key",
+      "description": "Deletes the stored Freesound key, so searches no longer fetch new CC0 sounds from Freesound. Answers 204 with no body.",
+      "access": "owner"
+    },
+    "GET /api/v1/sound/search": {
+      "summary": "Search the sound library",
+      "description": "Query `q` (required, up to 120 characters). Answers `results`: up to 12 sounds, best first, each with `id`, `name`, `category`, `duration`, `source`, `credit`, `license` and `cover`. When the library has few good hits and a Freesound key is set, CC0 sounds are fetched first. The owner (and the local project UI) sees every source; other members only CC0 sounds. 422 `invalid` for an empty `q`.",
+      "access": "member"
+    },
+    "GET /api/v1/sound/preview/{entry}": {
+      "summary": "Play a library sound",
+      "description": "Streams the audio of one library sound by its `id`, cut to the first 30 s for longer sounds (WAV), otherwise the original file. Sonniss sounds play only for the owner (and in the local project UI). Errors: 403 `sound_scope` for a sound outside your scope, 404 `sound_not_found` when the entry or its file is gone.",
+      "access": "member"
+    }
+  }
+}

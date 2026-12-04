@@ -165,10 +165,11 @@ def build(app, auth: str, role: str, ip: str = "127.0.0.1") -> MCPServer:
     def spec() -> dict:
         return app.openapi()
 
-    @server.tool(description="List the studio's API operations usable with this token (method, path, summary).")
+    @server.tool(description="List the studio's API operations usable with this token (group, method, path, summary; "
+                             "[Paid] marks credit-using calls). describe_operation gives the full description.")
     async def list_operations(query: str = "") -> dict:
         q = query.lower().strip()
-        ops = [{"method": m.upper(), "path": p, "summary": op.get("summary", "")}
+        ops = [{"group": (op.get("tags") or [""])[0], "method": m.upper(), "path": p, "summary": op.get("summary", "")}
                for p, item in spec().get("paths", {}).items() for m, op in item.items()]
         return {"operations": [o for o in ops if not q or q in json.dumps(o).lower()]}
 

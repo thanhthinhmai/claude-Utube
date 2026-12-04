@@ -1,0 +1,80 @@
+{
+  "tag": {
+    "name": "Films",
+    "description": "Finished films: video, shots, poster, subtitles, publish pack, and fixing them with Claude."
+  },
+  "operations": {
+    "GET /api/v1/films": {
+      "summary": "List films",
+      "description": "Lists the films in the studio (online: the caller's own films), each with `name`, `engine` and whether it has a video, poster, subtitles, shots, a previous version, or is rendering.",
+      "access": "member"
+    },
+    "GET /api/v1/films/{name}": {
+      "summary": "Get one film",
+      "description": "Answers the film summary plus its credits, treatment as HTML and QC tiers with open problems. After Effects and Remotion films also carry the fix run in progress (`lot`) and whether they can be built now (`ae_ready`, `ae_message`). 404 when there is no such film.",
+      "access": "member"
+    },
+    "DELETE /api/v1/films/{name}": {
+      "summary": "Delete a film",
+      "description": "Deletes the film's folder and everything in it, answering 204. 404 when there is no such film; 409 `in_use` while one of your unfinished jobs still uses it.",
+      "access": "member"
+    },
+    "GET /api/v1/films/{name}/video": {
+      "summary": "Stream the film's video",
+      "description": "Serves the film's MP4. With the `prev` query param it serves the one previous video kept when the film was replaced. 404 when the video (or the previous one) does not exist.",
+      "access": "member"
+    },
+    "GET /api/v1/films/{name}/shots": {
+      "summary": "List the film's shots",
+      "description": "Answers the film's shots with their times, whether the list is valid, a `video_stamp`, and the state of the shot thumbnails. With `prev` it answers the shots of the previous video (no thumbnails). 400 for a bad film name, 404 when there is no such film.",
+      "access": "member"
+    },
+    "GET /api/v1/films/{name}/shots/thumbs/{n}/{which}.jpg": {
+      "summary": "Get a shot thumbnail",
+      "description": "Serves a JPEG thumbnail of shot `n`; `which` (`a`, `b` or `c`) picks the frame of the shot. Answers 202 `{\"status\": \"building\"}` while thumbnails are still being cut, and 404 when the image cannot be made.",
+      "access": "member"
+    },
+    "GET /api/v1/films/{name}/poster": {
+      "summary": "Get the film's poster",
+      "description": "Serves the film's `poster.jpg` as JPEG. 404 when the film has no poster.",
+      "access": "member"
+    },
+    "GET /api/v1/films/{name}/subtitles.vtt": {
+      "summary": "Get the film's subtitles as WebVTT",
+      "description": "Converts the film's SRT subtitles to WebVTT and serves them as `text/vtt`. 404 when the film has no subtitles.",
+      "access": "member"
+    },
+    "POST /api/v1/films/{name}/fix": {
+      "summary": "Fix a film's notes with Claude",
+      "description": "\"Fix with Claude\": creates a fix job for up to 10 of the film's open shot notes, in film order, and answers the job id, the notes taken and how many are left. Only After Effects and Remotion films (422 `not_ae`), only in the app (409 `app_only`), and for After Effects films only while the desktop app's AE bridge is ready (409). No credit is used; a read-only token gets 403.",
+      "access": "member",
+      "claude": true
+    },
+    "POST /api/v1/films/{name}/animatic/fix": {
+      "summary": "Send animatic notes to Claude",
+      "description": "Creates a fix job for the open notes on an After Effects film's animatic draft and answers the job id, shots and notes. 422 `not_ae` for other films or `no_notes` when nothing is open; 409 `app_only` outside the app, `ae_unavailable` when the AE bridge is not ready, `in_progress` when the animatic is already being fixed. No credit is used.",
+      "access": "member",
+      "claude": true
+    },
+    "GET /api/v1/films/{name}/publish": {
+      "summary": "Get the film's publish pack",
+      "description": "Answers the publish pack: title options with their thumbnails, the description, the subtitles file, the file list and the publish check (`pass`, `problems`). 404 when the film has no publish pack.",
+      "access": "member"
+    },
+    "GET /api/v1/films/{name}/publish.zip": {
+      "summary": "Download the publish pack as ZIP",
+      "description": "Serves all files of the publish pack in one ZIP, named `<film>-publish.zip`. 404 when the film has no publish pack.",
+      "access": "member"
+    },
+    "GET /api/v1/films/{name}/publish/{file}": {
+      "summary": "Download one publish pack file",
+      "description": "Serves one file of the publish pack: a thumbnail (PNG or JPEG), Markdown text or the SRT subtitles (as a download named `<film>.srt`). Only the pack's known file names are served; anything else answers 404.",
+      "access": "member"
+    },
+    "GET /api/v1/films/{name}/download": {
+      "summary": "Download a film's video",
+      "description": "Sends the finished film's `master` video as an MP4 attachment named `<name>.mp4`. Needs the token or session, so it suits a script; to hand a plain `curl` link to someone or another machine, ask for a one-time link with `POST /api/v1/films/{name}/tickets` instead. 404 `not_found` when the film has no video.",
+      "access": "member"
+    }
+  }
+}

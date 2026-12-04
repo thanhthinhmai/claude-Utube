@@ -1,0 +1,49 @@
+{
+  "tag": {
+    "name": "Film notes & sound",
+    "description": "Shot notes and their images on a finished film, and Sound notes on After Effects films."
+  },
+  "operations": {
+    "GET /api/v1/films/{name}/notes": {
+      "summary": "Get the film's shot notes",
+      "description": "Answers the film's shot notes document with its `base` fingerprint, which a later save must send back. 404 when there is no such film.",
+      "access": "member"
+    },
+    "PUT /api/v1/films/{name}/notes": {
+      "summary": "Save the film's shot notes",
+      "description": "Replaces the shot notes document with `doc`; `base` must be the fingerprint last read, otherwise the save is refused with 409 `changed`, which carries the current document (422 for a broken field). The writer is recorded as the account's email. A read-only token gets 403.",
+      "access": "member"
+    },
+    "POST /api/v1/films/{name}/notes/images": {
+      "summary": "Attach an image to the shot notes",
+      "description": "Uploads one image (multipart field `file`, PNG, JPEG or WebP) for use in shot notes and answers its stored `file` name. 413 `too_large` past the size limit, 422 when the `file` field is missing; a read-only token gets 403.",
+      "access": "member"
+    },
+    "GET /api/v1/films/{name}/notes/images/{file}": {
+      "summary": "Get a shot note image",
+      "description": "Serves one image attached to the film's shot notes, cached for a day. 404 when there is no such image.",
+      "access": "member"
+    },
+    "GET /api/v1/films/{name}/sound": {
+      "summary": "Get the Sound panel of an AE film",
+      "description": "Answers the Sound panel of a finished After Effects film: sounds per shot, cues and Sound notes, as on a job's steps. The owner sees every sound; other members see only CC0 sounds. 422 `not_ae` for other films.",
+      "access": "member"
+    },
+    "POST /api/v1/films/{name}/sound/notes": {
+      "summary": "Add a Sound note to a shot",
+      "description": "Adds a Sound note (`shot` like `S3`, `text`, optional `base` fingerprint) to a finished After Effects film and answers the note and the new `notes_base`. 409 `changed` when `base` is stale, 422 for other refusals or a film that is not After Effects; a read-only token gets 403.",
+      "access": "member"
+    },
+    "DELETE /api/v1/films/{name}/sound/notes/{shot}/{note}": {
+      "summary": "Delete a Sound note",
+      "description": "Deletes one Sound note of a shot and answers the new `notes_base`. The optional `base` query param guards against stale edits (409 `changed`). 422 for a film that is not After Effects; a read-only token gets 403.",
+      "access": "member"
+    },
+    "POST /api/v1/films/{name}/sound/fix": {
+      "summary": "Send Sound notes to Claude",
+      "description": "Creates a fix job (target `sound`) for the open Sound notes of a finished After Effects film and answers the job id and notes. 422 `not_ae` or `no_notes`; 409 `app_only` outside the app, `busy` when Claude is already working on these notes. No credit is used.",
+      "access": "member",
+      "claude": true
+    }
+  }
+}
