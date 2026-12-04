@@ -11,6 +11,14 @@ INTRO_TOPICS = ["/api/v1", "{\"error\"", "Authorization: Bearer", "studio_sessio
                 "poll", "Idempotency-Key", "/uploads/tickets", "/api/mcp"]
 
 
+def boss():
+    """The studio's one admin (made on first use; the tests of this class share one studio)."""
+    from studio import accounts
+    if not any(u["email"] == "boss@x.test" for u in accounts.users()):
+        accounts.signup("boss@x.test", PASSWORD, True, role="admin", verified=True)
+    return accounts.get(next(u["id"] for u in accounts.users() if u["email"] == "boss@x.test"))
+
+
 def ops(spec: dict) -> set:
     return {f"{m.upper()} {p}" for p, o in spec.get("paths", {}).items() for m in o}
 
@@ -89,11 +97,24 @@ class ApiDocs(unittest.TestCase):
                 self.assertTrue(self.online["paths"][p][m.lower()].get("x-paid"), k)
 
     def test_token_forbidden_paths_stay_out(self):
-        self.assertFalse([k for k in ops(self.online) if "/me/tokens" in k or "/admin/users" in k or "/admin/claude" in k])
+        self.assertFalse([k for k in ops(self.online) if any(f in k for f in ("/me/tokens", "/admin/users", "/admin/accounts",
+                                                                             "/admin/claude"))])
+        self.assertNotIn("Users", [t["name"] for t in self.online["tags"]])    # no served operation left in it
+
+    def test_owner_token_cannot_manage_accounts(self):
+        from studio import tokens
+        owner = boss()
+        _, secret = tokens.create(owner, "agent", role="admin")
+        c = self.s.client()
+        c.cookies.clear()
+        h = {"Authorization": f"Bearer {secret}"}
+        for method, path in (("get", "/api/v1/admin/accounts"), ("put", f"/api/v1/admin/accounts/{owner['id']}")):
+            r = getattr(c, method)(path, headers=h, **({"json": {"locked": True}} if method == "put" else {}))
+            self.assertEqual((r.status_code, r.json()["error"]["code"]), (403, "token_forbidden"), path)
+        self.assertEqual(c.get("/api/v1/admin/settings", headers=h).status_code, 200)   # other owner routes still open
 
     def test_readable_page_keeps_token_and_filters(self):
-        from studio import accounts
-        accounts.signup("boss@x.test", PASSWORD, True, role="admin", verified=True)
+        boss()
         c = self.s.client()
         self.assertEqual(c.post("/api/v1/auth/login", json={"email": "boss@x.test", "password": PASSWORD},
                                 headers=W).status_code, 200)
