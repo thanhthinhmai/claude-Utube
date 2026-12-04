@@ -1,4 +1,311 @@
 {
- "id": "Starter",
- "chapters": []
+ "id": "ThousandDays",
+ "accent": "1,000",
+ "voice": {
+  "id": "Jdyb0NPCE9xjprj8JvP0",
+  "model": "eleven_multilingual_v2",
+  "settings": {
+   "stability": 0.38,
+   "similarity_boost": 0.8,
+   "style": 0.4,
+   "use_speaker_boost": true,
+   "speed": 0.97
+  }
+ },
+ "gaps": {
+  "sentence": 0.42,
+  "question": 0.55,
+  "comma": 0.2,
+  "word": 0.08,
+  "chapter": 0.8,
+  "pairs": {}
+ },
+ "sound": {
+  "moods": {
+   "fun": [
+    "playful light orchestral pizzicato and marimba, bouncy, kid adventure cartoon, warm, no vocals",
+    90
+   ],
+   "curious": [
+    "mysterious soft music box and celesta, gentle wonder, night time, cartoon, no vocals",
+    75
+   ],
+   "dark": [
+    "tense low strings drone with slow pulse, ticking clock feel, suspense cartoon underscore, no vocals",
+    120
+   ],
+   "climax": [
+    "emotional rising strings and piano, heartbeat drums, dramatic choice moment, cartoon finale, no vocals",
+    75
+   ]
+  },
+  "clips": {
+   "title_boom": [
+    "a cinematic whoosh rising into a deep boom impact",
+    1.6
+   ],
+   "sparkle": [
+    "a short bright magical sparkle twinkle, cartoon",
+    0.8
+   ],
+   "switch_off": [
+    "a heavy electrical breaker switching off with a dull clunk",
+    0.5
+   ],
+   "drone_hit": [
+    "a dark ominous low drone hit, deep cinematic horror sting",
+    2.6
+   ],
+   "heartbeat": [
+    "a slow heavy heartbeat, deep, two beats",
+    1.6
+   ],
+   "clock_tick": [
+    "a single loud dry clock tick, close up, wall clock",
+    0.5
+   ],
+   "counter_tick": [
+    "a fast mechanical counter ticking up rapidly, digits rolling over, getting faster",
+    1.6
+   ],
+   "whoosh": [
+    "a quick soft whoosh, cartoon transition",
+    0.5
+   ],
+   "gulp": [
+    "a nervous cartoon gulp, short",
+    0.5
+   ],
+   "footsteps_run": [
+    "sneakers running up concrete stairs, quick steps",
+    1.3
+   ],
+   "page_rips": [
+    "calendar pages torn off one after another, quick paper rips",
+    1.4
+   ],
+   "snore": [
+    "a gentle cartoon snore, one slow breath in and out, cute",
+    1.6
+   ],
+   "clock_flip": [
+    "a mechanical flip clock digit flipping over, crisp plastic clack",
+    0.6
+   ],
+   "bulb_flicker": [
+    "a caged electric bulb buzzing and flickering out with a fizzle, then silence",
+    1.0
+   ],
+   "screens_on": [
+    "old monitors switching on together, a rising electronic whine settling into a hum",
+    1.0
+   ],
+   "alarm": [
+    "an underground bunker alarm, a pulsing klaxon siren wailing",
+    2.0
+   ],
+   "canteen_murmur": [
+    "a crowded underground canteen, many people murmuring, cutlery and trays clinking, no clear words",
+    4.0
+   ],
+   "pat": [
+    "a hand gently patting a wool beanie twice, soft",
+    0.5
+   ],
+   "clock_wind": [
+    "the hands of a wall clock turned backwards by hand, fast ratcheting clicks",
+    1.2
+   ],
+   "hatch_creak": [
+    "a heavy metal hatch creaking open, a long rusty groan",
+    1.5
+   ],
+   "switch_click": [
+    "a heavy toggle switch pushed back into a metal panel, firm click and a tiny electric zap",
+    0.6
+   ],
+   "pills": [
+    "small pills popping out of a blister pack, tiny plastic clicks",
+    1.0
+   ],
+   "stamp": [
+    "a rubber stamp pressed hard on paper, firm thump",
+    0.5
+   ],
+   "select_draw": [
+    "a quick digital selection sound, a soft rising electronic shimmer as a box is drawn on screen, short",
+    0.6
+   ],
+   "shimmer": [
+    "a soft magical silver shimmer, gentle airy rising twinkle, dreamy",
+    1.5
+   ],
+   "gasp": [
+    "two young people gasping in surprise at the same moment, cartoon, short",
+    0.8
+   ],
+   "laugh": [
+    "a small classroom of kids bursting out laughing",
+    1.6
+   ],
+   "paper_land": [
+    "a thick stack of paper sheets dropped flat on a wooden desk, a soft slap and rustle",
+    0.7
+   ],
+   "step": [
+    "a single sneaker footstep on a wooden stair, close",
+    0.5
+   ],
+   "vent_hum": [
+    "a low steady underground ventilation hum, big air fans far away inside concrete, no voices",
+    10.0
+   ],
+   "door_clang": [
+    "a huge round steel vault door slamming shut, deep metal boom with a long ringing echo",
+    2.2
+   ],
+   "wheel_turn": [
+    "a big steel valve wheel turned by hand, heavy grinding ratchet clicks",
+    1.5
+   ],
+   "bolts": [
+    "heavy steel bolts sliding into a vault door one after another, loud metal clunks",
+    1.4
+   ],
+   "cough": [
+    "a tired adult coughing twice in a quiet room, short",
+    1.0
+   ],
+   "crowd_cheer": [
+    "a small crowd of people cheering and clapping indoors, happy, no clear words",
+    2.0
+   ],
+   "ladder": [
+    "footsteps climbing a metal ladder, four quick rungs, clanking",
+    1.2
+   ],
+   "sizzle": [
+    "a pancake sizzling in a hot pan then flipped with a soft slap",
+    2.0
+   ],
+   "keys": [
+    "a ring of old brass keys jingling in a hand, close",
+    0.8
+   ],
+   "pot_drum": [
+    "a wooden spoon drumming fast on a metal cooking pot, cartoon",
+    1.4
+   ],
+   "bed_thousand-days": [
+    "bed 25ae8592cf20",
+    545.57
+   ]
+  },
+  "levels": {
+   "sfx_lu": -14,
+   "music_lu": -18
+  },
+  "music": {
+   "clip": "bed_thousand-days"
+  }
+ },
+ "fx": [],
+ "chapters": [
+  {
+   "id": "C01",
+   "beat": 1,
+   "title": "Day seven twenty",
+   "mood": "curious"
+  },
+  {
+   "id": "C02",
+   "beat": 1,
+   "title": "Day one",
+   "mood": "fun"
+  },
+  {
+   "id": "C03",
+   "beat": 2,
+   "title": "The rules",
+   "mood": "curious"
+  },
+  {
+   "id": "C04",
+   "beat": 3,
+   "title": "Kind of great",
+   "mood": "fun"
+  },
+  {
+   "id": "C05",
+   "beat": 3,
+   "title": "Keeper of time",
+   "mood": "fun"
+  },
+  {
+   "id": "C06",
+   "beat": 4,
+   "title": "Days stretch",
+   "mood": "dark"
+  },
+  {
+   "id": "C07",
+   "beat": 4,
+   "title": "Losing count",
+   "mood": "dark"
+  },
+  {
+   "id": "C08",
+   "beat": 4,
+   "title": "Sunlight inside",
+   "mood": "dark"
+  },
+  {
+   "id": "C09",
+   "beat": 4,
+   "title": "Never bright",
+   "mood": "dark"
+  },
+  {
+   "id": "C10",
+   "beat": 4,
+   "title": "Slowing down",
+   "mood": "dark"
+  },
+  {
+   "id": "C11",
+   "beat": 4,
+   "title": "The air",
+   "mood": "dark"
+  },
+  {
+   "id": "C12",
+   "beat": 5,
+   "title": "The real numbers",
+   "mood": "dark"
+  },
+  {
+   "id": "C13",
+   "beat": 5,
+   "title": "Ten turns",
+   "mood": "dark"
+  },
+  {
+   "id": "C14",
+   "beat": 6,
+   "title": "Pim",
+   "mood": "climax"
+  },
+  {
+   "id": "C15",
+   "beat": 6,
+   "title": "The bottle",
+   "mood": "climax"
+  },
+  {
+   "id": "C16",
+   "beat": 7,
+   "title": "Right on time",
+   "mood": "climax"
+  }
+ ]
 }

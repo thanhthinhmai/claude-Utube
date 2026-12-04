@@ -1,7 +1,7 @@
 {
  "name": "bunker-days",
- "source": "bunker-days-pack",
- "saved": "2026-12-03",
+ "source": "thousand-days",
+ "saved": "2026-12-04",
  "method": "whatif",
  "parts": [
   {
@@ -75,6 +75,14 @@
   {
    "name": "cageLight",
    "kind": "helper"
+  },
+  {
+   "name": "Blackout",
+   "kind": "component"
+  },
+  {
+   "name": "DarkSight",
+   "kind": "component"
   },
   {
    "name": "DORM",
@@ -157,65 +165,161 @@
    "kind": "re-export"
   }
  ],
- "voice": {},
- "moods": [],
- "chapters": 0,
+ "helpers": [
+  {
+   "file": "inserts.tsx",
+   "exports": [
+    "Item",
+    "macro",
+    "Sch",
+    "sch",
+    "High",
+    "high",
+    "Ots",
+    "ots",
+    "Low",
+    "low"
+   ]
+  },
+  {
+   "file": "kinds.tsx",
+   "exports": [
+    "P",
+    "at",
+    "headPose",
+    "push",
+    "feet",
+    "SoftSet",
+    "Hand",
+    "Stick",
+    "num",
+    "Beam",
+    "Mv",
+    "Move",
+    "Who",
+    "Fig",
+    "Act",
+    "act",
+    "DayClock",
+    "ClockWall",
+    "DoorO",
+    "DoorSet",
+    "SetName",
+    "SetO",
+    "SoF",
+    "SetBg",
+    "footAt",
+    "Actor",
+    "CrowdMode",
+    "WideO",
+    "wide",
+    "MedO",
+    "med",
+    "CuO",
+    "cu",
+    "ClockO",
+    "clockShot",
+    "title"
+   ]
+  }
+ ],
+ "voice": {
+  "model": "eleven_multilingual_v2",
+  "id": "Jdyb0NPCE9xjprj8JvP0"
+ },
+ "moods": [
+  "climax",
+  "curious",
+  "dark",
+  "fun"
+ ],
+ "chapters": 16,
  "preview": [
   {
    "shot": "S1",
    "names": [
+    "GearOn",
     "Person",
-    "Stage"
+    "ShelterCrowd",
+    "ShoutArcs",
+    "Zzz",
+    "Dorm",
+    "CanteenTable",
+    "Canteen",
+    "Storeroom",
+    "ControlRoom",
+    "Surface",
+    "wide"
    ],
    "file": "remotion/preview/S1.jpg"
   },
   {
-   "shot": "S3",
+   "shot": "S2",
    "names": [
     "WorryRings",
-    "ShoutArcs",
-    "Zzz",
     "Tears",
-    "RingFlash"
+    "RingFlash",
+    "clockShot",
+    "cu"
+   ],
+   "file": "remotion/preview/S2.jpg"
+  },
+  {
+   "shot": "S3",
+   "names": [
+    "med"
    ],
    "file": "remotion/preview/S3.jpg"
   },
   {
    "shot": "S4",
    "names": [
-    "ShelterCrowd",
-    "CanteenTable",
-    "Canteen"
+    "macro"
    ],
    "file": "remotion/preview/S4.jpg"
   },
   {
    "shot": "S5",
    "names": [
-    "Dorm"
+    "high"
    ],
    "file": "remotion/preview/S5.jpg"
   },
   {
    "shot": "S8",
    "names": [
-    "Storeroom"
+    "sch"
    ],
    "file": "remotion/preview/S8.jpg"
   },
   {
-   "shot": "S9",
+   "shot": "S13",
    "names": [
-    "ControlRoom"
+    "title"
    ],
-   "file": "remotion/preview/S9.jpg"
+   "file": "remotion/preview/S13.jpg"
   },
   {
-   "shot": "S11",
+   "shot": "S15",
    "names": [
-    "Surface"
+    "low"
    ],
-   "file": "remotion/preview/S11.jpg"
+   "file": "remotion/preview/S15.jpg"
+  },
+  {
+   "shot": "S28",
+   "names": [
+    "ots"
+   ],
+   "file": "remotion/preview/S28.jpg"
+  },
+  {
+   "shot": "S187",
+   "names": [
+    "DayClock",
+    "footAt"
+   ],
+   "file": "remotion/preview/S187.jpg"
   }
  ],
  "warnings": []

@@ -316,6 +316,18 @@ const Vent: React.FC<{ x: number; y: number; w: number; h: number; t: number }> 
   </g>
 );
 
+/** Lights out: the room sinks to near-black navy (k 0..1). */
+export const Blackout: React.FC<{ k: number }> = ({ k }) =>
+  k > 0 ? <rect x={-1500} y={-1500} width={5000} height={4500} fill="#03050C" opacity={0.86 * k} /> : null;
+/** Juno's dark sight: the dark lifts to a cold teal picture with bright edges (k 0..1). Draw it over a dark set. */
+export const DarkSight: React.FC<{ k: number; t: number }> = ({ k, t }) =>
+  k > 0 ? (
+    <g>
+      <rect x={-1500} y={-1500} width={5000} height={4500} fill="#2FA8A0" opacity={0.12 * k} style={{ mixBlendMode: 'screen' }} />
+      <rect x={-1500} y={-1500} width={5000} height={4500} fill="#0A2A30" opacity={0.25 * k} style={{ mixBlendMode: 'multiply' }} />
+      {Array.from({ length: 6 }).map((_, i) => <rect key={i} x={-1500} y={((t * 9 + i * 190) % 1300) - 100} width={5000} height={2} fill="#9FF0E8" opacity={0.08 * k} />)}
+    </g>
+  ) : null;
 const RedVeil: React.FC<{ k: number }> = ({ k }) =>
   k > 0 ? <rect x={-1500} y={-1500} width={5000} height={4500} fill="#5A0010" opacity={0.4 * k} style={{ mixBlendMode: 'multiply' }} /> : null;
 const NightVeil: React.FC<{ k: number }> = ({ k }) =>
@@ -389,7 +401,7 @@ const Bunk: React.FC<{ side: -1 | 1; w0: number; t: number; sleepers?: number; s
     </g>
   );
 };
-export const Dorm: React.FC<{ t: number; id?: string; night?: number; sleepers?: number; veil?: number; red?: number }> = ({ t, id = 'dorm', night = 0, sleepers = 0, veil = 0.5, red = 0 }) => {
+export const Dorm: React.FC<{ t: number; id?: string; night?: number; sleepers?: number; veil?: number; red?: number; lit?: number; sight?: number }> = ({ t, id = 'dorm', night = 0, sleepers = 0, veil = 0.5, red = 0, lit = 1, sight = 0 }) => {
   const r = DORM;
   const B = r.back;
   const lamps: [number, number][] = [[0.5, 0.3], [0.5, 0.75]];
@@ -416,7 +428,7 @@ export const Dorm: React.FC<{ t: number; id?: string; night?: number; sleepers?:
           <Bunk side={1} w0={w} t={t} sleepers={sleepers} seed={i * 3 + 2} />
         </g>
       ))}
-      {lamps.map(([u, w], i) => <CageLamp key={i} r={r} u={u} w={w} t={t} on={night > 0.5 && i === 1 ? 0 : 1} />)}
+      {lamps.map(([u, w], i) => <CageLamp key={i} r={r} u={u} w={w} t={t} on={(night > 0.5 && i === 1 ? 0 : 1) * lit} />)}
       {/* a reading lamp on a bottom bunk (the warm spot at night) */}
       {(() => {
         const p = r.P(0.2, 0.84, 0.66);
@@ -425,7 +437,9 @@ export const Dorm: React.FC<{ t: number; id?: string; night?: number; sleepers?:
       <LightVeil id={`${id}veil`} lights={[...lamps.filter((_, i) => !(night > 0.5 && i === 1)).map(([u, w]) => cageLight(r, u, w)), [r.P(0.2, 0.84, 0.66).x, r.P(0.2, 0.84, 0.66).y - 44, 260]]} o={veil + 0.25 * night} />
       {lamps.map(([u, w], i) => (night > 0.5 && i === 1 ? null : <Glow key={`g${i}`} x={cageLight(r, u, w)[0]} y={cageLight(r, u, w)[1] - 30} r={220} o={0.3} />))}
       <Dust t={t} seed={41} x0={B.x0 + 40} y0={B.y0 + 40} w={B.x1 - B.x0 - 80} h={520} n={30} />
-      <NightVeil k={night} />
+      <Blackout k={(1 - lit) * (1 - 0.75 * sight)} />
+      <DarkSight k={sight} t={t} />
+      <NightVeil k={night * (1 - 0.9 * sight)} />
       <RedVeil k={red} />
     </g>
   );
@@ -469,7 +483,7 @@ export const CanteenTable: React.FC<{ u0: number; w0?: number; w1?: number; tray
     </g>
   );
 };
-export const Canteen: React.FC<{ t: number; id?: string; veil?: number; red?: number; tables?: boolean; hatch?: number }> = ({ t, id = 'can', veil = 0.5, red = 0, tables = false, hatch = 1 }) => {
+export const Canteen: React.FC<{ t: number; id?: string; veil?: number; red?: number; tables?: boolean; hatch?: number; lit?: number; sight?: number; clock?: number }> = ({ t, id = 'can', veil = 0.5, red = 0, tables = false, hatch = 1, lit = 1, sight = 0, clock = 0 }) => {
   const r = CANTEEN;
   const { P, Q } = r;
   const lamps: [number, number][] = [[0.3, 0.45], [0.7, 0.45]];
@@ -511,15 +525,19 @@ export const Canteen: React.FC<{ t: number; id?: string; veil?: number; red?: nu
           </g>
         );
       })()}
+      {/* the one wall clock everyone reads the day from, over the hatch */}
+      <WallClock x={P(0.5, 0.2, 0).x} y={P(0.5, 0.2, 0).y} r={30} t={clock} />
       <Vent x={P(0.1, 0.18, 0).x} y={P(0.1, 0.18, 0).y} w={110} h={64} t={t} />
       <Notice x={P(0.12, 0.42, 0).x} y={P(0.12, 0.42, 0).y} w={70} text="C" color="#3F8A5A" />
       {/* stacked water drums by the hatch */}
       {[0, 1].map((i) => <Box key={i} r={r} u={[0.67 + i * 0.07, 0.73 + i * 0.07]} v={[0.76, 1]} w={[0.02, 0.08]} front="#3E6E9A" side="#2E567A" top="#4E7EAA" />)}
       {tables ? CANTEEN_TABLES.map((u, i) => <CanteenTable key={i} u0={u} seed={i + 1} />) : null}
-      {lamps.map(([u, w], i) => <CageLamp key={i} r={r} u={u} w={w} t={t + i * 9} v={0.18} />)}
+      {lamps.map(([u, w], i) => <CageLamp key={i} r={r} u={u} w={w} t={t + i * 9} v={0.18} on={lit} />)}
       <LightVeil id={`${id}veil`} lights={[...lamps.map(([u, w]) => cageLight(r, u, w, 0.18)), [(ha.x + hb.x) / 2, (ha.y + hb.y) / 2, 420]]} o={veil} />
       {lamps.map(([u, w], i) => <Glow key={`g${i}`} x={cageLight(r, u, w, 0.18)[0]} y={cageLight(r, u, w, 0.18)[1] - 30} r={240} o={0.3} />)}
       <Dust t={t} seed={52} x0={ha.x - 100} y0={ha.y} w={hb.x - ha.x + 200} h={420} n={34} />
+      <Blackout k={(1 - lit) * (1 - 0.75 * sight)} />
+      <DarkSight k={sight} t={t} />
       <RedVeil k={red} />
     </g>
   );
@@ -549,7 +567,7 @@ const Rack: React.FC<{ side: -1 | 1; seed: number; empty?: number }> = ({ side, 
       const x0 = Math.min(p.x, q.x), x1 = Math.max(p.x, q.x);
       items.push(crate
         ? <g key={`${si}-${k}`}><rect x={x0} y={p.y - h} width={x1 - x0} height={h} fill={BD.crate} stroke={BD.crateDark} strokeWidth={2} /><path d={`M ${x0} ${p.y - h} L ${x1} ${p.y}`} stroke={BD.crateDark} strokeWidth={2} /></g>
-        : <g key={`${si}-${k}`}>{[0, 1, 2].map((c) => <rect key={c} x={x0 + (c * (x1 - x0)) / 3 + 1} y={p.y - h} width={(x1 - x0) / 3 - 2} height={h} rx={2} fill={CAN_C[(k + si * 2 + c) % CAN_C.length]} />)}<rect x={x0} y={p.y - h * 0.6} width={x1 - x0} height={h * 0.18} fill="#F4F1EA" opacity={0.55} /></g>);
+        : <g key={`${si}-${k}`}>{[0, 1, 2].map((c) => <rect key={c} x={x0 + (c * (x1 - x0)) / 3 + 1} y={p.y - h} width={Math.max(0.5, (x1 - x0) / 3 - 2)} height={h} rx={2} fill={CAN_C[(k + si * 2 + c) % CAN_C.length]} />)}<rect x={x0} y={p.y - h * 0.6} width={x1 - x0} height={h * 0.18} fill="#F4F1EA" opacity={0.55} /></g>);
     }
   });
   return (
@@ -565,7 +583,7 @@ const Rack: React.FC<{ side: -1 | 1; seed: number; empty?: number }> = ({ side, 
     </g>
   );
 };
-export const Storeroom: React.FC<{ t: number; id?: string; veil?: number; empty?: number; torch?: number; red?: number }> = ({ t, id = 'sto', veil = 0.55, empty = 0.1, torch = 0, red = 0 }) => {
+export const Storeroom: React.FC<{ t: number; id?: string; veil?: number; empty?: number; torch?: number; red?: number; lit?: number; sight?: number }> = ({ t, id = 'sto', veil = 0.55, empty = 0.1, torch = 0, red = 0, lit = 1, sight = 0 }) => {
   const r = STORE;
   const B = r.back;
   return (
@@ -581,11 +599,13 @@ export const Storeroom: React.FC<{ t: number; id?: string; veil?: number; empty?
         return <g stroke="#B8BEC4" strokeWidth={6} strokeLinecap="round"><path d={`M ${a.x} ${a.y} L ${b.x - 30} ${b.y} M ${a.x + 8} ${a.y} L ${b.x + 10} ${b.y}`} />{[0.3, 0.55, 0.8].map((f) => <path key={f} d={`M ${lerp(a.x, b.x - 30, f)} ${lerp(a.y, b.y, f)} L ${lerp(a.x + 8, b.x + 10, f)} ${lerp(a.y, b.y, f)}`} />)}</g>;
       })()}
       <Box r={r} u={[0.24, 0.38]} v={[0.84, 1]} w={[0.7, 0.8]} front={BD.crate} side={BD.crateDark} top="#A07A50" />
-      <CageLamp r={r} u={0.5} w={0.5} v={0.15} t={t} cone={0.35} />
+      <CageLamp r={r} u={0.5} w={0.5} v={0.15} t={t} cone={0.35} on={lit} />
       {torch > 0 ? <Cone d="M 960 1100 L 1000 1100 L 1300 400 L 700 400 Z" o={0.4 * torch} /> : null}
       <LightVeil id={`${id}veil`} lights={[cageLight(r, 0.5, 0.5, 0.15), ...(torch > 0 ? [[980, 600, 420] as [number, number, number]] : [])]} o={veil} />
-      <Glow x={cageLight(r, 0.5, 0.5, 0.15)[0]} y={cageLight(r, 0.5, 0.5, 0.15)[1] - 30} r={260} o={0.35} />
+      <Glow x={cageLight(r, 0.5, 0.5, 0.15)[0]} y={cageLight(r, 0.5, 0.5, 0.15)[1] - 30} r={260} o={0.35 * lit} />
       <Dust t={t} seed={63} x0={B.x0 - 200} y0={B.y0 - 100} w={B.x1 - B.x0 + 400} h={520} n={40} />
+      <Blackout k={(1 - lit) * (1 - 0.75 * sight)} />
+      <DarkSight k={sight} t={t} />
       <RedVeil k={red} />
     </g>
   );
@@ -611,7 +631,7 @@ const Dialx: React.FC<{ x: number; y: number; r: number; p: number }> = ({ x, y,
     </g>
   );
 };
-export const ControlRoom: React.FC<{ t: number; id?: string; veil?: number; alarm?: number; lever?: number; gauge?: number }> = ({ t, id = 'ctl', veil = 0.5, alarm = 0, lever = 0, gauge = 0.4 }) => {
+export const ControlRoom: React.FC<{ t: number; id?: string; veil?: number; alarm?: number; lever?: number; gauge?: number; lit?: number; sight?: number; screens?: number }> = ({ t, id = 'ctl', veil = 0.5, alarm = 0, lever = 0, gauge = 0.4, lit = 1, sight = 0, screens = 1 }) => {
   const r = CONTROL;
   const { P, Q } = r;
   const pulse = alarm * (0.5 + 0.5 * Math.sin(t / 3));
@@ -634,6 +654,7 @@ export const ControlRoom: React.FC<{ t: number; id?: string; veil?: number; alar
         return (
           <g key={i}>
             <rect x={x} y={y} width={w} height={h} rx={8} fill="#123028" stroke="#1E2024" strokeWidth={5} />
+            {screens < 1 ? <rect x={x} y={y} width={w} height={h} rx={8} fill="#05080A" opacity={1 - screens} /> : null}
             {i === 0
               ? <path d={Array.from({ length: 24 }).map((_, k) => `${k ? 'L' : 'M'} ${x + 10 + k * ((w - 20) / 23)} ${y + h * 0.55 + Math.sin(k * 0.9 + t / 5) * h * 0.18}`).join(' ')} stroke={BD.screen} strokeWidth={3} fill="none" />
               : <g>{[0, 1, 2].map((k) => <circle key={k} cx={x + w / 2} cy={y + h / 2} r={(k + 1) * h * 0.14} fill="none" stroke={BD.screen} strokeWidth={2} opacity={0.6} />)}<path d={`M ${x + w / 2} ${y + h / 2} L ${x + w / 2 + Math.cos(t / 12) * h * 0.42} ${y + h / 2 + Math.sin(t / 12) * h * 0.42}`} stroke={BD.screen} strokeWidth={3} /></g>}
@@ -705,11 +726,13 @@ export const ControlRoom: React.FC<{ t: number; id?: string; veil?: number; alar
           </g>
         );
       })()}
-      <CageLamp r={r} u={0.42} w={0.5} t={t} v={0.16} />
+      <CageLamp r={r} u={0.42} w={0.5} t={t} v={0.16} on={lit} />
       <LightVeil id={`${id}veil`} lights={[cageLight(r, 0.42, 0.5, 0.16), [pa.x + W * 0.25, pa.y + H * 0.25, 360]]} o={veil} />
-      <Glow x={cageLight(r, 0.42, 0.5, 0.16)[0]} y={cageLight(r, 0.42, 0.5, 0.16)[1] - 30} r={240} o={0.3} />
+      <Glow x={cageLight(r, 0.42, 0.5, 0.16)[0]} y={cageLight(r, 0.42, 0.5, 0.16)[1] - 30} r={240} o={0.3 * lit} />
       <Glow x={pa.x + W * 0.25} y={pa.y + H * 0.25} r={300} kind="cool" o={0.25} />
       <Dust t={t} seed={74} x0={pa.x} y0={pa.y} w={W} h={500} n={26} />
+      <Blackout k={(1 - lit) * (1 - 0.75 * sight)} />
+      <DarkSight k={sight} t={t} />
       <RedVeil k={pulse * 0.8} />
       {alarm > 0 ? <rect x={-1500} y={-1500} width={5000} height={4500} fill="#FF3A22" opacity={0.16 * pulse} style={{ mixBlendMode: 'screen' }} /> : null}
     </g>

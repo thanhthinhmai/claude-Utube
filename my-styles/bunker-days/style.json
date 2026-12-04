@@ -5,10 +5,10 @@
  "source": "remotion-template",
  "engine": "remotion",
  "method": "whatif",
- "film": "bunker-days-pack",
+ "film": "thousand-days",
  "based_on": "",
  "borrows": [],
- "line": "Template Remotion từ phim bunker-days-pack: 17 phần vẽ riêng. Mở phim mới: sh bin/studio remotion new <phim> --template bunker-days",
+ "line": "Template Remotion từ phim thousand-days: 19 phần vẽ riêng, 16 chương. Mở phim mới: sh bin/studio remotion new <phim> --template bunker-days",
  "created": "2026-12-03",
- "updated": "2026-12-03"
+ "updated": "2026-12-04"
 }
