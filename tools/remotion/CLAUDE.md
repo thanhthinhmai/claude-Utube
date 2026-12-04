@@ -5,6 +5,7 @@ Dạng thứ hai của bộ máy trang web (hiến pháp 4.1.0 nguyên tắc VII
 ## Phim
 - `films/<tên>/film.json` → `{"engine": "remotion", "slug", "fps"}`; tệp tập ở `episode/` (không ở gốc phim, tránh vòng liên kết), `public/` giữ `voice.wav`, `music.wav`, `sfx.wav`.
 - `out/<slug>-raw.mp4` (hình + tiếng, khoá khung ở đầu mỗi shot), `out/<slug>-final.mp4` (master, tệp mới mỗi lần), `out/.prev/` (một bản raw trước), `out/.stills/`, `out/shots.json`, `out/build.json` (`kit_hash`, `film_hash`, `shot_hashes`).
+- Thay đổi theo shot (specs/054): `film_hash` (khoá bundle) gồm mọi `episode/*.ts(x)`. Tệp trợ giúp của phim (mọi `episode/*.ts(x)` trừ `shots.tsx`, `index.tsx`, `parts.tsx`) được tách theo khai báo ở cột 0 (`const|let|function|type|interface|class|enum`, có hoặc không `export`; `film.helpers()`). Dấu của mỗi shot gồm dấu các khai báo mà mã shot với tới, kể cả qua khai báo khác. Phần còn lại của tệp (import, câu lệnh khác, danh sách tên) là phần chung, nên thêm hay bớt một khai báo là đổi cả phim. Sửa `macro` trong `inserts.tsx` thì chỉ các shot gọi `macro` là "đã đổi": tự soi, `render`/`fix` không nêu tên và `qc shots` cùng thấy.
 - `.rm/` là sân khấu liên kết do `stage.py` dựng lại mỗi lệnh (có thể xoá): `src/engine` → `kit/`, `src/episodes/<slug>` → `episode/`, `public/<slug>`, `out/<slug>`, `library` → `$STUDIO_DATA/remotion`, `node_modules`. Bundle chạy với `resolve.symlinks=false`, `tsc` với `preserveSymlinks`.
 
 ## Lệnh (`sh bin/studio remotion …`, mã thoát 0/1/2/3/4/5 như `contracts/cli.md`)
@@ -44,6 +45,6 @@ Dạng thứ hai của bộ máy trang web (hiến pháp 4.1.0 nguyên tắc VII
 - eleven_v3: khoảng lặng trước từ đầu câu bị tính vào mốc của từ đó, nên siết khoảng nghỉ (`gaps`) không ăn. Sửa mốc theo năng lượng tiếng ở `out/words_raw.json` rồi chạy lại `wi voice` (cache, không tốn ký tự).
 - Khoá ElevenLabs có thể không có quyền đọc lịch sử (`spent_since` trả 401 sau khi đã có tiếng): báo credit theo số ký tự của kịch bản.
 - Nhịp What If (specs/048): phim `method: "whatif"` dùng `rhythm.WHATIF` (shot 0,7–3,2 s, không luật cắt sau câu/shot câu cuối, lặng ≤ 40%) thay cho luật nhịp chung.
-- Thêm `sound` vào `episode.json` làm điểm Shots "đã đổi" (dấu tính trên cả tệp): chạy lại `qc plan`, `qc shots` rồi duyệt lại Shots trước `remotion render` có tiếng.
+- Điểm Shots và kết quả qc plan/shots của phim Remotion chỉ tính phần làm nên hình (specs/054, `tiers.fingerprint`): `film.json`, `episode/*.ts(x)`, `words.json`, `chapters.json`, `timeline.json` trừ `audio`, `episode.json` trừ `sound`. Ghi HANDOFF.md, đổi tiếng, tệp trong `public/` hay `selfcheck.json` không làm Shots "đã đổi". Video thô vẫn được coi là khớp cho khung qc khi hình khớp (kit, phần chung, shot, độ dài, dấu shot, đủ cỡ), bất kể tiếng.
 - Tập dài: `voice.py` trả mã ≠ 0 khi đọc lịch sử bị 401 dù tiếng đã lưu. `longep` xét chương đã đọc xong theo `voice_meta.json` (dấu khớp, có tệp), không theo mã thoát.
 - Tập dài: `chapters/` nằm ngoài `episode/`, nên đọc lại giọng không đổi `film_hash`. Chỉ `words.json` và `chapters.json` của tập chính đổi.

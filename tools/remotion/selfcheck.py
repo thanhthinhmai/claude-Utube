@@ -30,6 +30,7 @@ def common(doc: dict) -> str:
         p = ep / f
         h.update(f.encode())
         h.update(p.read_bytes() if p.is_file() else b"")
+    h.update(F.helpers(doc)["shared"].encode())         # specs/054: helper files' shared text (declarations: per shot)
     return h.hexdigest()[:12]
 
 

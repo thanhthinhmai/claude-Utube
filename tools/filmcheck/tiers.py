@@ -56,11 +56,46 @@ def _files(d: Path, part: str) -> list:
 
 _FP_CACHE: dict = {}
 
+RM_DATA = ("words.json", "chapters.json")
+RM_WITHOUT = {"timeline.json": "audio", "episode.json": "sound"}
+
+
+def _remotion(d: Path) -> bool:
+    try:
+        return json.loads((d / "film.json").read_text(encoding="utf-8")).get("engine") == "remotion"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _rm_files(d: Path) -> list:
+    """specs/054: what a Remotion film's picture and plan come from: film.json, the episode code, words, chapters,
+    timeline.json and episode.json (read without their sound keys). Not notes, public/ sound, selfcheck.json."""
+    ep = d / "episode"
+    out = [d / "film.json"] if (d / "film.json").is_file() else []
+    if ep.is_dir():
+        out += [f for f in ep.iterdir() if f.is_file() and (f.suffix in (".ts", ".tsx") or f.name in RM_DATA
+                                                             or f.name in RM_WITHOUT)]
+    return out
+
+
+def _rm_bytes(p: Path) -> bytes:
+    key = RM_WITHOUT.get(p.name) if p.parent.name == "episode" else None
+    if not key:
+        return p.read_bytes()
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except ValueError:
+        return p.read_bytes()
+    if isinstance(doc, dict):
+        doc.pop(key, None)
+    return json.dumps(doc, sort_keys=True, ensure_ascii=False).encode()
+
 
 def fingerprint(film_dir: Path, part: str = "all") -> str:
     """SHA-256 (16 hex) over the film's source files: sorted relative path + bytes (data-model "Tier result")."""
     d = Path(film_dir)
-    files = sorted(_files(d, part), key=lambda p: p.relative_to(d).as_posix())
+    rm = part == "all" and _remotion(d)
+    files = sorted(_rm_files(d) if rm else _files(d, part), key=lambda p: p.relative_to(d).as_posix())
     key = (str(d.resolve()), part, tuple((p.relative_to(d).as_posix(), st.st_mtime_ns, st.st_size)
                                          for p in files for st in (p.stat(),)))
     hit = _FP_CACHE.get(key[:2])
@@ -69,7 +104,7 @@ def fingerprint(film_dir: Path, part: str = "all") -> str:
     h = hashlib.sha256()
     for p in files:
         h.update(p.relative_to(d).as_posix().encode() + b"\0")
-        h.update(p.read_bytes())
+        h.update(_rm_bytes(p) if rm else p.read_bytes())
         h.update(b"\0")
     _FP_CACHE[key[:2]] = (key[2], h.hexdigest()[:16])
     return h.hexdigest()[:16]
