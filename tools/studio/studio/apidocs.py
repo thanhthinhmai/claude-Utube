@@ -95,7 +95,8 @@ def apply(spec: dict) -> dict:
             op["description"] = text
             if signed:
                 op.setdefault("responses", {}).setdefault("401", _err("No valid token or session."))
-    spec["tags"] = tags
+    used = {t for item in paths.values() for op in item.values() for t in op.get("tags", [])}
+    spec["tags"] = [t for t in tags if t["name"] in used]       # a group no served operation uses is not listed
     return spec
 
 
