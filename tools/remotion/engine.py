@@ -1,9 +1,11 @@
 """Run Remotion for a film: GPU check, browser, bundle key, render.mjs (specs/044 research R3, R4)."""
+import collections
 import json
 import os
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import film as F
@@ -75,6 +77,11 @@ def run(doc: dict, jobs: list, br: dict = None, on_line=None, comp: str = None) 
            "gl": br["gl"], "jobs": jobs}
     p = subprocess.Popen(["node", str(HERE / "render.mjs"), json.dumps(req)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          text=True, cwd=rm)
+    # Drain stderr on its own thread: the browser's console can print far more than a pipe holds (64 KB), and a full
+    # stderr pipe blocks node while we wait on stdout (a hang after the last job). Keep only the tail for errors.
+    tail_err = collections.deque(maxlen=200)
+    drain = threading.Thread(target=lambda: [tail_err.append(x) for x in p.stderr], daemon=True)
+    drain.start()
     done = []
     for line in p.stdout:
         try:
@@ -85,9 +92,10 @@ def run(doc: dict, jobs: list, br: dict = None, on_line=None, comp: str = None) 
             done.append(o)
             if on_line:
                 on_line(o)
-    err = p.stderr.read()
-    if p.wait() != 0:
-        tail = [x for x in err.strip().splitlines() if x.strip() and not x.startswith("Node.js v")][-8:] or ["?"]
+    rc = p.wait()
+    drain.join(timeout=10)
+    if rc != 0:
+        tail = [x.rstrip() for x in tail_err if x.strip() and not x.startswith("Node.js v")][-8:] or ["?"]
         raise F.RmError("check", "render failed:\n  " + "\n  ".join(x[:300] for x in tail))
     return done
 
