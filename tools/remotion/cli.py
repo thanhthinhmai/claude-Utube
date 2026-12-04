@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 
+import blankcheck  # noqa: E402
 import counter  # noqa: E402
 import engine  # noqa: E402
 import film as F  # noqa: E402
@@ -208,13 +209,19 @@ def cmd_frames(a) -> int:
     mids = [dict(f, file=str(out / f"{f['key']}.jpg")) for f in job.get("frames") or []]
     mot = [dict(f, file=str(out / "motion" / f"{f['key']}.jpg")) for f in job.get("motion") or []]
     rows = [(fr(f["t"]), f["file"]) for f in mids + mot]
+    blank = {"redrawn": [], "still_blank": []}
     if _from_raw(doc, rows, w):
         mode, renderer = "video", "raw"
     else:
         br = engine.browser()
-        engine.run(doc, [{"kind": "still", "frame": n, "out": o, "scale": w / 1920} for n, o in rows], br)
+        still = lambda sub: [{"kind": "still", "frame": n, "out": o, "scale": w / 1920} for n, o in sub]  # noqa: E731
+        engine.run(doc, still(rows), br)
         mode, renderer = ("software" if br["renderer"] == "software" else "gpu"), br["renderer"]
-    print(json.dumps({"mode": mode, "renderer": renderer, "frames": mids, "motion": mot}))
+        # specs/053: a blank or black drawing is drawn again in a new browser (each engine.run is a new Chrome)
+        blank = blankcheck.redraw(rows, lambda sub: engine.run(doc, still(sub), engine.browser()))
+    key = {f["file"]: f["key"] for f in mids + mot}
+    print(json.dumps({"mode": mode, "renderer": renderer, "frames": mids, "motion": mot,
+                      "redrawn": [key[o] for o in blank["redrawn"]], "still_blank": [key[o] for o in blank["still_blank"]]}))
     return 0
 
 

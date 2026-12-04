@@ -279,6 +279,11 @@ def run(film_dir: Path, lib, say=print, full: bool = False) -> dict:
                 drawn = rmfilm.frames(d, {"frames": dframes, "motion": dmotion, "out": str(out), "w": 960})
             except RuntimeError as e:
                 raise ShotError(f"Remotion could not draw the frames: {e}") from None
+            if drawn.get("redrawn"):                 # specs/053
+                say(f"  redrawn {len(drawn['redrawn'])} blank frame(s) in a new browser: {', '.join(drawn['redrawn'][:12])}"
+                    + (" …" if len(drawn["redrawn"]) > 12 else ""))
+            if drawn.get("still_blank"):
+                say(f"  ! still blank after 3 draws (look at them): {', '.join(drawn['still_blank'])}")
             if redo is not None and drawn["mode"] != inc["old"].get("mode"):
                 say(f"  incremental: frames drawn as {drawn['mode']}, last run {inc['old'].get('mode')}: measuring all")
                 return run(film_dir, lib, say, full=True)
