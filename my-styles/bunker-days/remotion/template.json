@@ -1,0 +1,222 @@
+{
+ "name": "bunker-days",
+ "source": "bunker-days-pack",
+ "saved": "2026-12-03",
+ "method": "whatif",
+ "parts": [
+  {
+   "name": "BD",
+   "kind": "value"
+  },
+  {
+   "name": "BUNKER",
+   "kind": "value"
+  },
+  {
+   "name": "GEAR",
+   "kind": "value"
+  },
+  {
+   "name": "NAMES",
+   "kind": "value"
+  },
+  {
+   "name": "PIM_K",
+   "kind": "value"
+  },
+  {
+   "name": "mood",
+   "kind": "helper"
+  },
+  {
+   "name": "GearOn",
+   "kind": "component"
+  },
+  {
+   "name": "Person",
+   "kind": "component"
+  },
+  {
+   "name": "ShelterCrowd",
+   "kind": "component"
+  },
+  {
+   "name": "WorryRings",
+   "kind": "component"
+  },
+  {
+   "name": "ShoutArcs",
+   "kind": "component"
+  },
+  {
+   "name": "Zzz",
+   "kind": "component"
+  },
+  {
+   "name": "Tears",
+   "kind": "component"
+  },
+  {
+   "name": "RingFlash",
+   "kind": "component"
+  },
+  {
+   "name": "headAt",
+   "kind": "helper"
+  },
+  {
+   "name": "BunkerShell",
+   "kind": "component"
+  },
+  {
+   "name": "CageLamp",
+   "kind": "component"
+  },
+  {
+   "name": "cageLight",
+   "kind": "helper"
+  },
+  {
+   "name": "DORM",
+   "kind": "value"
+  },
+  {
+   "name": "bunkSit",
+   "kind": "helper"
+  },
+  {
+   "name": "Dorm",
+   "kind": "component"
+  },
+  {
+   "name": "CANTEEN",
+   "kind": "value"
+  },
+  {
+   "name": "canteenRow",
+   "kind": "helper"
+  },
+  {
+   "name": "canteenFeet",
+   "kind": "helper"
+  },
+  {
+   "name": "CANTEEN_TABLES",
+   "kind": "value"
+  },
+  {
+   "name": "CanteenTable",
+   "kind": "component"
+  },
+  {
+   "name": "Canteen",
+   "kind": "component"
+  },
+  {
+   "name": "STORE",
+   "kind": "value"
+  },
+  {
+   "name": "Storeroom",
+   "kind": "component"
+  },
+  {
+   "name": "CONTROL",
+   "kind": "value"
+  },
+  {
+   "name": "controlFeet",
+   "kind": "helper"
+  },
+  {
+   "name": "ControlRoom",
+   "kind": "component"
+  },
+  {
+   "name": "HATCH",
+   "kind": "value"
+  },
+  {
+   "name": "hatchFeet",
+   "kind": "helper"
+  },
+  {
+   "name": "Surface",
+   "kind": "component"
+  },
+  {
+   "name": "Stage",
+   "kind": "component"
+  },
+  {
+   "name": "kidLook",
+   "kind": "re-export"
+  },
+  {
+   "name": "standAt",
+   "kind": "re-export"
+  }
+ ],
+ "voice": {},
+ "moods": [],
+ "chapters": 0,
+ "preview": [
+  {
+   "shot": "S1",
+   "names": [
+    "Person",
+    "Stage"
+   ],
+   "file": "remotion/preview/S1.jpg"
+  },
+  {
+   "shot": "S3",
+   "names": [
+    "WorryRings",
+    "ShoutArcs",
+    "Zzz",
+    "Tears",
+    "RingFlash"
+   ],
+   "file": "remotion/preview/S3.jpg"
+  },
+  {
+   "shot": "S4",
+   "names": [
+    "ShelterCrowd",
+    "CanteenTable",
+    "Canteen"
+   ],
+   "file": "remotion/preview/S4.jpg"
+  },
+  {
+   "shot": "S5",
+   "names": [
+    "Dorm"
+   ],
+   "file": "remotion/preview/S5.jpg"
+  },
+  {
+   "shot": "S8",
+   "names": [
+    "Storeroom"
+   ],
+   "file": "remotion/preview/S8.jpg"
+  },
+  {
+   "shot": "S9",
+   "names": [
+    "ControlRoom"
+   ],
+   "file": "remotion/preview/S9.jpg"
+  },
+  {
+   "shot": "S11",
+   "names": [
+    "Surface"
+   ],
+   "file": "remotion/preview/S11.jpg"
+  }
+ ],
+ "warnings": []
+}

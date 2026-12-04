@@ -1,0 +1,14 @@
+{
+ "slug": "bunker-days",
+ "en": "bunker-days",
+ "cn": "",
+ "source": "remotion-template",
+ "engine": "remotion",
+ "method": "whatif",
+ "film": "bunker-days-pack",
+ "based_on": "",
+ "borrows": [],
+ "line": "Template Remotion từ phim bunker-days-pack: 17 phần vẽ riêng. Mở phim mới: sh bin/studio remotion new <phim> --template bunker-days",
+ "created": "2026-12-03",
+ "updated": "2026-12-03"
+}
