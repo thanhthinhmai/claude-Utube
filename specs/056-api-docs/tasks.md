@@ -18,4 +18,4 @@
 - [x] T009 `mcp_server.py`: `list_operations` returns the group too
 
 ## Phase 5: Verify
-- [ ] T010 Five suites pass; open the page and check groups and filter
+- [x] T010 Five suites pass; open the page and check groups and filter
