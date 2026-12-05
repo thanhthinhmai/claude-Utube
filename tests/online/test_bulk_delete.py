@@ -41,8 +41,12 @@ class BulkDelete(unittest.TestCase):
                 web.close()
             self.assertEqual(res["errors"], [])
             self.assertEqual(res["filmsBefore"], ["film-a", "film-b", "film-c"])
+            self.assertTrue(res["noSelectButton"])
             self.assertTrue(res["barHiddenAtStart"])
-            self.assertTrue(res["delDisabledAtZero"])
+            self.assertEqual(res["boxHidden"], "0")                    # tick box only on hover...
+            self.assertEqual(res["boxOnHover"], "1")
+            self.assertEqual(res["othersShown"], ["1", "1"])            # ...and on every card once one is ticked
+            self.assertTrue(res["barShown"])
             self.assertTrue(res["stayedOnFilms"])                       # a click ticks, it does not open the film
             self.assertEqual(res["delText"].strip(), "Delete 3")
             self.assertEqual(res["filmsAfterCancel"], ["film-a", "film-b", "film-c"])   # SC-004
@@ -56,6 +60,8 @@ class BulkDelete(unittest.TestCase):
             self.assertTrue((d / "films" / "film-c").is_dir())
             self.assertEqual(res["stylesCount"].strip(), "2 selected")
             self.assertEqual(res["ticksAfterCancel"], 0)
+            self.assertTrue(res["barHiddenAfterCancel"])
+            self.assertTrue(res["barHiddenAtZero"])
             self.assertTrue(res["openedStyle"])
             self.assertIn("Deleted 2.", res["stylesMsg"])
             self.assertEqual(res["stylesAfter"], [])

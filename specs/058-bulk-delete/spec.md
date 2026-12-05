@@ -14,23 +14,23 @@ Today a film can be deleted only one at a time, from its own page, and a style i
 
 ### User Story 1 - Select and delete films or styles (Priority: P1)
 
-On the Films page or the My styles page, the person turns on selection, ticks one or more cards (or all of them), presses Delete, confirms once, and the chosen items are gone from the page.
+On the Films page or the My styles page, the person ticks the box that shows when pointing at a card; once one is ticked every card shows its box, and the person ticks more (or all of them), presses Delete, confirms once, and the chosen items are gone from the page.
 
 **Why this priority**: it is the whole feature.
 
 **Independent Test**:
 1. Open the app with 3 test films and 2 test styles.
-2. Films page → Select → tick 2 films → Delete 2 → confirm.
+2. Films page → point at a film, tick its box → tick a second film → Delete 2 → confirm.
 3. Expected: the 2 films are gone from the page and from disk; the third is still there. Same on My styles with 1 or 2 styles.
 
 **Acceptance Scenarios**:
 
-1. **Given** the Films or My styles page with items, **When** the person presses "Select", **Then** each card shows a tick box, clicking a card ticks it instead of opening it, and a bar shows how many are ticked with "Select all", "Delete" and "Cancel".
-2. **Given** nothing ticked, **When** the bar shows, **Then** "Delete" cannot be pressed.
+1. **Given** the Films or My styles page with items, **When** the pointer is over a card, **Then** that card shows a tick box; other cards show none and there is no "Select" button.
+2. **Given** one box ticked, **Then** every selectable card shows its box, clicking a card ticks it instead of opening it, and a bar shows how many are ticked with "Select all", "Delete" and "Cancel"; when the last tick is removed, the boxes and the bar go away.
 3. **Given** N items ticked, **When** "Delete" is pressed, **Then** one confirmation lists the names and says it cannot be undone; cancelling deletes nothing.
 4. **Given** the confirmation is accepted, **When** deletion finishes, **Then** the page reloads without the deleted items and says how many were deleted.
 5. **Given** some ticked items are in use by an unfinished job, **When** deletion runs, **Then** the others are still deleted and the page names each item that was kept and why.
-6. **Given** "Cancel" is pressed, **Then** selection ends, ticks are cleared, and clicking a card opens it again.
+6. **Given** "Cancel" is pressed, **Then** ticks are cleared, the bar goes away, and clicking a card opens it again.
 
 ### Edge Cases
 
@@ -38,13 +38,13 @@ On the Films page or the My styles page, the person turns on selection, ticks on
 - An item already deleted elsewhere (another tab) counts as gone, not as an error that blocks the rest.
 - A deleted style disappears from the style catalog that the film agent reads, as with the existing single delete.
 - Deleting a film removes the account's copy only; a hard link elsewhere (the owner's library, specs/014) keeps its own data.
-- Pages with no items show no "Select" button.
+- On a touch screen (no pointer to hover), the boxes stay in sight.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: The Films page and the My styles page MUST offer a selection mode with a tick box per card, "Select all", a live count, "Delete" and "Cancel".
+- **FR-001**: The Films page and the My styles page MUST show a tick box on a card when it is pointed at, show all boxes while at least one is ticked, and then a bar with a live count, "Select all", "Delete" and "Cancel". (Changed 2026-12-05: the "Select" button was dropped.)
 - **FR-002**: Deletion MUST ask for one confirmation that names every chosen item and says it cannot be undone.
 - **FR-003**: Each chosen item MUST be deleted with the same rules as the existing single delete: an item used by an unfinished job is kept, and the person is told.
 - **FR-004**: One failed item MUST NOT stop the others; at the end the page shows how many were deleted and lists each kept item with its reason.
@@ -54,7 +54,7 @@ On the Films page or the My styles page, the person turns on selection, ticks on
 
 ## Success Criteria *(mandatory)*
 
-- **SC-001**: Deleting 5 films takes one selection, one Delete and one confirmation (at most 8 clicks), against 5 page visits today.
+- **SC-001**: Deleting 5 films takes 5 ticks, one Delete and one confirmation (7 clicks), against 5 page visits today.
 - **SC-002**: In a test with 3 items, one of them used by an unfinished job, exactly 2 are removed from disk and the page names the third with its reason.
 - **SC-003**: A style deleted from the app no longer appears on My styles or in the style catalog file.
 - **SC-004**: Cancelling the confirmation leaves every item on disk unchanged.

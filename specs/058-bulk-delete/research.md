@@ -6,7 +6,7 @@
 - Alternatives: `POST /films/delete {names}` — one round trip but duplicates rules and adds a documented endpoint for a local app where latency does not matter.
 
 ## R2 Selection UI
-- Decision: a "Select" button in the page head; in selection mode each card gets a tick box overlay, clicking a card toggles it, links inside the card (base style link, Use button) are disabled; a sticky bar shows "N selected · Select all · Delete N · Cancel". Confirmation with the browser `confirm()` listing names (as the existing single delete does).
+- Decision (changed 2026-12-05 at the user's request, was a "Select" button): a tick box shows on the card under the pointer; once one is ticked the grid is in selection mode, every card shows its box, clicking a card toggles it, links inside the card (base style link, Use button) are disabled; a sticky bar shows "N selected · Select all · Delete N · Cancel". Confirmation with the browser `confirm()` listing names (as the existing single delete does).
 - Rationale: matches existing patterns (`confirm()` for deletes, `.my-card` clicks).
 - Alternatives: always-visible checkboxes — clutter and accidental deletes.
 

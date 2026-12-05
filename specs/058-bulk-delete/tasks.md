@@ -4,7 +4,7 @@
 
 ## Phase 1: User Story 1 - Select and delete films or styles (P1)
 
-- [x] T001 [US1] Write `tests/online/browser_bulk_delete.cjs`: sign in, Films page → `#sel-start`, tick 3 cards, `#sel-del`, dismiss confirm once (nothing deleted), accept once, read `#sel-msg` and remaining cards; same on My styles with Select all + cancel bar
+- [x] T001 [US1] Write `tests/online/browser_bulk_delete.cjs`: sign in, Films page → hover shows a box, tick one, then 2 more cards, `#sel-del`, dismiss confirm once (nothing deleted), accept once, read `#sel-msg` and remaining cards; same on My styles with Select all + cancel bar
 - [x] T002 [US1] Write `tests/online/test_bulk_delete.py`: account with 3 films (one linked to a running job) and 2 styles; run the browser script; assert 2 film dirs gone, in-use film kept and named in message, styles kept after confirm cancel then deleted after accept and their catalog lines removed; no page errors; skips when no browser (exit 77)
 - [x] T003 [US1] Add `selectMode(opts)` helper in `tools/studio/studio/web/app.js`: Select button, card toggling, bar with count/Select all/Delete/Cancel, confirm listing names, sequential DELETE (204/404 = deleted, else kept with message), reload page then show `#sel-msg`
 - [x] T004 [US1] Wire `pageFilms` (finished films grid only, online mode only) and `pageStyles` (online mode only) to `selectMode` in `tools/studio/studio/web/app.js`; card clicks and inner links/buttons must not navigate while selecting
