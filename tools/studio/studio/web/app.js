@@ -2591,15 +2591,61 @@ function filmInProgress(j) {
     ${pct !== null ? `<div class="bar" title="${pct}%"><span style="width:${pct}%"></span></div><p class="muted small">${esc(j.step)}: ${j.progress.done} / ${j.progress.total}</p>` : ""}
   </a>`;
 }
+// ---------- choosing several films or styles to delete (specs/058) ----------
+/** The "Select" button and bar for a page whose grid cards carry data-sel; deletes the ticked ones one by one.
+ * @param {{ noun: string, path: (id: string) => string, reload: () => Promise<void> }} o */
+function selectMode(o) {
+  const start = document.getElementById("sel-start"), grid = $app.querySelector(".grid");
+  if (!start || !grid) return;
+  const cards = /** @type {HTMLElement[]} */ ([...grid.querySelectorAll(".card[data-sel]")]);
+  if (!cards.length) { start.hidden = true; return; }
+  grid.insertAdjacentHTML("afterend", `<div class="sel-bar" id="sel-bar" hidden><span id="sel-count">0 selected</span>
+    <button id="sel-all">Select all</button><button class="danger" id="sel-del" disabled>Delete</button><button id="sel-cancel">Cancel</button></div>`);
+  const bar = /** @type {HTMLElement} */ (document.getElementById("sel-bar"));
+  const del = /** @type {HTMLButtonElement} */ (document.getElementById("sel-del"));
+  const picked = () => cards.filter((c) => c.classList.contains("picked"));
+  const update = () => {
+    const n = picked().length;
+    /** @type {HTMLElement} */ (document.getElementById("sel-count")).textContent = `${n} selected`;
+    del.disabled = !n; del.textContent = n ? `Delete ${n}` : "Delete";
+  };
+  const end = () => { grid.classList.remove("selecting"); cards.forEach((c) => c.classList.remove("picked")); bar.hidden = true; start.hidden = false; update(); };
+  start.onclick = () => { grid.classList.add("selecting"); bar.hidden = false; start.hidden = true; update(); };
+  grid.addEventListener("click", (e) => {           // capture: while choosing, a click ticks the card instead of opening it
+    if (!grid.classList.contains("selecting")) return;
+    const c = /** @type {HTMLElement | null} */ ((/** @type {Element} */ (e.target)).closest(".card[data-sel]"));
+    e.preventDefault(); e.stopPropagation();
+    if (c) { c.classList.toggle("picked"); update(); }
+  }, true);
+  /** @type {HTMLElement} */ (document.getElementById("sel-all")).onclick = () => { const all = picked().length < cards.length; cards.forEach((c) => c.classList.toggle("picked", all)); update(); };
+  /** @type {HTMLElement} */ (document.getElementById("sel-cancel")).onclick = end;
+  del.onclick = async () => {
+    const ids = picked().map((c) => c.dataset.sel || "");
+    if (!ids.length || !confirm(`Delete ${ids.length} ${o.noun}${ids.length > 1 ? "s" : ""} for good? This cannot be undone.\n\n${ids.join("\n")}`)) return;
+    del.disabled = true; del.textContent = "Deleting…";
+    let done = 0; const kept = [];
+    for (const id of ids) {
+      try { await send("DELETE", o.path(id)); done++; }
+      catch (err) { if (/** @type {any} */ (err).code === "not_found") done++; else kept.push(`${id}: ${/** @type {Error} */ (err).message}`); }
+    }
+    await o.reload();
+    const msg = `<div class="notice" id="sel-msg"><p>Deleted ${done}.</p>${kept.length ? `<p>Kept ${kept.length}:</p><ul class="plain">${kept.map((k) => `<li>${esc(k)}</li>`).join("")}</ul>` : ""}</div>`;
+    ($app.querySelector(".sel-row") || $app.querySelector("h1"))?.insertAdjacentHTML("afterend", msg);
+  };
+}
+const selRow = (any) => (MODE === "online" && any ? '<p class="sel-row"><button id="sel-start">Select</button></p>' : "");
+
 async function pageFilms() {
   const [{ films }, { jobs }] = await Promise.all([get("/films"), get("/jobs").catch(() => ({ jobs: [] }))]);
   const making = jobs.filter((j) => j.kind === "film" && OPEN_STATUS.includes(j.status));
   $app.innerHTML = `${head("Results", "Films", MODE === "online" ? "Your films: the ones being made, then the finished ones." : "Rendered films in the films/ folder.")}
+    ${selRow(films.length)}
     ${making.length ? `<h2>In progress</h2><div class="making-list">${making.map(filmInProgress).join("")}</div><h2>Finished</h2>` : ""}
-    ${films.length ? `<div class="grid">${films.map((f) => `<a class="panel card" href="#/films/${esc(f.name)}">
+    ${films.length ? `<div class="grid">${films.map((f) => `<a class="panel card" href="#/films/${esc(f.name)}"${f.rendering ? "" : ` data-sel="${esc(f.name)}"`}>
       ${f.has_poster ? `<img src="${API}/films/${esc(f.name)}/poster" alt="">` : ""}<p><strong>${esc(f.name)}</strong>
       ${f.rendering ? '<span class="badge s-running">Rendering</span>' : ""}</p></a>`).join("")}</div>`
     : `<p class="panel muted">${MODE === "online" ? "No finished films yet." : "No films in the films/ folder yet."}</p>`}`;
+  selectMode({ noun: "film", path: (n) => `/films/${encodeURIComponent(n)}`, reload: pageFilms });
 }
 
 const TIER = { voice: "Voice", plan: "Plan", shots: "Shots", render: "Render", final: "Final" };
@@ -3387,7 +3433,7 @@ const ENGINE_TIP = "The look and rules come from the measured videos; only the r
 
 async function pageStyles() {
   const { styles } = await get("/styles");
-  $app.innerHTML = `${head("Browse", "My styles", "Styles you learned and saved in my-styles/, ready for making films.")}${styles.length ? `<div class="grid">${styles.map((s) => `<article class="panel card my-card" data-slug="${esc(s.slug)}" tabindex="0">
+  $app.innerHTML = `${head("Browse", "My styles", "Styles you learned and saved in my-styles/, ready for making films.")}${selRow(styles.length)}${styles.length ? `<div class="grid">${styles.map((s) => `<article class="panel card my-card" data-slug="${esc(s.slug)}" data-sel="${esc(s.slug)}" tabindex="0">
       ${s.has_styleframe ? `<img src="${API}/styles/${esc(s.slug)}/styleframe" alt="">` : ""}
       <p><strong>${esc(s.en || s.slug)}</strong><br><span class="muted"${s.source === "learned" ? ` title="${ENGINE_TIP}"` : ""}>${s.source === "learned" ? "engine from" : "based on"} ${s.based_on_in_library
         ? `<a class="base-link" href="#/library/${esc(s.based_on)}">${esc(s.based_on)}</a>` : esc(s.based_on || "–")}${s.source === "learned" ? " · learned from videos" : ""}</span></p>
@@ -3399,6 +3445,7 @@ async function pageStyles() {
     c.onkeydown = (e) => { if (e.key === "Enter" && e.target === c) open(); };
   });
   wireUse($app);
+  selectMode({ noun: "style", path: (n) => `/styles/${encodeURIComponent(n)}`, reload: pageStyles });
 }
 
 async function pageStyle(slug) {
