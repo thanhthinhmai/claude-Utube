@@ -44,7 +44,7 @@ On the Films page or the My styles page, the person ticks the box that shows whe
 
 ### Functional Requirements
 
-- **FR-001**: The Films page and the My styles page MUST show a tick box on a card when it is pointed at, show all boxes while at least one is ticked, and then a bar with a live count, "Select all", "Delete" and "Cancel". (Changed 2026-12-05: the "Select" button was dropped.)
+- **FR-001**: The Films page and the My styles page MUST show a tick box on a card when it is pointed at, show all boxes while at least one is ticked, and then a bar above the cards (staying in sight when scrolling) with a live count, "Select all", "Delete" and "Cancel". (Changed 2026-12-05: the "Select" button was dropped.)
 - **FR-002**: Deletion MUST ask for one confirmation that names every chosen item and says it cannot be undone.
 - **FR-003**: Each chosen item MUST be deleted with the same rules as the existing single delete: an item used by an unfinished job is kept, and the person is told.
 - **FR-004**: One failed item MUST NOT stop the others; at the end the page shows how many were deleted and lists each kept item with its reason.
