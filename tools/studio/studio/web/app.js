@@ -2602,7 +2602,7 @@ function selectMode(o) {
   if (!cards.length) return;
   cards.forEach((c) => c.insertAdjacentHTML("afterbegin",
     `<span class="sel-box" role="checkbox" aria-checked="false" tabindex="0" aria-label="Select ${esc(c.dataset.sel || "")}"></span>`));
-  grid.insertAdjacentHTML("afterend", `<div class="sel-bar" id="sel-bar" hidden><span id="sel-count">0 selected</span>
+  grid.insertAdjacentHTML("beforebegin", `<div class="sel-bar" id="sel-bar" hidden><span id="sel-count">0 selected</span>
     <button id="sel-all">Select all</button><button class="danger" id="sel-del">Delete</button><button id="sel-cancel">Cancel</button></div>`);
   const bar = /** @type {HTMLElement} */ (document.getElementById("sel-bar"));
   const del = /** @type {HTMLButtonElement} */ (document.getElementById("sel-del"));
