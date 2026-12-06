@@ -10,5 +10,5 @@ By hand:
 ```bash
 sh bin/studio app start
 ```
-1. Films → Select → tick two films → Delete 2 → OK → page shows "Deleted 2." and the films are gone from `~/.local/share/claude-utube/.../films/`.
-2. My styles → Select → Select all → Delete → Cancel in the dialog → nothing changes.
+1. Films → point at a film, tick its box → tick a second film → Delete 2 → OK → page shows "Deleted 2." and the films are gone from `~/.local/share/claude-utube/.../films/`.
+2. My styles → tick one box → Select all → Delete → Cancel in the dialog → nothing changes.
