@@ -4414,7 +4414,8 @@ async function tokensSection(el, scope) {
       <div class="tok-log"></div></li>`;
   };
   const owner = ME && ME.role === "admin";
-  el.innerHTML = `${scope === "me" ? `<p class="muted">For your own scripts and AI agents (Claude Code and others). A token acts as you.</p>
+  el.innerHTML = `${scope === "me" ? `<p class="muted">For your own scripts and AI agents (Claude Code and others). A token acts as you.</p>`
+      : `<p class="muted">Every person's tokens; you can revoke any. Make one here for your own agents; people you add make theirs on their account page.</p>`}
       <p><button class="primary" id="tok-new">New token</button></p>
       <form id="tok-form" class="form panel" hidden>
         <label>Name <input id="tok-name" maxlength="60" placeholder="Claude Code on my laptop" required></label>
@@ -4425,7 +4426,7 @@ async function tokensSection(el, scope) {
         <label class="check"><input id="tok-spend" type="checkbox"> <span>Can use my film and learn credits (make films, learn styles)</span></label>
         <p id="tok-never" class="notice warn small" hidden>A token that never ends stays valid until you revoke it.</p>
         <div><button class="primary" type="submit">Create</button> <button type="button" id="tok-cancel">Cancel</button></div></form>
-      <div id="tok-secret"></div>` : `<p class="muted">Every person's tokens. People make their own on their account page; you can revoke any.</p>`}
+      <div id="tok-secret"></div>
     <p id="tok-msg" class="muted" role="status"></p>
     ${tokens.length ? `<ul class="tokens panel">${tokens.map(row).join("")}</ul>` : '<p class="panel muted card-pad">No tokens yet.</p>'}
     ${forAgentsBox()}`;
@@ -4446,7 +4447,6 @@ async function tokensSection(el, scope) {
       `<tr><td>${when(r.at)}</td><td><code>${esc(r.method)} ${esc(r.path)}</code></td><td class="${r.outcome === "allowed" || r.outcome === "replay" ? "" : "fail"}">${esc(r.outcome)}</td><td class="muted">${esc(r.ip || "")}</td></tr>`).join("")}</table></div>`
       : '<p class="muted small">No requests yet.</p>';
   }));
-  if (scope !== "me") return;
   const form = /** @type {HTMLFormElement} */ (el.querySelector("#tok-form")), newBtn = /** @type {HTMLButtonElement} */ (el.querySelector("#tok-new"));
   newBtn.addEventListener("click", () => { form.hidden = false; newBtn.hidden = true; field("tok-name").focus(); });
   el.querySelector("#tok-cancel").addEventListener("click", () => { form.hidden = true; newBtn.hidden = false; });
