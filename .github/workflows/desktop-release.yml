@@ -35,12 +35,11 @@ jobs:
             -u studio -e HOME=/home/studio -e LANG=C.UTF-8 -e SMOKE_VOICE=1 -w /home/studio/claude-Utube \
             -v "$PWD/desktop/core-build:/smoke:ro" -v "$PWD/CREDITS:/smoke-credits:ro" \
             cu-core-import sh -c 'sh /smoke/smoke-core.sh && python3 /smoke/credits-check.py --root . --sys / --credits /smoke-credits'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/cache/save@v4
         with:
-          name: core-linux
-          path: dist/core/linux/
-          retention-days: 3
-          compression-level: 0
+          key: core-linux-${{ github.run_id }}
+          path: dist/core/linux
+          enableCrossOsArchive: true
 
   core-mac:
     runs-on: macos-latest
@@ -62,12 +61,11 @@ jobs:
           env -i HOME="$HOME" LANG=en_US.UTF-8 PATH=/usr/bin:/bin:/usr/sbin:/sbin SMOKE_VOICE=1 \
             sh "$GITHUB_WORKSPACE/desktop/core-build/smoke-core.sh"
           "$dir/python/bin/python3" "$GITHUB_WORKSPACE/desktop/core-build/credits-check.py" --root "$dir" --credits "$GITHUB_WORKSPACE/CREDITS"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/cache/save@v4
         with:
-          name: core-mac
-          path: dist/core/mac/
-          retention-days: 3
-          compression-level: 0
+          key: core-mac-${{ github.run_id }}
+          path: dist/core/mac
+          enableCrossOsArchive: true
 
   installers:
     needs: [core-linux, core-mac]
@@ -90,10 +88,12 @@ jobs:
           node-version: 22
       - name: version
         run: v="${VERSION#desktop-v}"; echo "VERSION=$v" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: core-${{ matrix.core }}
+          key: core-${{ matrix.core }}-${{ github.run_id }}
           path: dist/core/${{ matrix.core }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - run: npm ci
       - name: build the installer
         env:
@@ -120,14 +120,13 @@ jobs:
           export CU_CONFIG_DIR="$RUNNER_TEMP/cu-config"
           "$exe" --smoke 2>&1 | tee packed.log
           for line in "install ok" "window ok" "quit ok"; do grep -q "smoke: $line" packed.log || { echo "missing: smoke: $line"; exit 1; }; done
-      - uses: actions/upload-artifact@v4
+      - name: keep only the installer for the next job
+        run: mkdir -p ../dist/out-${{ matrix.core }} && cp ../dist/installers/*.exe ../dist/installers/*.dmg ../dist/out-${{ matrix.core }}/ 2>/dev/null || true; ls -la ../dist/out-${{ matrix.core }}
+      - uses: actions/cache/save@v4
         with:
-          name: installer-${{ matrix.core }}
-          path: |
-            dist/installers/*.exe
-            dist/installers/*.dmg
-          retention-days: 3
-          compression-level: 0
+          key: installer-${{ matrix.core }}-${{ github.run_id }}
+          path: dist/out-${{ matrix.core }}
+          enableCrossOsArchive: true
 
   release:
     needs: [installers]
@@ -137,15 +136,36 @@ jobs:
     steps:
       - name: version
         run: echo "VERSION=${VERSION#desktop-v}" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          path: files
+          key: core-linux-${{ github.run_id }}
+          path: dist/core/linux
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          key: core-mac-${{ github.run_id }}
+          path: dist/core/mac
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          key: installer-linux-${{ github.run_id }}
+          path: dist/out-linux
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          key: installer-mac-${{ github.run_id }}
+          path: dist/out-mac
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - name: collect the files and their SHA-256
         run: |
           mkdir out
-          cp files/installer-linux/*.exe files/installer-mac/*.dmg out/
-          cp files/core-linux/core-manifest.json out/core-manifest-linux-x64.json
-          cp files/core-mac/core-manifest.json out/core-manifest-darwin-arm64.json
+          cp dist/out-linux/*.exe dist/out-mac/*.dmg out/
+          cp dist/core/linux/core-manifest.json out/core-manifest-linux-x64.json
+          cp dist/core/mac/core-manifest.json out/core-manifest-darwin-arm64.json
           (cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS)
       - uses: actions/checkout@v5
         with:
