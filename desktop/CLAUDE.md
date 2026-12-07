@@ -27,6 +27,13 @@ Chi tiết của specs/015–018. Luật chung ở `CLAUDE.md` gốc.
 - Bản build chỉ có license khi có biến repo `LICENSE_SERVER_URL` và khoá công khai trong `desktop/license-public-key.txt`. Khoá riêng chỉ nằm ở secret `LICENSE_SIGNING_KEY` và `.env` của VPS, **không bao giờ** vào repo hay vào chat.
 - Test dùng khoá thử ở `desktop/test/vectors/` và máy chủ license giả `desktop/test/fake-license.mjs`.
 
+### Tự cập nhật qua Host (specs/059)
+- Nguồn bản mới là **thư mục releases** của Host (`<userData>/releases`: `release.json` + bộ cài). `desktop/releases.js` (logic thuần): đọc và kiểm thư mục (kích thước + SHA-256, nhớ ở `.verified.json`), `mirrorGitHub` lấy release mới nhất của `build-config.json → updateRepo` bằng token (redirect tới kho lưu trữ không mang token), `prune` giữ một bản.
+- Token: `safeStorage` → `update-token.bin` (bản dev là tệp thường); chỉ main process đọc; khay **Updates…** (`updates.html`), ô tuỳ chọn trong `setup.html`.
+- Host có license mà không có token: lấy qua máy chủ license rồi cũng ghi vào thư mục releases. `upd.trustRelease`: chữ ký chỉ bắt buộc khi build có license.
+- Client: `/__cu/update[/<tệp>]` của `share.js` đọc thẳng thư mục (chỉ tệp có trong `release.json` và đã kiểm).
+- Test: `desktop/test/releases.test.js`, GitHub giả `desktop/test/fake-github.mjs` (`makeRelease`, kho lưu trữ khác origin từ chối header token); smoke `CU_GITHUB_API=… CU_SMOKE_UPDATE_TOKEN=… --smoke --smoke-update` in `update mirror ok`, `update ready ok`, `token kept ok`.
+
 ### Chế độ Client (specs/018)
 - Một bộ cài, hai chế độ: **Host** (chạy cả xưởng) hoặc **Client** (`mode: "client"`: chỉ cửa sổ app, không có phần lõi, không cần license).
 - Host bật "Share with my team…" trên khay:
@@ -34,7 +41,7 @@ Chi tiết của specs/015–018. Luật chung ở `CLAUDE.md` gốc.
   - chứng chỉ do `sh bin/studio app cert` tạo;
   - "Add a computer" cho mã ghép đôi dùng một lần, có hạn 10 phút.
 - **Ghép đôi**: hai bên chứng minh cùng biết mã bằng HMAC gắn với dấu vân tay chứng chỉ, nên mã không đi qua mạng. Client lưu dấu vân tay, ghim nó (`setCertificateVerifyProc`) và gửi `X-CU-Client` trong mọi yêu cầu.
-- **Cập nhật của Client** đi qua Host (`/__cu/update`, bằng lease của Host); Client kiểm chữ ký như 017.
+- **Cập nhật của Client** đi qua Host (`/__cu/update`, từ thư mục releases của Host, specs/059); chữ ký chỉ kiểm khi build có license.
 - **Test**: `desktop/test/share.test.js`, Host giả `desktop/test/fake-host.mjs`, chứng chỉ thử ở `desktop/test/vectors/share-cert.json`.
 
 ## Cầu nối After Effects (specs/032)

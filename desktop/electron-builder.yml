@@ -13,6 +13,7 @@ files:
   - preload.js
   - license.js
   - updates.js
+  - releases.js
   - share.js
   - aebridge.js
   - license-public-key.txt

@@ -27,6 +27,14 @@ if (location.protocol === "file:") {
     remove: (id) => ipcRenderer.invoke("share:remove", id),
     onChange: (fn) => ipcRenderer.on("share:changed", () => fn()),
   });
+  contextBridge.exposeInMainWorld("updates", {                     // specs/059: the Updates window
+    state: () => ipcRenderer.invoke("updates:state"),
+    setToken: (t) => ipcRenderer.invoke("updates:setToken", t),
+    removeToken: () => ipcRenderer.invoke("updates:removeToken"),
+    check: () => ipcRenderer.invoke("updates:check"),
+    openFolder: () => ipcRenderer.invoke("updates:openFolder"),
+    onChange: (fn) => ipcRenderer.on("updates:changed", () => fn()),
+  });
   contextBridge.exposeInMainWorld("ae", {
     state: () => ipcRenderer.invoke("ae:state"),
     choose: (what) => ipcRenderer.invoke("ae:choose", what),

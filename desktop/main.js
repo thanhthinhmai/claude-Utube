@@ -14,6 +14,7 @@ const core = require("./core.js");
 const lic = require("./license.js");
 const upd = require("./updates.js");
 const share = require("./share.js");
+const rel = require("./releases.js");
 
 const SMOKE = process.argv.includes("--smoke");
 const LICENSE_SMOKE = process.argv.includes("--smoke-license");
@@ -226,7 +227,8 @@ function setTrayMenu() {
     { label: "Change setup…", click: changeSetup },
     ...(LIC && !isClient() ? [{ label: "License…", click: () => showLicense("info") }] : []),
     { label: "Third-party licenses", click: () => appUrl && shell.openExternal(new URL("/credits", appUrl).href) },   // specs/044 FR-024
-    ...(LIC ? [{ label: "Check for updates", click: () => checkUpdates(true) }] : []),
+    ...(isClient() ? [] : [{ label: "Updates…", click: showUpdates }]),
+    { label: "Check for updates", click: () => checkUpdates(true) },
     { type: "separator" },
     { label: "Quit", click: () => app.quit() },
   ]));
@@ -472,9 +474,46 @@ async function afterLicense() {
   else showSetup();
 }
 
-// ---------- updates (specs/017 US3) ----------
-const UPDATES = path.join(CONFIG_DIR, "updates");
+// ---------- updates (specs/017 US3; specs/059: from the Host's releases folder) ----------
+const UPDATES = path.join(CONFIG_DIR, "updates");               // a Client's downloads
+const RELEASES = path.join(CONFIG_DIR, "releases");             // the Host's releases folder (specs/059)
+const TOKEN_FILE = path.join(CONFIG_DIR, "update-token.bin");
+const BUILD = readJson(path.join(__dirname, "build-config.json")) || {};
+const UPDATE_REPO = typeof BUILD.updateRepo === "string" && /^[\w.-]+\/[\w.-]+$/.test(BUILD.updateRepo) ? BUILD.updateRepo : rel.DEFAULT_REPO;
+const GITHUB_API = (!app.isPackaged || SMOKE) && process.env.CU_GITHUB_API ? process.env.CU_GITHUB_API : rel.GITHUB_API;
 let checking = false;
+
+// The owner's GitHub token (specs/059 R4): encrypted for this user (DPAPI / Keychain) in a packaged app; only this
+// process reads it, to call GitHub. Never in config.json, logs, the core, the share gateway or a window.
+function readToken() {
+  const raw = readText(TOKEN_FILE).trim();
+  if (!raw) return "";
+  if (!app.isPackaged) return raw;                                   // development and smoke runs
+  try { return safeStorage.decryptString(Buffer.from(raw, "base64")); } catch { return ""; }
+}
+function tokenState() {
+  const t = readToken();
+  return { set: !!t, last4: t ? t.slice(-4) : null };
+}
+/** @param {string} typed */
+function setToken(typed) {
+  const t = String(typed || "").trim();
+  if (!/^[\x21-\x7e]{20,255}$/.test(t)) return { ok: false, error: "That does not look like a GitHub token (20 to 255 characters, no spaces)." };
+  if (app.isPackaged && !safeStorage.isEncryptionAvailable()) return { ok: false, error: "This computer cannot keep a token safely; copy releases into the releases folder instead." };
+  fs.mkdirSync(CONFIG_DIR, { recursive: true });
+  fs.writeFileSync(TOKEN_FILE, app.isPackaged ? safeStorage.encryptString(t).toString("base64") : t, { mode: 0o600 });
+  return { ok: true };
+}
+function removeToken() { fs.rmSync(TOKEN_FILE, { force: true }); }
+
+/** @param {any} patch */
+function saveUpdates(patch) {
+  const c = /** @type {any} */ (core.loadConfig(CONFIG_DIR) || cfg || { platform: PLATFORM });
+  c.updates = { ...(c.updates || {}), ...patch };
+  core.saveConfig(CONFIG_DIR, c);
+  if (cfg) /** @type {any} */ (cfg).updates = c.updates;
+}
+const updatesInfo = () => /** @type {any} */ (core.loadConfig(CONFIG_DIR) || {}).updates || {};
 
 /** A downloaded, checked installer newer than this app, or null. */
 function pendingUpdate() {
@@ -482,63 +521,135 @@ function pendingUpdate() {
   return p && p.file && fs.existsSync(p.file) && upd.newer(p.version, app.getVersion()) ? p : null;
 }
 
-/** @param {boolean} manual */
-/** Where updates come from: the license server (Host) or the paired Host (Client, specs/018 R5). */
-function updateSource() {
-  if (!LIC) return null;
-  if (isClient()) {
-    const h = /** @type {any} */ (cfg).host;
-    return h ? { base: `https://${h.address}/__cu/update`, headers: { "x-cu-client": share.clientHeader(h) }, fetch: share.pinnedFetch(h.fingerprint) } : null;
-  }
+/** A licensed Host with no token still gets releases from the license server, into the releases folder (so its Clients
+ *  read the same folder). @returns {Promise<void>} */
+async function mirrorLicense() {
   const lease = licState().lease;
-  return lease && !locked ? { base: `${LIC.server}/api/license/releases`, headers: { "x-cu-lease": lease }, fetch } : null;
+  if (!LIC || !lease || locked) return;
+  const base = `${LIC.server}/api/license/releases`, h = { "x-cu-lease": lease };
+  const get = (/** @type {string} */ n) => fetch(`${base}/${encodeURIComponent(n)}`, { headers: h, signal: AbortSignal.timeout(60_000) })
+    .then(async (r) => { if (r.status !== 200) throw new Error(`the license server answered ${r.status}`); return Buffer.from(await r.arrayBuffer()); });
+  const bytes = await get("release.json"), sig = (await get("release.json.sig")).toString("utf8");
+  const r = upd.trustRelease(bytes, sig, LIC.publicKey);
+  if (!r) throw new Error("the release list is not signed by the studio owner");
+  const have = rel.readFolder(RELEASES);
+  if (have && !upd.newer(r.version, have.version)) return;
+  for (const e of rel.installers(r)) await upd.downloadTo(`${base}/${encodeURIComponent(e.name)}`, h, path.join(RELEASES, e.name), e);
+  fs.writeFileSync(path.join(RELEASES, "release.json.sig"), sig);
+  fs.writeFileSync(path.join(RELEASES, "release.json"), bytes);
+  rel.prune(RELEASES, r);
 }
 
+/** Host: fill the releases folder (GitHub with a token, else the license), then take this system's installer from it.
+ *  @returns {Promise<{version: string, file: string} | null>} */
+async function hostUpdate() {
+  const token = readToken();
+  if (token) {
+    saveUpdates({ source: "github" });
+    await rel.mirrorGitHub({ repo: UPDATE_REPO, token, dir: RELEASES, api: GITHUB_API, log: (l) => console.log(l) });
+    smoke("update mirror ok");
+  } else if (LIC && licState().lease) {
+    saveUpdates({ source: "license" });
+    await mirrorLicense();
+  } else {
+    saveUpdates({ source: "folder" });
+  }
+  const r = rel.readFolder(RELEASES);
+  if (!r || !upd.trustRelease(r.bytes, r.sig, LIC ? LIC.publicKey : null)) return null;
+  const a = await rel.folderAsset(RELEASES, PLATFORM);
+  return a ? { version: a.version, file: a.file } : null;
+}
+
+/** Client: the Host's releases folder through the pinned gateway (specs/018 R5, specs/059 R5).
+ *  @returns {Promise<{version: string, file: string} | null>} */
+async function clientUpdate() {
+  const h = /** @type {any} */ (cfg).host;
+  if (!h) return null;
+  const src = { base: `https://${h.address}/__cu/update`, headers: { "x-cu-client": share.clientHeader(h) }, fetch: share.pinnedFetch(h.fingerprint) };
+  saveUpdates({ source: "host" });
+  const get = (/** @type {string} */ name) => src.fetch(`${src.base}/${encodeURIComponent(name)}`, { headers: src.headers, signal: AbortSignal.timeout(60_000) })
+    .then(async (r) => { if (r.status !== 200) throw new Error(`the Host answered ${r.status}`); return Buffer.from(await r.arrayBuffer()); });
+  let list;
+  try {
+    list = await src.fetch(src.base, { headers: src.headers, signal: AbortSignal.timeout(30_000) });
+  } catch {
+    throw new Error("The Host cannot be reached right now.");
+  }
+  if (list.status === 404) return null;
+  if (list.status !== 200) throw new Error(`The Host answered ${list.status}.`);
+  const info = await list.json();
+  if (!upd.newer(info.version, app.getVersion())) return null;
+  const sig = LIC ? (await get("release.json.sig")).toString("utf8") : null;
+  const r = upd.trustRelease(await get("release.json"), sig, LIC ? LIC.publicKey : null);
+  if (!r || !upd.newer(r.version, app.getVersion())) throw new Error("the Host's release list is not readable or not signed");
+  const asset = upd.pickAsset(r, PLATFORM);
+  if (!asset) return null;
+  const file = await upd.downloadTo(`${src.base}/${encodeURIComponent(asset.name)}`, src.headers, path.join(UPDATES, asset.name), asset, src.fetch);
+  upd.cleanDir(UPDATES, file);
+  return { version: r.version, file };
+}
+
+/** @param {boolean} manual */
 async function checkUpdates(manual) {
-  const src = updateSource();
-  if (!LIC || !src || checking) return;
+  if (checking || !cfg) return;
   checking = true;
   const say = (/** @type {string} */ m) => { if (manual && !SMOKE) dialog.showMessageBox({ type: "info", message: m }); };
   try {
-    const h = src.headers;
-    const get = (/** @type {string} */ name) => src.fetch(`${src.base}/${encodeURIComponent(name)}`,
-      { headers: h, signal: AbortSignal.timeout(60_000) }).then(async (r) => { if (r.status !== 200) throw new Error(`answer ${r.status}`); return Buffer.from(await r.arrayBuffer()); });
-    const list = await src.fetch(src.base, { headers: h, signal: AbortSignal.timeout(30_000) });
-    if (list.status !== 200) { say("No update could be found right now."); return; }
-    const info = await list.json();
-    if (!upd.newer(info.version, app.getVersion())) { say(`claude-Utube ${app.getVersion()} is the newest version.`); return; }
-    const rel = upd.verifyRelease(LIC.publicKey, await get("release.json"), (await get("release.json.sig")).toString("utf8"));
-    if (!rel || !upd.newer(rel.version, app.getVersion())) throw new Error("the release list is not signed by the studio owner");
-    const asset = upd.pickAsset(rel, PLATFORM);
-    if (!asset) return;
-    const file = await upd.downloadTo(`${src.base}/${encodeURIComponent(asset.name)}`, h,
-      path.join(UPDATES, asset.name), asset, src.fetch);
-    upd.cleanDir(UPDATES, file);
-    saveLicState({ pendingUpdate: { version: rel.version, file } });
+    const found = isClient() ? await clientUpdate() : await hostUpdate();
+    saveUpdates({ lastCheck: Date.now(), lastError: null });
+    if (!found || !upd.newer(found.version, app.getVersion())) { say(`claude-Utube ${app.getVersion()} is the newest version.`); return; }
+    const before = pendingUpdate();
+    saveLicState({ pendingUpdate: { version: found.version, file: found.file } });
     setTrayMenu();
+    pushUpdates();
     smoke("update ready ok");
-    if (SMOKE) return;
+    if (SMOKE || (before && before.version === found.version && !manual)) return;      // told once per version
     if (PLATFORM === "win32") {
-      if (Notification.isSupported()) new Notification({ title: `claude-Utube ${rel.version} is ready`,
+      if (Notification.isSupported()) new Notification({ title: `claude-Utube ${found.version} is ready`,
         body: "It is installed when you quit the app, or choose Restart to update in the tray menu." }).show();
     } else if (PLATFORM === "darwin") {
       const r = await dialog.showMessageBox({ type: "info", buttons: ["Later", "Open"], defaultId: 1, cancelId: 0,
-        message: `claude-Utube ${rel.version} is ready`, detail: "Open it, then drag claude-Utube into Applications to replace this version." });
-      if (r.response === 1) shell.openPath(file);
+        message: `claude-Utube ${found.version} is ready`, detail: "Open it, then drag claude-Utube into Applications to replace this version." });
+      if (r.response === 1) shell.openPath(found.file);
     }
   } catch (e) {
-    if (SMOKE) smoke(`fail update: ${e}`);
-    say(`The update could not be downloaded: ${e && /** @type {any} */ (e).message || e}`);
+    const msg = String(/** @type {any} */ (e).message || e);
+    saveUpdates({ lastCheck: Date.now(), lastError: msg });
+    console.log(`update: ${msg}`);
+    if (SMOKE) smoke(`fail update: ${msg}`);
+    say(`No update right now: ${msg}`);
   } finally {
     checking = false;
+    pushUpdates();
   }
 }
 
 function scheduleUpdates() {
-  if (!LIC) return;
   const every = Number(!app.isPackaged && process.env.CU_UPDATE_EVERY_MS) || upd.EVERY_MS;
   setTimeout(() => { checkUpdates(false); setInterval(() => checkUpdates(false), every); }, SMOKE ? 600_000 : upd.FIRST_CHECK_MS);
 }
+
+// The Updates window (Host; specs/059 contracts §4).
+let updatesWin = /** @type {BrowserWindow|null} */ (null);
+function showUpdates() {
+  if (updatesWin && !updatesWin.isDestroyed()) { updatesWin.show(); return; }
+  updatesWin = new BrowserWindow({ width: 600, height: 700, title: "Updates", icon: path.join(ASSETS, "icon.png"),
+    autoHideMenuBar: true, show: !SMOKE, webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true } });
+  updatesWin.loadFile(path.join(__dirname, "updates.html"));
+  updatesWin.on("closed", () => { updatesWin = null; });
+}
+function pushUpdates() { if (updatesWin && !updatesWin.isDestroyed()) updatesWin.webContents.send("updates:changed"); }
+function updatesState() {
+  const u = updatesInfo(), r = isClient() ? null : rel.readFolder(RELEASES), p = pendingUpdate();
+  return { running: app.getVersion(), client: isClient(), folder: r ? r.version : null, source: u.source || null, repo: UPDATE_REPO,
+    ...(isClient() ? { tokenSet: false, tokenLast4: null } : (({ set, last4 }) => ({ tokenSet: set, tokenLast4: last4 }))(tokenState())),
+    lastCheck: u.lastCheck || null, lastError: u.lastError || null, checking, pending: p ? p.version : null, platform: PLATFORM };
+}
+ipcMain.handle("updates:state", () => updatesState());
+ipcMain.handle("updates:setToken", (_e, t) => { if (isClient()) return { ok: false, error: "Only the Host keeps a token." }; const r = setToken(t); pushUpdates(); return r; });
+ipcMain.handle("updates:removeToken", () => { removeToken(); pushUpdates(); return true; });
+ipcMain.handle("updates:check", async () => { await checkUpdates(true); return updatesState(); });
+ipcMain.handle("updates:openFolder", () => { fs.mkdirSync(RELEASES, { recursive: true }); shell.openPath(RELEASES); return true; });
 
 // ---------- sharing with the team (specs/018, Host) ----------
 let gateway = /** @type {{port: number, stop: () => Promise<void>, fingerprint: string}|null} */ (null);
@@ -573,7 +684,7 @@ async function startSharing() {
     const c = await shareCert();
     gateway = await share.startGateway({ cert: c.cert, key: c.key, port: st.port, corePort: () => core.portOf(appUrl), state: st,
       pairing, onChange: saveShare,
-      update: () => (LIC && licState().lease && !locked ? { server: LIC.server, lease: licState().lease } : null) });
+      update: () => RELEASES });
     shareError = null;
     smoke(`share ok ${gateway.port}`);
   } catch (e) {
@@ -1018,8 +1129,21 @@ async function smokeClient() {
 /** specs/017 T020: the fake license server offers a newer release; it downloads, checks, and (Windows) installs on quit. */
 async function smokeUpdate() {
   smoke("window ok");
+  const token = process.env.CU_SMOKE_UPDATE_TOKEN || "";          // specs/059 T014: from a fake GitHub with a token
+  if (token && !setToken(token).ok) return smokeFail("the token was not kept");
   await checkUpdates(true);
   if (!pendingUpdate()) return smokeFail("no update ready");
+  if (token) {
+    const leaks = [];
+    const walk = (/** @type {string} */ d) => { for (const f of fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []) {
+      const p = path.join(d, f.name);
+      if (f.isDirectory() && f.name !== "releases") walk(p);
+      else if (f.isFile() && p !== TOKEN_FILE && fs.statSync(p).size < 5e6 && fs.readFileSync(p, "utf8").includes(token)) leaks.push(f.name);
+    } };
+    walk(CONFIG_DIR);
+    if (leaks.length) return smokeFail(`the token is in ${leaks.join(", ")}`);
+    smoke("token kept ok");
+  }
   app.quit();
 }
 

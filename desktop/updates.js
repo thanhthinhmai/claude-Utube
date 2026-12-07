@@ -43,6 +43,21 @@ function verifyRelease(pub, bytes, sig) {
   }
 }
 
+/** release.json to act on (specs/059 R3): a licensed build (public key given) needs a good signature, as in specs/017;
+ *  an unlicensed one takes it from GitHub over HTTPS, the owner's hand or the pinned Host, shape-checked only.
+ *  @param {Buffer} bytes @param {string | null} sig @param {string | null} publicKey */
+function trustRelease(bytes, sig, publicKey) {
+  if (publicKey) return sig ? verifyRelease(publicKey, bytes, sig) : null;
+  try {
+    const r = JSON.parse(bytes.toString("utf8"));
+    const ok = parse(r.version) && Array.isArray(r.files) && r.files.every((/** @type {any} */ f) => typeof f.name === "string"
+      && !/[\\/]/.test(f.name) && Number.isFinite(f.size) && /^[0-9a-f]{64}$/.test(f.sha256));
+    return ok ? r : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The installer of this OS in a release. @param {{files: {name: string}[]}} rel @param {string} platform */
 function pickAsset(rel, platform) {
   const re = platform === "win32" ? /^claude-Utube-Setup-[\w.-]+\.exe$/ : platform === "darwin" ? /^claude-Utube-[\w.-]+-arm64\.dmg$/ : null;
@@ -90,4 +105,4 @@ function installCommand(file) {
   return { file, args: ["/S", "--updated", "--force-run"] };
 }
 
-module.exports = { FIRST_CHECK_MS, EVERY_MS, newer, verifyRelease, pickAsset, sha256File, downloadTo, cleanDir, installCommand };
+module.exports = { FIRST_CHECK_MS, EVERY_MS, newer, verifyRelease, trustRelease, pickAsset, sha256File, downloadTo, cleanDir, installCommand };
