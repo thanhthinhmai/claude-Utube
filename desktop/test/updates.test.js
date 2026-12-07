@@ -51,3 +51,13 @@ test("downloads are checked; one changed byte is refused (SC-004)", async () => 
   assert.deepEqual(fs.readdirSync(dir), ["a.exe"]);
   assert.deepEqual(up.installCommand("C:\\u\\x.exe"), { file: "C:\\u\\x.exe", args: ["/S", "--updated", "--force-run"] });
 });
+
+test("trustRelease: signature only for a licensed build (specs/059 R3)", () => {
+  assert.equal(up.trustRelease(REL, SIG, V.public).version, "0.2.0");
+  assert.equal(up.trustRelease(REL, null, V.public), null);                       // licensed: unsigned refused
+  const bad = Buffer.from(REL); bad[bad.indexOf("0.2.0")] = "9".charCodeAt(0);
+  assert.equal(up.trustRelease(bad, SIG, V.public), null);
+  assert.equal(up.trustRelease(REL, null, null).version, "0.2.0");                // unlicensed: shape only
+  assert.equal(up.trustRelease(Buffer.from('{"version":"x","files":[]}'), null, null), null);
+  assert.equal(up.trustRelease(Buffer.from('{"version":"1.0.0","files":[{"name":"a/b","size":1,"sha256":"' + "0".repeat(64) + '"}]}'), null, null), null);
+});

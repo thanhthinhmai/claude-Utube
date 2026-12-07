@@ -1,4 +1,4 @@
-"""The Guide (specs/057): seven Vietnamese articles in docs/guide/, shown in the app and read by agents; links between
+"""The Guide (specs/057, 059): eight Vietnamese articles in docs/guide/, shown in the app and read by agents; links between
 articles work in the files and in the app; every studio command they name exists; nothing outside the folder is read."""
 import os
 import re
@@ -10,7 +10,7 @@ from helpers import PASSWORD, W, Studio
 REPO = Path(__file__).resolve().parents[2]
 GUIDE = REPO / "docs" / "guide"
 ORDER = ["01-bat-dau", "02-lam-viec-voi-agent", "03-dung-app", "04-hoc-kenh-moi", "05-lam-mot-video",
-         "06-video-remotion", "07-quy-trinh-thousand-days"]
+         "06-video-remotion", "07-quy-trinh-thousand-days", "08-cap-nhat-app"]
 
 
 def commands() -> set:
@@ -26,7 +26,7 @@ def commands() -> set:
 
 
 class GuideFiles(unittest.TestCase):
-    def test_seven_articles_in_order_with_title_and_summary(self):
+    def test_articles_in_order_with_title_and_summary(self):
         from studio import guide
         got = guide.articles()
         self.assertEqual([a["slug"] for a in got], ORDER)
@@ -107,7 +107,7 @@ class GuideApi(unittest.TestCase):
             r = TestClient(create_app(), base_url="http://localhost").get("/api/v1/guide")
         finally:
             os.environ["STUDIO_MODE"] = old
-        self.assertEqual(len(r.json()["articles"]), 7)
+        self.assertEqual(len(r.json()["articles"]), len(ORDER))
 
 
 class GuideUi(unittest.TestCase):

@@ -25,19 +25,20 @@ function fakeCore() {
   });
 }
 
-async function host(cert = C.host, now) {
+async function host(cert = C.host, now, update) {
   const core = await fakeCore();
   const state = { hostId: "11111111-1111-1111-1111-111111111111", clients: [] };
   const pairing = new sh.Pairing(now);
   const g = await sh.startGateway({ cert: cert.cert, key: cert.key, port: 0, host: "127.0.0.1", corePort: () => core.address().port,
-    state, pairing, now });
+    state, pairing, now, update });
   return { core, state, pairing, g, address: `127.0.0.1:${g.port}`, close: async () => { await g.stop(); core.close(); } };
 }
 
 /** GET through the pinned fetch with the client header. */
 async function get(h, paired, p) {
   const r = await sh.pinnedFetch(paired.fingerprint)(`https://${h.address}${p}`, { headers: { "x-cu-client": sh.clientHeader(paired) } });
-  return { status: r.status, text: Buffer.from(await r.arrayBuffer()).toString() };
+  const bytes = Buffer.from(await r.arrayBuffer());
+  return { status: r.status, text: bytes.toString(), bytes };
 }
 
 test("codes, proofs, addresses", () => {
@@ -165,4 +166,34 @@ test("stopping sharing closes the port within 2 seconds (SC-004)", async () => {
     const s = net.connect(h.g.port, "127.0.0.1"); s.on("connect", () => { s.destroy(); resolve(); }); s.on("error", reject);
   }));
   h.core.close();
+});
+
+test("paired Clients get the Host's releases folder, nothing else (specs/059 T018)", async () => {
+  const os = require("node:os");
+  const { makeRelease } = await import("./fake-github.mjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cu-share-rel-"));
+  let folder = dir;
+  const h = await host(C.host, undefined, () => folder);
+  try {
+    const { code } = h.pairing.open();
+    const p = await sh.pairWithHost(h.address, code, "PC");
+    assert.equal((await get(h, p, "/__cu/update")).status, 404);                               // empty folder: no_updates
+    const [win] = makeRelease(dir, "0.4.0", ["win"]);
+    fs.writeFileSync(path.join(dir, "secret.txt"), "not for clients");
+    const list = await get(h, p, "/__cu/update");
+    assert.equal(list.status, 200);
+    assert.equal(JSON.parse(list.text).version, "0.4.0");
+    assert.equal((await get(h, p, "/__cu/update/release.json")).status, 200);
+    const exe = await get(h, p, `/__cu/update/${win.name}`);
+    assert.equal(exe.status, 200);
+    assert.equal(exe.bytes.length, win.size);
+    for (const bad of ["secret.txt", "release.json.sig", "..%2Fsecret.txt", "nothing.exe"]) {
+      assert.equal((await get(h, p, `/__cu/update/${bad}`)).status, 404, bad);
+    }
+    fs.appendFileSync(path.join(dir, win.name), "x");                                         // damaged: not served
+    assert.equal((await get(h, p, `/__cu/update/${win.name}`)).status, 404);
+    assert.equal((await get(h, { ...p, token: "0".repeat(64) }, "/__cu/update")).status, 403); // not paired
+    folder = null;
+    assert.equal((await get(h, p, "/__cu/update")).status, 404);
+  } finally { await h.close(); }
 });

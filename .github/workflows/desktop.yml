@@ -54,14 +54,28 @@ jobs:
           npx electron . --smoke --smoke-license 2>&1 | tee license.log
           for line in "license ok" "window ok" "locked ok" "quit ok"; do grep -q "smoke: $line" license.log || { echo "missing: smoke: $line"; exit 1; }; done
           ! grep -q "smoke: fail" license.log
+      - name: smoke run of updates from GitHub with a token, no license (fake GitHub, specs/059)
+        shell: bash
+        env:
+          CU_CORE_CMD: '["node","test/fake-core.mjs"]'
+          CU_SMOKE_NO_SETUP: "1"
+          CU_SMOKE_UPDATE_TOKEN: github_pat_SMOKETEST0123456789abcdef
+        run: |
+          node test/fake-github.mjs "$RUNNER_TEMP/gh-release" github_pat_SMOKETEST0123456789abcdef 9.9.9 > fake-github.log 2>&1 &
+          sleep 1
+          export CU_GITHUB_API="http://127.0.0.1:$(sed -n 's/^fake github on //p' fake-github.log)"
+          export CU_CONFIG_DIR="$RUNNER_TEMP/cu-config-github"
+          npx electron . --smoke --smoke-update 2>&1 | tee github.log
+          for line in "update mirror ok" "update ready ok" "token kept ok" "quit ok"; do grep -q "smoke: $line" github.log || { echo "missing: smoke: $line"; exit 1; }; done
+          ! grep -q "smoke: fail" github.log
+          ! grep -q SMOKETEST github.log
       - name: smoke run of the Client mode (fake Host, specs/018)
         shell: bash
         run: |
           rel="$RUNNER_TEMP/client-release"; mkdir -p "$rel"; printf 'x' > "$rel/claude-Utube-Setup-9.9.9.exe"; printf 'x' > "$rel/claude-Utube-9.9.9-arm64.dmg"
           node test/sign-release.mjs "$rel" 9.9.9
-          node test/fake-license.mjs 8921 "$rel" > fake-license-client.log 2>&1 &
-          sleep 1
-          node test/fake-host.mjs 47871 47872 "$RUNNER_TEMP/pair.txt" http://127.0.0.1:8921 > fake-host.log 2>&1 &
+          # the fake Host hands its releases folder to the Client (specs/059); the Client here is licensed, so it checks the signature
+          node test/fake-host.mjs 47871 47872 "$RUNNER_TEMP/pair.txt" "$rel" > fake-host.log 2>&1 &
           sleep 2
           export CU_CONFIG_DIR="$RUNNER_TEMP/cu-config-client" CU_SMOKE_PAIR="$(cat "$RUNNER_TEMP/pair.txt")" CU_SMOKE_CONTROL=http://127.0.0.1:47872
           export CU_SMOKE_UPDATE=1 CU_LICENSE_SERVER=http://127.0.0.1:8921 CU_LICENSE_PUBLIC_KEY=$(node -p "require('./test/vectors/vectors.json').public")

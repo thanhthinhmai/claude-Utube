@@ -102,9 +102,12 @@ jobs:
         run: |
           npm pkg set version="$VERSION"
           # licensing (specs/017): the server address from the repo variable, the public key committed in the repo
+          # updates (specs/059): the Host reads new versions from this repository's releases with the owner's token
           if [ -n "$LICENSE_SERVER_URL" ]; then
             [ -s license-public-key.txt ] || { echo "LICENSE_SERVER_URL is set but desktop/license-public-key.txt is empty"; exit 1; }
-            printf '{"licenseServer": "%s"}\n' "$LICENSE_SERVER_URL" > build-config.json
+            printf '{"licenseServer": "%s", "updateRepo": "%s"}\n' "$LICENSE_SERVER_URL" "$GITHUB_REPOSITORY" > build-config.json
+          else
+            printf '{"updateRepo": "%s"}\n' "$GITHUB_REPOSITORY" > build-config.json
           fi
           npx electron-builder ${{ matrix.flag }} --publish never
           ls -la ../dist/installers

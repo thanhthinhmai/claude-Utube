@@ -55,6 +55,13 @@
   </div>
 
   <div id="hostside">
+  <details class="panel" id="upd">
+    <summary>GitHub update token <span class="hint">(optional) · so this app and your team's computers update by themselves</span></summary>
+    <label for="utok">Token <span class="hint">read-only access to the studio's releases; see Guide → “Cập nhật app desktop”. You can add it later in the tray, Updates…</span></label>
+    <input id="utok" type="password" spellcheck="false" autocomplete="off" placeholder="github_pat_…">
+    <div class="row"><button id="usave">Save the token</button></div>
+    <p id="umsg" role="status"></p>
+  </details>
   <div id="pkg" hidden>
     <div class="panel">
       <label class="choice"><input type="radio" name="kind" value="packaged" checked> Install the studio <span class="hint">(recommended) · <span id="pkg-size"></span></span></label>
@@ -135,6 +142,14 @@
     const r = await setup.pair({ address: $("caddr").value, code: $("ccode").value, name: $("cname").value });
     $("connect").disabled = false;
     if (!r.ok) { $("cmsg").className = "bad"; $("cmsg").textContent = r.error; }
+  };
+
+  // ---------- the update token (specs/059 T013) ----------
+  $("usave").onclick = async () => {
+    const r = await window.updates.setToken($("utok").value);
+    $("umsg").className = r.ok ? "" : "bad";
+    $("umsg").textContent = r.ok ? "Saved. The app looks for new versions by itself." : r.error;
+    if (r.ok) $("utok").value = "";
   };
 
   // ---------- the packaged core (specs/016 T015) ----------

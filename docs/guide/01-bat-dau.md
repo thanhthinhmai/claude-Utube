@@ -50,3 +50,4 @@ Hai cách dùng chung dữ liệu: khi app đang chạy, việc Claude làm tron
 - [Học phong cách của một kênh mới](04-hoc-kenh-moi.md)
 - [Làm một video](05-lam-mot-video.md)
 - [Quy trình một tập dài như thousand-days](07-quy-trinh-thousand-days.md)
+- [Cập nhật app desktop](08-cap-nhat-app.md)

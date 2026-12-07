@@ -1,8 +1,8 @@
 // A fake Host for the Client smoke run (specs/018 T009, T011): the real share gateway with the TEST certificate,
 // in front of a tiny fake core.
-//   node test/fake-host.mjs <gateway port> <control port> <out file> [fake license URL]
+//   node test/fake-host.mjs <gateway port> <control port> <out file> [releases folder]
 // Writes "<address>|<pairing code>" to <out file>. POST <control>/stop closes the gateway.
-// With a fake license URL, it takes a lease with the test key and passes updates on to paired Clients.
+// With a releases folder (specs/059), it hands that folder's release to paired Clients, as a real Host does.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -11,7 +11,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const share = require("../share.js");
 const V = JSON.parse(fs.readFileSync(new URL("./vectors/share-cert.json", import.meta.url), "utf8")).host;
-const [port, controlPort, outFile, licenseUrl] = process.argv.slice(2);
+const [port, controlPort, outFile, releases] = process.argv.slice(2);
 
 const core = http.createServer((req, res) => {
   res.writeHead(200, { "content-type": "text/html" });
@@ -19,17 +19,10 @@ const core = http.createServer((req, res) => {
 });
 await new Promise((r) => core.listen(0, "127.0.0.1", r));
 
-let lease = null;
-if (licenseUrl) {
-  const r = await fetch(`${licenseUrl}/api/license/lease`, { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ key: "CU-TEST-TEST-TEST-TEST", deviceId: crypto.randomBytes(32).toString("hex") }) });
-  lease = (await r.json()).lease;
-}
-
 const state = { hostId: crypto.randomUUID(), clients: [] };
 const pairing = new share.Pairing();
 const g = await share.startGateway({ cert: V.cert, key: V.key, port: Number(port), host: "127.0.0.1", corePort: () => core.address().port,
-  state, pairing, update: () => (lease ? { server: licenseUrl, lease } : null) });
+  state, pairing, update: () => releases || null });
 const { code } = pairing.open();
 fs.writeFileSync(outFile, `127.0.0.1:${g.port}|${code}`);
 console.log(`fake host on 127.0.0.1:${g.port}, code ${code}`);

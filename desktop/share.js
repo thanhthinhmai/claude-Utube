@@ -5,9 +5,12 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
 const http = require("node:http");
 const https = require("node:https");
 const { Readable } = require("node:stream");
+const rel = require("./releases.js");
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const DEFAULT_PORT = 47860;
@@ -189,11 +192,20 @@ function startGateway(o) {
       delete headers["x-cu-client"];
       delete headers["x-cu-bridge"];                     // the AE bridge is for this computer's own app only (specs/032)
       if (url.startsWith("/api/v1/ae/bridge/")) return json(res, 403, { code: "forbidden" });
-      if (url === "/__cu/update" || url.startsWith("/__cu/update/")) {         // R5: through the Host's own license
-        const src = o.update ? o.update() : null;
-        if (!src) return json(res, 404, { code: "no_updates" });
-        const rest = url.slice("/__cu/update".length);
-        return pass(req, res, new URL(`${src.server}/api/license/releases${rest}`), { "x-cu-lease": src.lease, accept: "*/*" });
+      if (url === "/__cu/update" || url.startsWith("/__cu/update/")) {         // specs/059 R5: the Host's releases folder
+        const dir = o.update ? o.update() : null;
+        const r = dir ? rel.readFolder(dir) : null;
+        if (!dir || !r) return json(res, 404, { code: "no_updates" });
+        if (url === "/__cu/update") return json(res, 200, r.release);
+        let name = "";
+        try { name = decodeURIComponent(url.slice("/__cu/update/".length)); } catch { /* stays empty */ }
+        const entry = r.release.files.find((/** @type {any} */ f) => f.name === name);
+        const ok = rel.plainName(name) && (name === "release.json" || (name === "release.json.sig" && r.sig !== null)
+          || (entry && rel.INSTALLER.test(name) && (await rel.verifiedFile(dir, entry))));
+        if (!ok) return json(res, 404, { code: "not_found" });
+        const file = path.join(dir, name);
+        res.writeHead(200, { "content-type": "application/octet-stream", "content-length": fs.statSync(file).size });
+        return fs.createReadStream(file).pipe(res);
       }
       headers["x-forwarded-for"] = ip;
       return pass(req, res, new URL(`http://127.0.0.1:${o.corePort()}${url}`), headers);
