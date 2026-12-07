@@ -20,7 +20,8 @@ const [base, email, password, chanJob, plainJob] = process.argv.slice(2);
   await page.waitForSelector("#changes");
   const plainHasBox = await page.locator("#change-lesson").count();
   await page.goto(`${base}/#/jobs/${chanJob}`);
-  await page.waitForSelector("#changes");
+  // a hash change keeps the plain job's page until the new one is drawn: #changes is on both, so wait for the box only this page has
+  await page.waitForSelector("#change-lesson", { state: "attached" });
   await page.click("#changes summary");
   const label = await page.locator("label:has(#change-lesson)").innerText();
   await page.check("#change-lesson");
