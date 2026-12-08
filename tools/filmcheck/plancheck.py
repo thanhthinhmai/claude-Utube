@@ -109,7 +109,7 @@ def read_input(d: Path, lib, fp: str) -> dict:
     cache = d / ".check" / "plan-input.json"
     try:
         c = json.loads(cache.read_text(encoding="utf-8"))
-        if c.get("fingerprint") == fp:
+        if c.get("fingerprint") == fp and (c.get("engine") != "remotion" or c.get("plan_v") == 2):
             return c
     except (OSError, ValueError):
         pass
@@ -236,6 +236,11 @@ def run(film_dir: Path, lib) -> dict:
     issues += c_issues
     m.update(c_meas)
     skipped += c_skipped
+    if shots and stylerefs.is_whatif(d):          # specs/064: set variety of a long What If film
+        from filmcheck import variety
+        v_issues, v_meas = variety.rules(d, shots, dur, exc)
+        issues += v_issues
+        m.update(v_meas)
     tiers.apply_exceptions(issues, exc)
     res = tiers.result("plan", issues, m, skipped, time.time() - t0, fp, exceptions=exc,
                        sources={"cues": inp["cues_from"], "cards": inp["cards_from"]})

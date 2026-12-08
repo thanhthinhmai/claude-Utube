@@ -260,6 +260,23 @@ def cmd_camera(a):
     return 0
 
 
+def cmd_variety(a):
+    """specs/064 US3: set variety per window of a reference set; --write puts variety.json into an existing style."""
+    from sl import variety
+    try:
+        g = variety.learn(a.set, a.window)
+    except ValueError as e:
+        raise StepError(str(e)) from None
+    print("\n".join(variety.lines(g)))
+    if a.write:
+        dest = refset.root() / "my-styles" / refset.check_slug(a.write, "mã phong cách")
+        if not dest.is_dir():
+            raise UsageError(f"--write: chưa có my-styles/{a.write}/")
+        variety.write(g, dest)
+        print(f"✓ my-styles/{a.write}/variety.json")
+    return 0
+
+
 def cmd_grammar(a):
     """specs/043 R6: the cutting grammar of a reference set; --write puts grammar.json into an existing style."""
     from sl import grammar
@@ -470,6 +487,10 @@ def main(argv=None) -> int:
     gr = sub.add_parser("grammar", help="ngữ pháp cắt: bước đổi cỡ, góc, khung, cặp chuyển (specs/043)")
     gr.add_argument("set"); gr.add_argument("--write", metavar="STYLE", help="ghi grammar.json vào my-styles/<STYLE>/")
     gr.set_defaults(fn=cmd_grammar)
+    va = sub.add_parser("variety", help="đa dạng bối cảnh theo cửa sổ: số bối cảnh, phần bối cảnh đầu, đổi chỗ (specs/064)")
+    va.add_argument("set"); va.add_argument("--window", type=float, default=146.0)
+    va.add_argument("--write", metavar="STYLE", help="ghi variety.json vào my-styles/<STYLE>/")
+    va.set_defaults(fn=cmd_variety)
     mo = sub.add_parser("motion", help="bốn số chuyển động mỗi video mẫu, đo như cổng chuyển động (specs/045)")
     mo.add_argument("set"); mo.add_argument("--videos", help="v01,v02")
     mo.add_argument("--write", metavar="STYLE", help="chép tóm tắt vào my-styles/<STYLE>/motion.json (chỉ để so)")

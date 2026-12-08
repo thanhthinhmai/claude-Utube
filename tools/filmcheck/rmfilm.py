@@ -16,6 +16,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
 
+PLAN_V = 2                                       # specs/064: shots carry set_named and design
+
+
 def is_remotion(d: Path) -> bool:
     try:
         return json.loads((Path(d) / "film.json").read_text(encoding="utf-8")).get("engine") == "remotion"
@@ -31,9 +34,22 @@ def shots(d: Path) -> list:
     tl = timeline(d)
     fps = float(tl.get("fps") or 30)
     meta = {s.get("id"): s for s in tl.get("shots") or [] if isinstance(s, dict)}
-    return [{"id": s["shot"], "t0": round(s["a"] / fps, 4), "t1": round(s["b"] / fps, 4),
-             "set": str((meta.get(s["shot"]) or {}).get("set") or (meta.get(s["shot"]) or {}).get("size") or "")}
-            for s in tl["segments"]]
+    try:                                         # specs/064: set and design as planned in episode.json → shots
+        ep = json.loads((Path(d) / "episode" / "episode.json").read_text(encoding="utf-8")).get("shots") or []
+        plan = {s.get("id"): s for s in ep if isinstance(s, dict)}
+    except (OSError, ValueError, AttributeError):
+        plan = {}
+
+    def row(s):
+        m, p = meta.get(s["shot"]) or {}, plan.get(s["shot"]) or {}
+        r = {"id": s["shot"], "t0": round(s["a"] / fps, 4), "t1": round(s["b"] / fps, 4),
+             "set": str(p.get("set") or m.get("set") or m.get("size") or p.get("size") or "")}
+        if p.get("set") or m.get("set"):
+            r["set_named"] = True
+        if p.get("design") or m.get("design"):
+            r["design"] = str(p.get("design") or m.get("design"))
+        return r
+    return [row(s) for s in tl["segments"]]
 
 
 def marks(d: Path) -> list:
@@ -104,7 +120,8 @@ def plan_input(d: Path, fp: str) -> dict:
     dur = tl["total"] / float(tl.get("fps") or 30)
     write_narration(d)
     return {"fingerprint": fp, "dur": dur, "shots": shots(d), "cues": None, "cues_from": "timeline.json", "cards": [],
-            "cards_from": "timeline.json", "warnings": [], "cast": {}, "craft": None, "engine": "remotion"}
+            "cards_from": "timeline.json", "warnings": [], "cast": {}, "craft": None, "engine": "remotion",
+            "plan_v": PLAN_V}
 
 
 def frames(d: Path, job: dict) -> dict:

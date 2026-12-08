@@ -34,6 +34,12 @@ Dạng thứ hai của bộ máy trang web (hiến pháp 4.1.0 nguyên tắc VII
   - `wi music [--dry] [--fallback]`: đoạn `mood_<tâm trạng>` ở thư viện; bed `bed_<slug>` ở thư viện, được ghi vào `sound.clips` và `sound.music.clip`; kế hoạch bed ở `out/bed.json`.
   - `holds <phim>`.
 - Luật nhịp: `rhythm.WHATIF_LONG`, áp khi phim What If dài > 60 s (`stylerefs.whatif_seconds`).
+- Đa dạng bối cảnh (specs/064): `tools/filmcheck/variety.py`.
+  - `qc plan` chặn `set_share|set_top3|set_count|design_repeat` theo cửa sổ 146 s, cảnh báo `set_missing|design_missing`.
+  - Mốc kịch bản (`script[].at`) được `script check` cảnh báo `script_anchors`.
+  - `set`/`design` đọc từ `episode.json → shots`, vì `wi/plan.py` không chép `set` sang `timeline.json`. Không dùng tên `look` (đã là trường đoạn dựng của `wi/`).
+  - Ngưỡng: `my-styles/<template>/variety.json`, nếu không có thì `tools/remotion/variety.json` (đo bằng `learn variety whatif-long`).
+  - Cache plan của phim Remotion có `plan_v`.
 - Credit ghi ở `out/costs-long.json`; báo cáo giao ở `out/report-long.json`.
 
 ## Bẫy
