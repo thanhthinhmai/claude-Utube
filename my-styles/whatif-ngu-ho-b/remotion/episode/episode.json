@@ -1,0 +1,361 @@
+{
+ "id": "NguHo",
+ "accent": "NGỦ HỘ",
+ "voice": {
+  "engine": "elevenlabs",
+  "id": "UsgbMVmY3U59ijwK5mdh",
+  "model": "eleven_v3",
+  "settings": {
+   "stability": 0.5,
+   "similarity_boost": 0.8,
+   "style": 0.3,
+   "use_speaker_boost": true
+  }
+ },
+ "gaps": {
+  "sentence": 0.3,
+  "question": 0.45,
+  "comma": 0.16,
+  "word": 0.08,
+  "chapter": 0.6,
+  "pairs": {}
+ },
+ "sound": {
+  "moods": {
+   "fun": [
+    "playful light orchestral pizzicato and marimba, bouncy, kid adventure cartoon, warm, no vocals",
+    90
+   ],
+   "curious": [
+    "mysterious soft music box and celesta, gentle wonder, night time, cartoon, no vocals",
+    75
+   ],
+   "dark": [
+    "tense low strings drone with slow pulse, ticking clock feel, suspense cartoon underscore, no vocals",
+    120
+   ],
+   "climax": [
+    "emotional rising strings and piano, heartbeat drums, dramatic choice moment, cartoon finale, no vocals",
+    75
+   ]
+  },
+  "clips": {
+   "bed_whatif-ngu-ho": [
+    "bed 0cbe64713b12",
+    552.3
+   ],
+   "rewind_start": [
+    "a quick reverse swoosh, like a sound being sucked backwards",
+    0.7
+   ],
+   "title_boom": [
+    "a cinematic whoosh rising into a deep boom impact",
+    1.6
+   ],
+   "sparkle": [
+    "a short bright magical sparkle twinkle, cartoon",
+    0.8
+   ],
+   "pop": [
+    "a cartoon speech bubble pop, short and bright",
+    0.5
+   ],
+   "ding": [
+    "a correct answer ding, bright bell chime",
+    0.8
+   ],
+   "buzzer": [
+    "a game show wrong answer buzzer, short",
+    0.8
+   ],
+   "counter_tick": [
+    "a fast mechanical counter ticking up rapidly, digits rolling over, getting faster",
+    1.6
+   ],
+   "glitch": [
+    "a short digital glitch, an electric buzz and crackle flickering like an unstable hologram",
+    1.5
+   ],
+   "drone_hit": [
+    "a dark ominous low drone hit, deep cinematic horror sting",
+    2.6
+   ],
+   "gulp": [
+    "a nervous cartoon gulp, short",
+    0.5
+   ],
+   "gasp": [
+    "two young people gasping in surprise at the same moment, cartoon, short",
+    0.8
+   ],
+   "laugh": [
+    "a small classroom of kids bursting out laughing",
+    1.6
+   ],
+   "class_murmur": [
+    "a quiet classroom murmur, kids whispering, chairs shuffling",
+    2.0
+   ],
+   "room_tone": [
+    "quiet indoor room tone in the evening, faint distant city hum, no voices",
+    12.5
+   ],
+   "step": [
+    "a single sneaker footstep on a wooden stair, close",
+    0.5
+   ],
+   "switch_off": [
+    "a heavy electrical breaker switching off with a dull clunk",
+    0.5
+   ],
+   "land": [
+    "a heavy body landing flat on a wooden floor, cartoon thud",
+    0.6
+   ],
+   "paper_land": [
+    "a thick stack of paper sheets dropped flat on a wooden desk, a soft slap and rustle",
+    0.7
+   ],
+   "copy_click": [
+    "a crisp satisfying computer copy click with a tiny soft digital chime, short",
+    0.5
+   ],
+   "select_draw": [
+    "a quick digital selection sound, a soft rising electronic shimmer as a box is drawn on screen, short",
+    0.6
+   ],
+   "fall_whoosh": [
+    "a small object falling fast through the air, short soft whoosh",
+    0.6
+   ],
+   "catch": [
+    "a hand catching a ceramic mug mid-air, soft slap and thud",
+    0.5
+   ],
+   "clock_tick": [
+    "a single loud dry clock tick, close up, wall clock",
+    0.5
+   ],
+   "clock_flip": [
+    "a mechanical flip clock digit flipping over, crisp plastic clack",
+    0.6
+   ],
+   "knock3": [
+    "three slow heavy knocks on a wooden apartment door, ominous",
+    1.8
+   ],
+   "doorbell": [
+    "an apartment doorbell ding dong at night, slightly muffled",
+    1.5
+   ],
+   "paper_tear": [
+    "a thick sheet of paper contract torn in two, quick and loud rip",
+    0.8
+   ],
+   "cat_yowl": [
+    "a cat yowling loudly on a rooftop at night, short",
+    1.2
+   ],
+   "snore": [
+    "a gentle cartoon snore, one slow breath in and out, cute",
+    1.6
+   ],
+   "bread_crunch": [
+    "a crusty baguette snapped open, crisp crackle of crust",
+    0.8
+   ],
+   "girl_sob": [
+    "a little girl sobbing softly in bed at night, cartoon, short",
+    1.8
+   ],
+   "girl_scream": [
+    "a little girl gasping awake from a nightmare with a short scream, cartoon",
+    1.0
+   ],
+   "moto_horn": [
+    "a motorbike horn blaring very close with engine roar rushing past",
+    1.6
+   ],
+   "brake": [
+    "a bicycle brake squealing to a sudden hard stop",
+    0.9
+   ],
+   "heartbeat": [
+    "a slow heavy heartbeat, deep, two beats",
+    1.6
+   ],
+   "coin": [
+    "a single coin dropping onto a wooden table, bright clink",
+    0.6
+   ],
+   "cha_ching": [
+    "a cash register cha-ching, bright cartoon",
+    0.9
+   ],
+   "typing": [
+    "fast typing on a laptop keyboard, close",
+    1.5
+   ],
+   "notif": [
+    "a soft phone message notification chime",
+    0.6
+   ],
+   "car_window": [
+    "a car power window sliding down slowly, electric motor whir",
+    1.4
+   ],
+   "car_idle": [
+    "a big car engine idling low at night, then slowly rolling away",
+    3.0
+   ],
+   "shimmer": [
+    "a soft magical silver shimmer, gentle airy rising twinkle, dreamy",
+    1.5
+   ],
+   "stamp": [
+    "a rubber stamp pressed hard on paper, firm thump",
+    0.5
+   ],
+   "briefcase": [
+    "a leather briefcase set down on a tile floor, soft thud and latch click",
+    0.8
+   ],
+   "page_rips": [
+    "calendar pages torn off one after another, quick paper rips",
+    1.4
+   ],
+   "milk_pour": [
+    "milk glugging and splashing as it pours into a cloth school bag",
+    1.4
+   ],
+   "wash_flow": [
+    "gentle liquid flowing and washing, soft underwater swish",
+    2.0
+   ],
+   "whoosh": [
+    "a quick soft whoosh, cartoon transition",
+    0.5
+   ],
+   "night_amb": [
+    "quiet night ambience outside a window, crickets, distant city hum, no voices",
+    8.0
+   ],
+   "birds": [
+    "morning birds chirping softly outside a window, gentle",
+    3.0
+   ],
+   "kids_play": [
+    "kids playing in a school yard, distant happy shouts",
+    3.0
+   ],
+   "pills": [
+    "small pills popping out of a blister pack, tiny plastic clicks",
+    1.0
+   ],
+   "footsteps_run": [
+    "sneakers running up concrete stairs, quick steps",
+    1.3
+   ]
+  },
+  "levels": {
+   "sfx_lu": -14,
+   "music_lu": -15
+  },
+  "music": {
+   "clip": "bed_whatif-ngu-ho"
+  }
+ },
+ "fx": [],
+ "chapters": [
+  {
+   "id": "C01",
+   "beat": 1,
+   "title": "Mở giữa hành động",
+   "mood": "curious"
+  },
+  {
+   "id": "C02",
+   "beat": 1,
+   "title": "Ba lần ngủ hộ",
+   "mood": "fun"
+  },
+  {
+   "id": "C03",
+   "beat": 2,
+   "title": "Luật chơi",
+   "mood": "curious"
+  },
+  {
+   "id": "C04",
+   "beat": 3,
+   "title": "Đêm đầu tiên",
+   "mood": "fun"
+  },
+  {
+   "id": "C05",
+   "beat": 3,
+   "title": "Giấc ngủ có giá",
+   "mood": "fun"
+  },
+  {
+   "id": "C06",
+   "beat": 3,
+   "title": "Lịch kín",
+   "mood": "fun"
+  },
+  {
+   "id": "C07",
+   "beat": 4,
+   "title": "Phần không vui",
+   "mood": "dark"
+  },
+  {
+   "id": "C08",
+   "beat": 4,
+   "title": "Cơ thể đòi nợ",
+   "mood": "dark"
+  },
+  {
+   "id": "C09",
+   "beat": 4,
+   "title": "Giới hạn",
+   "mood": "dark"
+  },
+  {
+   "id": "C10",
+   "beat": 5,
+   "title": "Người mặc vest",
+   "mood": "dark"
+  },
+  {
+   "id": "C11",
+   "beat": 5,
+   "title": "Hợp đồng",
+   "mood": "dark"
+  },
+  {
+   "id": "C12",
+   "beat": 5,
+   "title": "Mo",
+   "mood": "dark"
+  },
+  {
+   "id": "C13",
+   "beat": 6,
+   "title": "Em gái",
+   "mood": "dark"
+  },
+  {
+   "id": "C14",
+   "beat": 6,
+   "title": "Lựa chọn",
+   "mood": "climax"
+  },
+  {
+   "id": "C15",
+   "beat": 7,
+   "title": "Phần một",
+   "mood": "climax"
+  }
+ ]
+}

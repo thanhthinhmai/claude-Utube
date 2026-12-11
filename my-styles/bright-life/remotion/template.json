@@ -1,0 +1,343 @@
+{
+ "name": "bright-life",
+ "source": "yawn-sleep",
+ "saved": "2026-12-08",
+ "method": "whatif",
+ "parts": [
+  {
+   "name": "HERO",
+   "kind": "value"
+  },
+  {
+   "name": "BOSS",
+   "kind": "look"
+  },
+  {
+   "name": "MAYA",
+   "kind": "value"
+  },
+  {
+   "name": "OWEN",
+   "kind": "value"
+  },
+  {
+   "name": "CREW",
+   "kind": "look"
+  },
+  {
+   "name": "P",
+   "kind": "component"
+  },
+  {
+   "name": "Move",
+   "kind": "component"
+  },
+  {
+   "name": "City",
+   "kind": "component"
+  },
+  {
+   "name": "Desk",
+   "kind": "component"
+  },
+  {
+   "name": "Panel",
+   "kind": "component"
+  },
+  {
+   "name": "Plant",
+   "kind": "component"
+  },
+  {
+   "name": "OFFICE",
+   "kind": "value"
+  },
+  {
+   "name": "DESKS",
+   "kind": "value"
+  },
+  {
+   "name": "Office",
+   "kind": "component"
+  },
+  {
+   "name": "OfficeNear",
+   "kind": "component"
+  },
+  {
+   "name": "atDesk",
+   "kind": "helper"
+  },
+  {
+   "name": "BOSSRM",
+   "kind": "value"
+  },
+  {
+   "name": "BossOffice",
+   "kind": "component"
+  },
+  {
+   "name": "BossDesk",
+   "kind": "component"
+  },
+  {
+   "name": "Cloud",
+   "kind": "component"
+  },
+  {
+   "name": "Sun",
+   "kind": "component"
+  },
+  {
+   "name": "Streak",
+   "kind": "component"
+  },
+  {
+   "name": "arc",
+   "kind": "helper"
+  }
+ ],
+ "helpers": [
+  {
+   "file": "kinds.tsx",
+   "exports": [
+    "BEA_K",
+    "BEA",
+    "CRANE",
+    "ORTIZ",
+    "FRIEND",
+    "COP",
+    "DRIVER",
+    "BARISTA",
+    "BANKER",
+    "NURSE",
+    "DOCTOR",
+    "GROOM",
+    "BRIDE",
+    "headOf",
+    "handR",
+    "handL",
+    "breathe",
+    "WxKind",
+    "Wx",
+    "Fig",
+    "Stack",
+    "LIFT",
+    "Lift",
+    "LiftButton",
+    "Phone",
+    "ROOF",
+    "Rooftop",
+    "roofRows",
+    "CAR",
+    "Carriage",
+    "CarLight",
+    "seatPose"
+   ]
+  },
+  {
+   "file": "places.tsx",
+   "exports": [
+    "STREET",
+    "Street",
+    "CAFE",
+    "Cafe",
+    "CafeCounter",
+    "LAWN",
+    "Lawn",
+    "lawnChairs",
+    "WARD",
+    "Ward",
+    "wardChairs",
+    "Tower",
+    "Section",
+    "Sky",
+    "HOME",
+    "Home",
+    "sofaHip",
+    "Window",
+    "BEAROOM",
+    "BeaRoom",
+    "BeaDesk",
+    "FlatSection"
+   ]
+  },
+  {
+   "file": "scene.tsx",
+   "exports": [
+    "Act",
+    "Who",
+    "Fx",
+    "SetFC",
+    "Prop",
+    "SetDef",
+    "Spec",
+    "actPose",
+    "yawnK",
+    "sleepK",
+    "YawnMouth",
+    "Zz",
+    "YawnRing",
+    "mk",
+    "flat",
+    "Cloud",
+    "Glow",
+    "HERO",
+    "Sun",
+    "backOut",
+    "basePose",
+    "clamp",
+    "easeOut",
+    "handR",
+    "lerp"
+   ]
+  },
+  {
+   "file": "sets.tsx",
+   "exports": [
+    "DORN",
+    "MUM",
+    "GRAN",
+    "BUILDER",
+    "CLIENT",
+    "THIEF",
+    "TALKER",
+    "BusExt",
+    "Cab",
+    "Mirror",
+    "Speedo",
+    "Calendar",
+    "Clock",
+    "PhoneVideo",
+    "Card",
+    "CINEMA",
+    "Cinema",
+    "cinemaSeats",
+    "cinemaSeat",
+    "Audience",
+    "SITE",
+    "Site",
+    "Jackhammer",
+    "Yard",
+    "Dog",
+    "BusStop",
+    "FloorShadow",
+    "easeIn"
+   ]
+  }
+ ],
+ "voice": {
+  "model": "eleven_multilingual_v2",
+  "id": "Jdyb0NPCE9xjprj8JvP0"
+ },
+ "moods": [
+  "climax",
+  "curious",
+  "dark",
+  "fun"
+ ],
+ "chapters": 16,
+ "preview": [
+  {
+   "shot": "S1",
+   "names": [
+    "Move",
+    "Glow",
+    "clamp",
+    "flat"
+   ],
+   "file": "remotion/preview/S1.jpg"
+  },
+  {
+   "shot": "S2",
+   "names": [
+    "BusExt",
+    "lerp"
+   ],
+   "file": "remotion/preview/S2.jpg"
+  },
+  {
+   "shot": "S3",
+   "names": [
+    "CREW",
+    "P",
+    "Cloud",
+    "Sun",
+    "Streak",
+    "mk"
+   ],
+   "file": "remotion/preview/S3.jpg"
+  },
+  {
+   "shot": "S6",
+   "names": [
+    "HERO"
+   ],
+   "file": "remotion/preview/S6.jpg"
+  },
+  {
+   "shot": "S7",
+   "names": [
+    "headOf"
+   ],
+   "file": "remotion/preview/S7.jpg"
+  },
+  {
+   "shot": "S11",
+   "names": [
+    "Cab",
+    "DRIVER"
+   ],
+   "file": "remotion/preview/S11.jpg"
+  },
+  {
+   "shot": "S12",
+   "names": [
+    "Speedo",
+    "easeOut"
+   ],
+   "file": "remotion/preview/S12.jpg"
+  },
+  {
+   "shot": "S16",
+   "names": [
+    "Who",
+    "handL",
+    "handR"
+   ],
+   "file": "remotion/preview/S16.jpg"
+  },
+  {
+   "shot": "S17",
+   "names": [
+    "Calendar"
+   ],
+   "file": "remotion/preview/S17.jpg"
+  },
+  {
+   "shot": "S18",
+   "names": [
+    "Desk",
+    "Office"
+   ],
+   "file": "remotion/preview/S18.jpg"
+  },
+  {
+   "shot": "S20",
+   "names": [
+    "Clock"
+   ],
+   "file": "remotion/preview/S20.jpg"
+  },
+  {
+   "shot": "S22",
+   "names": [
+    "easeIn"
+   ],
+   "file": "remotion/preview/S22.jpg"
+  }
+ ],
+ "warnings": [
+  "37 shots show the parts: only the first 12 are in the preview"
+ ]
+}

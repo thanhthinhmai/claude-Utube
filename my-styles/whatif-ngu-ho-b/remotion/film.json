@@ -1,0 +1,5 @@
+{
+ "engine": "remotion",
+ "fps": 30,
+ "method": "whatif"
+}

@@ -1,0 +1,208 @@
+{
+ "name": "whatif-ngu-ho-b",
+ "source": "ngu-ho-cast",
+ "saved": "2026-12-11",
+ "method": "whatif",
+ "parts": [
+  {
+   "name": "SILVER",
+   "kind": "value"
+  },
+  {
+   "name": "SILVER_DEEP",
+   "kind": "value"
+  },
+  {
+   "name": "HERO",
+   "kind": "look"
+  },
+  {
+   "name": "MO",
+   "kind": "look"
+  },
+  {
+   "name": "SIS",
+   "kind": "look"
+  },
+  {
+   "name": "MOM",
+   "kind": "look"
+  },
+  {
+   "name": "SUIT",
+   "kind": "look"
+  },
+  {
+   "name": "headPose",
+   "kind": "helper"
+  },
+  {
+   "name": "headOf",
+   "kind": "helper"
+  },
+  {
+   "name": "Soft",
+   "kind": "component"
+  },
+  {
+   "name": "SilverThread",
+   "kind": "component"
+  },
+  {
+   "name": "SleepGlow",
+   "kind": "component"
+  },
+  {
+   "name": "Teddy",
+   "kind": "component"
+  },
+  {
+   "name": "Contract",
+   "kind": "component"
+  },
+  {
+   "name": "BigClock",
+   "kind": "component"
+  },
+  {
+   "name": "DOOR",
+   "kind": "value"
+  },
+  {
+   "name": "Hall",
+   "kind": "component"
+  },
+  {
+   "name": "SisRoom",
+   "kind": "component"
+  },
+  {
+   "name": "DayReadout",
+   "kind": "component"
+  },
+  {
+   "name": "nightCity",
+   "kind": "helper"
+  },
+  {
+   "name": "NightTown",
+   "kind": "component"
+  },
+  {
+   "name": "SELLER",
+   "kind": "look"
+  },
+  {
+   "name": "LeafHat",
+   "kind": "component"
+  },
+  {
+   "name": "BreadCart",
+   "kind": "component"
+  },
+  {
+   "name": "Moon",
+   "kind": "re-export"
+  }
+ ],
+ "helpers": [],
+ "voice": {
+  "engine": "elevenlabs",
+  "model": "eleven_v3",
+  "id": "UsgbMVmY3U59ijwK5mdh"
+ },
+ "moods": [
+  "climax",
+  "curious",
+  "dark",
+  "fun"
+ ],
+ "chapters": 15,
+ "preview": [
+  {
+   "shot": "S1",
+   "names": [
+    "Soft",
+    "DayReadout"
+   ],
+   "file": "remotion/preview/S1.jpg"
+  },
+  {
+   "shot": "S2",
+   "names": [
+    "HERO"
+   ],
+   "file": "remotion/preview/S2.jpg"
+  },
+  {
+   "shot": "S5",
+   "names": [
+    "BigClock"
+   ],
+   "file": "remotion/preview/S5.jpg"
+  },
+  {
+   "shot": "S6",
+   "names": [
+    "SUIT",
+    "Contract",
+    "Hall"
+   ],
+   "file": "remotion/preview/S6.jpg"
+  },
+  {
+   "shot": "S8",
+   "names": [
+    "SIS",
+    "Teddy",
+    "SisRoom"
+   ],
+   "file": "remotion/preview/S8.jpg"
+  },
+  {
+   "shot": "S14",
+   "names": [
+    "SleepGlow"
+   ],
+   "file": "remotion/preview/S14.jpg"
+  },
+  {
+   "shot": "S15",
+   "names": [
+    "SilverThread"
+   ],
+   "file": "remotion/preview/S15.jpg"
+  },
+  {
+   "shot": "S16",
+   "names": [
+    "MOM"
+   ],
+   "file": "remotion/preview/S16.jpg"
+  },
+  {
+   "shot": "S22",
+   "names": [
+    "NightTown"
+   ],
+   "file": "remotion/preview/S22.jpg"
+  },
+  {
+   "shot": "S26",
+   "names": [
+    "SELLER",
+    "LeafHat",
+    "BreadCart"
+   ],
+   "file": "remotion/preview/S26.jpg"
+  },
+  {
+   "shot": "S51",
+   "names": [
+    "MO"
+   ],
+   "file": "remotion/preview/S51.jpg"
+  }
+ ],
+ "warnings": []
+}

@@ -1,0 +1,306 @@
+{
+ "id": "YawnSleep",
+ "accent": "YAWNED",
+ "voice": {
+  "id": "Jdyb0NPCE9xjprj8JvP0",
+  "model": "eleven_multilingual_v2",
+  "settings": {
+   "stability": 0.38,
+   "similarity_boost": 0.8,
+   "style": 0.4,
+   "use_speaker_boost": true,
+   "speed": 1.0
+  }
+ },
+ "gaps": {
+  "word": 0.12,
+  "comma": 0.2,
+  "sentence": 0.3,
+  "question": 0.45,
+  "pairs": {}
+ },
+ "sound": {
+  "clips": {
+   "snore": [
+    "a gentle cartoon snore, one slow breath in and out, cute",
+    1.6
+   ],
+   "room_tone": [
+    "quiet indoor room tone in the evening, faint distant city hum, no voices",
+    12.5
+   ],
+   "typing": [
+    "fast typing on a laptop keyboard, close",
+    1.5
+   ],
+   "step": [
+    "a single sneaker footstep on a wooden stair, close",
+    0.5
+   ],
+   "sparkle": [
+    "a short bright magical sparkle twinkle, cartoon",
+    0.8
+   ],
+   "title_boom": [
+    "a cinematic whoosh rising into a deep boom impact",
+    1.6
+   ],
+   "drone_hit": [
+    "a dark ominous low drone hit, deep cinematic horror sting",
+    2.6
+   ],
+   "counter_tick": [
+    "a fast mechanical counter ticking up rapidly, digits rolling over, getting faster",
+    1.6
+   ],
+   "cha_ching": [
+    "a cash register cha-ching, bright cartoon",
+    0.9
+   ],
+   "crowd_cheer": [
+    "a small crowd of people cheering and clapping indoors, happy, no clear words",
+    2.0
+   ],
+   "gulp": [
+    "a nervous cartoon gulp, short",
+    0.5
+   ],
+   "land": [
+    "a heavy body landing flat on a wooden floor, cartoon thud",
+    0.6
+   ],
+   "clock_tick": [
+    "a single loud dry clock tick, close up, wall clock",
+    0.5
+   ],
+   "clock_flip": [
+    "a mechanical flip clock digit flipping over, crisp plastic clack",
+    0.6
+   ],
+   "whoosh": [
+    "a quick soft whoosh, cartoon transition",
+    0.5
+   ],
+   "gasp": [
+    "two young people gasping in surprise at the same moment, cartoon, short",
+    0.8
+   ],
+   "heartbeat": [
+    "a slow heavy heartbeat, deep, two beats",
+    1.6
+   ],
+   "notif": [
+    "a soft phone message notification chime",
+    0.6
+   ],
+   "switch_click": [
+    "a heavy toggle switch pushed back into a metal panel, firm click and a tiny electric zap",
+    0.6
+   ],
+   "switch_off": [
+    "a heavy electrical breaker switching off with a dull clunk",
+    0.5
+   ],
+   "door_open": [
+    "an apartment front door unlocking and swinging open, soft creak",
+    1.0
+   ],
+   "cough": [
+    "a tired adult coughing twice in a quiet room, short",
+    1.0
+   ],
+   "laugh": [
+    "a small classroom of kids bursting out laughing",
+    1.6
+   ],
+   "paper_land": [
+    "a thick stack of paper sheets dropped flat on a wooden desk, a soft slap and rustle",
+    0.7
+   ],
+   "pen_write": [
+    "a pen writing quickly on a card, scratchy, close",
+    1.0
+   ],
+   "train": [
+    "inside a commuter train carriage, steady rumble and clatter on rails, no voices",
+    4.0
+   ],
+   "night_amb": [
+    "quiet night ambience outside a window, crickets, distant city hum, no voices",
+    8.0
+   ],
+   "shimmer": [
+    "a soft magical silver shimmer, gentle airy rising twinkle, dreamy",
+    1.5
+   ],
+   "car_idle": [
+    "a big car engine idling low at night, then slowly rolling away",
+    3.0
+   ],
+   "thunder": [
+    "a cartoon thunder crack followed by a short rumble",
+    1.4
+   ],
+   "yawn": [
+    "a big long human yawn, slow and wide, ending in a relaxed sigh, cartoon, no words",
+    2.0
+   ],
+   "kid_yawn": [
+    "a little girl's big sleepy yawn, cute and long, cartoon, no words",
+    1.6
+   ],
+   "dog_bark": [
+    "a medium dog barking three times outside at night, slight echo",
+    1.5
+   ],
+   "jackhammer": [
+    "a construction jackhammer drilling concrete outside, loud and steady",
+    3.0
+   ],
+   "phone_ring": [
+    "a mobile phone ringing, a simple modern ringtone, two rings",
+    2.0
+   ],
+   "bus_hum": [
+    "inside a city bus at night, low steady engine hum, rain on the windows, no voices",
+    8.0
+   ],
+   "table_bang": [
+    "a fist banging hard on a wooden meeting table, two angry thumps",
+    1.0
+   ],
+   "man_scream": [
+    "a grown man screaming in shock, short, cartoon, no words",
+    1.2
+   ],
+   "bed_yawn-sleep": [
+    "bed 8b68203f278d",
+    600.3
+   ]
+  },
+  "moods": {
+   "fun": [
+    "playful light orchestral pizzicato and marimba, bouncy, kid adventure cartoon, warm, no vocals",
+    90
+   ],
+   "curious": [
+    "mysterious soft music box and celesta, gentle wonder, night time, cartoon, no vocals",
+    75
+   ],
+   "dark": [
+    "tense low strings drone with slow pulse, ticking clock feel, suspense cartoon underscore, no vocals",
+    120
+   ],
+   "climax": [
+    "emotional rising strings and piano, heartbeat drums, dramatic choice moment, cartoon finale, no vocals",
+    75
+   ]
+  },
+  "music": {
+   "clip": "bed_yawn-sleep"
+  },
+  "levels": {
+   "sfx_lu": -14,
+   "music_lu": -20.5
+  }
+ },
+ "fx": [],
+ "chapters": [
+  {
+   "id": "C01",
+   "beat": 1,
+   "title": "Don't yawn",
+   "mood": "curious"
+  },
+  {
+   "id": "C02",
+   "beat": 1,
+   "title": "Yawn",
+   "mood": "fun"
+  },
+  {
+   "id": "C03",
+   "beat": 2,
+   "title": "The rules",
+   "mood": "curious"
+  },
+  {
+   "id": "C04",
+   "beat": 3,
+   "title": "Ten minutes",
+   "mood": "fun"
+  },
+  {
+   "id": "C05",
+   "beat": 3,
+   "title": "Bedtime",
+   "mood": "fun"
+  },
+  {
+   "id": "C06",
+   "beat": 3,
+   "title": "The Sandman",
+   "mood": "fun"
+  },
+  {
+   "id": "C07",
+   "beat": 3,
+   "title": "Viral",
+   "mood": "fun"
+  },
+  {
+   "id": "C08",
+   "beat": 4,
+   "title": "The catch",
+   "mood": "dark"
+  },
+  {
+   "id": "C09",
+   "beat": 4,
+   "title": "The loop",
+   "mood": "dark"
+  },
+  {
+   "id": "C10",
+   "beat": 4,
+   "title": "Never tired",
+   "mood": "dark"
+  },
+  {
+   "id": "C11",
+   "beat": 4,
+   "title": "Drivers",
+   "mood": "dark"
+  },
+  {
+   "id": "C12",
+   "beat": 5,
+   "title": "The man in grey",
+   "mood": "dark"
+  },
+  {
+   "id": "C13",
+   "beat": 5,
+   "title": "No",
+   "mood": "dark"
+  },
+  {
+   "id": "C14",
+   "beat": 6,
+   "title": "Bea",
+   "mood": "dark"
+  },
+  {
+   "id": "C15",
+   "beat": 6,
+   "title": "Hold it",
+   "mood": "climax"
+  },
+  {
+   "id": "C16",
+   "beat": 7,
+   "title": "Part one",
+   "mood": "climax"
+  }
+ ]
+}
