@@ -78,6 +78,8 @@ def cmd_check(a) -> int:
         return 2
     failed = [k for k, ok in r["hard"].items() if not ok]
     lines = [issue_line(i) for i in r["issues"]]
+    lines += [f"  ! {w['ref']} {w['rule']} {w['text']}" + (f"  → {w['fix']}" if w.get("fix") else "")
+              for w in r.get("warnings") or []]
     lines.append(f"{'✓' if r['pass'] else '✗'} script check: {r['score']}/10 (pass ≥ {script.PASS_SCORE:g})"
                  + (f" · failed: {', '.join(failed)}" if failed else "") + f" · reads in about {r['est_seconds']:.0f} s")
     out(a, r, lines)

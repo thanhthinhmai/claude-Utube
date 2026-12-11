@@ -14,10 +14,12 @@ EXCEPTABLE = ("flat", "dark", "blown", "still", "shot_long", "text_over_subtitle
               "depth_close", "depth_shallow", "card_angle",   # specs/038: qc depth, by the user only (FR-014)
               "cam_zoom", "cam_dir", "cam_ease", "cam_parallax", "cam_transition",   # specs/039: qc camera (FR-019)
               "cut_180", "cut_jump", "eyeline_flip", "travel_flip",   # specs/043: qc angles, by the user only (FR-008)
+              "set_share", "set_top3", "set_count", "design_repeat",   # specs/064: set variety, by the user only
               "motion")   # specs/045: the motion gate, the whole film (shot "*"), by the user only (FR-020)
 DEPTH_RULES = ("depth_close", "depth_shallow", "card_angle")
 CAMERA_RULES = ("cam_zoom", "cam_dir", "cam_ease", "cam_parallax", "cam_transition")
 ANGLE_RULES = ("cut_180", "cut_jump", "eyeline_flip", "travel_flip")
+VARIETY_RULES = ("set_share", "set_top3", "set_count", "design_repeat")
 FILM_RULES = ("motion",)          # excepted for the whole film only: shot "*"
 SKIP_DIRS = {"out", "stills", "publish", ".check", "node_modules", "compare", ".rm"}   # .rm: the Remotion stage (specs/044)   # as tools/render/lib.mjs; compare/: specs/023 sheets
 SKIP_SUFFIX = (".mp4", ".log", ".pyc")
@@ -176,6 +178,9 @@ def add_exception(film_dir: Path, shot: str, rule: str, reason: str) -> dict:
     if rule in ANGLE_RULES and os.environ.get("STUDIO_JOB"):
         raise TierError(f"\"{rule}\" is excepted by the user only, never inside a job (specs/043 FR-008): take the "
                         "suggested angle (sh bin/studio angles suggest), or ask the user")
+    if rule in VARIETY_RULES and os.environ.get("STUDIO_JOB"):
+        raise TierError(f"\"{rule}\" is excepted by the user only, never inside a job (specs/064 FR-005): give the "
+                        "shots the place, time or object their sentence names, or ask the user")
     if rule in FILM_RULES and os.environ.get("STUDIO_JOB"):
         raise TierError(f"\"{rule}\" is waived by the user only, never inside a job (specs/045 FR-020): add motion to "
                         "the weak shots, or ask the user")

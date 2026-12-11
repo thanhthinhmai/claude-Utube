@@ -368,4 +368,20 @@ def check(film_dir: Path, customer_round: bool = False) -> dict:
 
     score = round(max(0.0, score), 1)
     return {"score": score, "hard": hard, "issues": issues, "pass": score >= PASS_SCORE and all(hard.values()),
-            "est_seconds": round(total, 1), "language": lang}
+            "est_seconds": round(total, 1), "language": lang, "warnings": anchor_warnings(film_dir, total)}
+
+
+def anchor_warnings(film_dir: Path, seconds: float) -> list:
+    """specs/064 US2: a long What If film's paragraphs name a new place, time or object about every two sentences
+    (episode.json → script[].at). Warnings only; never part of the score."""
+    from filmcheck import stylerefs, variety
+    if not stylerefs.is_whatif(film_dir):
+        return []
+    try:
+        ep = json.loads((Path(film_dir) / "episode" / "episode.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    lim = variety.thresholds(film_dir)
+    if max(seconds, stylerefs.whatif_seconds(film_dir)) < float(lim["min_film_s"]):
+        return []
+    return variety.anchors(ep.get("script") or [], lim)

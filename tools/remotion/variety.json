@@ -1,0 +1,47 @@
+{
+ "window_s": 146.0,
+ "min_film_s": 60,
+ "set_share_max": 0.21,
+ "set_top3_max": 0.47,
+ "sets_min": 12,
+ "design_repeat_max": 3,
+ "design_repeat_source": "studio",
+ "anchor_every": 2,
+ "anchor_gap_max": 3,
+ "evidence": {
+  "set": "whatif-long",
+  "videos": 12,
+  "windows": 62,
+  "measured": "2026-12-08",
+  "sets": {
+   "median": 17.0,
+   "p25": 12.25,
+   "p75": 19.0
+  },
+  "top": {
+   "median": 0.2067,
+   "p25": 0.1576,
+   "p75": 0.2666
+  },
+  "top3": {
+   "median": 0.4649,
+   "p25": 0.3827,
+   "p75": 0.5595
+  },
+  "max_visits": {
+   "median": 4.0,
+   "p25": 3.0,
+   "p75": 6.0
+  },
+  "change_s": {
+   "median": 3.965,
+   "p25": 3.73,
+   "p75": 4.2975
+  },
+  "sentences_per_change": {
+   "median": 1.99,
+   "p25": 1.8425,
+   "p75": 2.075
+  }
+ }
+}
