@@ -1,0 +1,14 @@
+{
+ "slug": "bright-life",
+ "en": "bright-life",
+ "cn": "",
+ "source": "remotion-template",
+ "engine": "remotion",
+ "method": "whatif",
+ "film": "yawn-sleep",
+ "based_on": "",
+ "borrows": [],
+ "line": "Template Remotion từ phim yawn-sleep: 15 phần vẽ riêng, 16 chương. Mở phim mới: sh bin/studio remotion new <phim> --template bright-life",
+ "created": "2026-12-05",
+ "updated": "2026-12-08"
+}
