@@ -140,6 +140,18 @@ def uses_cam(doc: dict) -> bool:
 
 FOLLOW = KIT / "follow.tsx"                             # specs/067: counted only for films importing it
 _USES_FOLLOW = re.compile(r"""from\s+['"][./]*engine/follow['"]""")
+WALK = KIT / "walk.tsx"                                 # specs/068: counted only for films importing it
+_USES_WALK = re.compile(r"""from\s+['"][./]*engine/walk['"]""")
+
+
+def _imports(doc: dict, pat) -> bool:
+    ep = doc["dir"] / "episode"
+    return ep.is_dir() and any(pat.search(f.read_text(encoding="utf-8", errors="replace"))
+                               for f in ep.iterdir() if f.is_file() and f.suffix in (".ts", ".tsx"))
+
+
+def uses_walk(doc: dict) -> bool:
+    return _imports(doc, _USES_WALK)
 
 
 def uses_follow(doc: dict) -> bool:
@@ -156,6 +168,8 @@ def kit_files(doc: dict = None) -> list:
         files = [f for f in files if CAM not in f.parents]
     if doc is not None and not uses_follow(doc):
         files = [f for f in files if f != FOLLOW]
+    if doc is not None and not uses_walk(doc):
+        files = [f for f in files if f != WALK]
     return files
 
 

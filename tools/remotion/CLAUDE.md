@@ -71,3 +71,8 @@ Dạng thứ hai của bộ máy trang web (hiến pháp 4.1.0 nguyên tắc VII
 ## Theo một video mẫu (specs/067)
 - `kit/follow.tsx` (`FollowMove`, `easeRef`, `Mv`, `FOLLOW_STILL`): không xuất từ `kit/index.ts`; phim import `'../../engine/follow'` (tệp sinh bởi `remotion follow --write`), và nó chỉ tính vào `kit_hash` của phim có import (`film.uses_follow`). Khối `follow` và `keys` của `episode.json` không vào `reuse_key` (không vẽ ra hình).
 - `refdata.py` đọc bộ mẫu (`profile/<v>/shots.json`, camera, `lines.json`, `sfx.json`, `sets.json`); `follow.py` (ghi đè đo không tin được phải có `why`), `compare.py` (dùng `sl/camtrack.measure`), `strip.py`, `sbs.py` (CPU, ffmpeg), `keys.py` (`shot-words.json`, `wi plan` tự ghi), `soundsuggest.py` (chỉ tên và prompt của kho tiếng, không mở tệp âm thanh).
+
+## Dáng đi nhìn thẳng (specs/068)
+- `kit/walk.tsx` (`frontWalk`, `standFront`, `feetCrossed`): không xuất từ `kit/index.ts`; phim import `'../../engine/walk'`, chỉ tính vào `kit_hash` của phim có import (`film.uses_walk`). Sửa `rig.tsx` hay `kit/index.ts` thì mọi phim Remotion phải vẽ lại cả phim, nên dáng đi mới nằm ở tệp riêng.
+- Quy ước chân của rig: `legL` gốc ở −17, `legR` ở +17; với `facing` 1, chân trái bật ra ngoài là `a` âm, chân phải là `a` dương. Cộng cùng một góc vào cả hai chân thì chân bắt chéo.
+- Dáng đứng: `standFront(pose)` đặt chân thẳng lệch 3° ra ngoài (hai bàn chân cách nhau như mẫu) và bật `pose.toes` (giày nhìn thẳng xoè ra hai bên, trường tuỳ chọn trong `rig.tsx`; vắng thì vẽ như cũ). Áp một lần ở chỗ vẽ người của phim (vd. `P` trong `parts.tsx`). Gối gập, chân dạng rộng cố ý, người quay nghiêng thì giữ nguyên. `basePose` 5/−5 là chân khép khi `facing` 1 nhưng chân dạng khi `facing` −1.
