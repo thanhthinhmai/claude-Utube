@@ -1,0 +1,8 @@
+# Học phong cách trên GPU NVIDIA (specs/066). Cài: sh bin/studio deps gpu-learn (sau deps sound / deps learn)
+# torch bản CUDA 12.8: đủ cho RTX 50xx (Blackwell, sm_120), cần driver NVIDIA >= 570.
+# Kéo theo nvidia-cublas-cu12 và nvidia-cudnn-cu12, cũng là thư viện faster-whisper (CTranslate2) cần.
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+torchaudio==2.11.0+cu128
+nvidia-cublas-cu12
+nvidia-cudnn-cu12>=9,<10

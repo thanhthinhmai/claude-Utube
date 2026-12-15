@@ -60,7 +60,8 @@ def transcribe(path: Path, meta: dict, segs: list, model: str = None, lang: str 
         raise StepError("chưa cài faster-whisper. Chạy: sh bin/studio deps learn --extra")
     if not meta.get("has_audio"):
         return {"language": lang, "words": [], "note": "video không có tiếng"}
-    m = WhisperModel(model, compute_type="int8")
+    from .device import whisper_model
+    m, dev = whisper_model(model)
     words, language = [], lang
     whole = is_whole(segs, meta["duration"])
     for a, b in segs:
@@ -69,9 +70,21 @@ def transcribe(path: Path, meta: dict, segs: list, model: str = None, lang: str 
             continue
         # Pass samples, not a file path: faster-whisper then never opens the file with PyAV,
         # whose 19.x release breaks it (TypeError: metadata_errors)
-        segments, info = m.transcribe(audio, language=lang, word_timestamps=True)
+        try:
+            got, info = _run(m, audio, lang)
+        except RuntimeError as e:          # specs/066: cuBLAS/cuDNN missing at run time → this segment again on the CPU
+            if dev == "cpu":
+                raise
+            from .device import say
+            say(f"device: cpu · Whisper on GPU failed: {str(e).splitlines()[0][:120]}")
+            m, dev = WhisperModel(model, device="cpu", compute_type="int8"), "cpu"
+            got, info = _run(m, audio, lang)
         language = language or info.language
-        for s in segments:
-            for w in s.words or []:
-                words.append({"word": w.word.strip(), "start": round(a + w.start, 3), "end": round(a + w.end, 3)})
+        words += [{"word": w.word.strip(), "start": round(a + w.start, 3), "end": round(a + w.end, 3)} for w in got]
     return {"language": language, "words": words}
+
+
+def _run(m, audio, lang):
+    """All words of one segment (the generator is drained here so a GPU failure surfaces inside the try)."""
+    segments, info = m.transcribe(audio, language=lang, word_timestamps=True)
+    return [w for s in segments for w in (s.words or [])], info

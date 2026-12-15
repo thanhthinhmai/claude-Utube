@@ -51,7 +51,8 @@ def model_cuts(path: Path, segs: list, fps: float) -> list:
     import torch
     from transnetv2_pytorch import TransNetV2
     if _model is None:
-        _model = TransNetV2(device="cpu").eval()
+        from .device import torch_device
+        _model = TransNetV2(device=torch_device()).eval()  # specs/066
     out = []
     for a, b in segs:
         fr = _frames(path, a, b)
@@ -59,7 +60,7 @@ def model_cuts(path: Path, segs: list, fps: float) -> list:
             continue
         with torch.no_grad():
             single, _ = _model.predict_frames(torch.from_numpy(fr.copy()), quiet=True)
-        pr = single.numpy().reshape(-1)
+        pr = single.float().cpu().numpy().reshape(-1)
         scenes = TransNetV2.predictions_to_scenes(pr, THRESHOLD)
         for (s0, e0), (s1, _) in zip(scenes, scenes[1:]):
             k = int(np.argmax(pr[e0:s1 + 1])) + e0 if s1 >= e0 else s1

@@ -9,6 +9,7 @@
 #   sh bin/studio learn <lệnh> …        học phong cách: fetch | measure | shots | label | transcribe | summary | check-names | compare | save | clean | camera | motion
 #   sh bin/studio deps ui               cài giao diện web (tools/.venv)
 #   sh bin/studio deps sound            cài công cụ học tiếng (torch CPU, demucs, transformers) vào tools/.venv (specs/037)
+#   sh bin/studio deps gpu-learn        (sau deps sound/learn) torch bản CUDA + cuBLAS/cuDNN: các bước học chạy trên GPU NVIDIA (specs/066)
 #   sh bin/studio deps online           cài thêm gói cho chế độ online (specs/007)
 #   sh bin/studio admin create <email>  tạo tài khoản quản trị (chế độ online: STUDIO_MODE=online, STUDIO_DATA)
 #   sh bin/studio online up|down|logs|admin <email>  chạy xưởng online bằng Docker Compose (deploy/, xem deploy/README.md)
@@ -433,6 +434,21 @@ deps_learn() {
   mv "$m.part" "$m"; echo "✓ đã tải mô hình độ sâu"
 }
 
+# specs/066: torch bản CUDA + cuBLAS/cuDNN cho các bước học (tách lớp tiếng, AST, CLAP, TransNetV2, Whisper)
+deps_gpu_learn() {
+  smi=$(command -v nvidia-smi || true); [ -n "$smi" ] || { [ -x /usr/lib/wsl/lib/nvidia-smi ] && smi=/usr/lib/wsl/lib/nvidia-smi; }
+  if [ -z "$smi" ] || ! "$smi" -L >/dev/null 2>&1; then
+    echo "✗ không thấy GPU NVIDIA (nvidia-smi). Giữ bản CPU, các bước học vẫn chạy như cũ" >&2; exit 1
+  fi
+  echo "GPU: $("$smi" --query-gpu=name,driver_version --format=csv,noheader | head -1)"
+  deps_tiers gpu-learn
+  if "$VENV/bin/python" -c 'import torch; x=torch.ones(8,8,device="cuda"); float((x@x).sum()); print("✓ torch", torch.__version__, "chạy trên", torch.cuda.get_device_name(0))'; then
+    echo "Các bước học tự dùng GPU. Ép CPU: STUDIO_DEVICE=cpu"
+  else
+    echo "✗ torch bản CUDA không chạy được trên GPU này (cần driver NVIDIA ≥ 570). Các bước học sẽ rơi về CPU" >&2; exit 1
+  fi
+}
+
 # Cài các tầng tools/requirements-<tầng>.txt vào venv riêng của xưởng
 deps_tiers() {
   # Venv riêng của xưởng: không cài gì vào lib/ (hiến pháp VI)
@@ -500,6 +516,7 @@ cmd_deps() {
   if [ "${1:-}" = sound ]; then deps_tiers sound; return 0; fi
   if [ "${1:-}" = online ]; then deps_tiers ui online; return 0; fi
   if [ "${1:-}" = gpu ]; then deps_gpu; return 0; fi
+  if [ "${1:-}" = gpu-learn ]; then deps_gpu_learn; return 0; fi
   if [ "${1:-}" = remotion ]; then deps_remotion; return 0; fi
   read_lock
   lib_state
