@@ -378,6 +378,20 @@ def cmd_clean(a):
     return save.clean(a.set, a.keep)
 
 
+def cmd_captions(a):
+    """specs/067 US1: captions from YouTube (or --vtt FILE), markers, sentences on words.json → captions.json."""
+    from sl import captions
+    vids = [x for x in (a.videos or "").split(",") if x] or None
+    return captions.captions_set(a.set, vids, a.lang, a.vtt)
+
+
+def cmd_lines(a):
+    """specs/067 US1: sentences and markers per reference shot → lines.json."""
+    from sl import lines
+    vids = [x for x in (a.videos or "").split(",") if x] or None
+    return lines.lines_set(a.set, vids)
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="sh bin/studio learn", description="Học phong cách từ video tham chiếu")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -509,6 +523,12 @@ def main(argv=None) -> int:
     cs = sub.add_parser("craft-summary", help="gom số tay nghề của bộ: bố cục, độ sâu, ánh sáng; theo thời gian (specs/023)")
     cs.add_argument("set"); cs.add_argument("--parts", nargs="+", default=["look"], choices=("look", "time"))
     cs.set_defaults(fn=cmd_craft_summary)
+
+    cp = sub.add_parser("captions", help="phụ đề YouTube của video mẫu, marker [music]…, câu đặt trên words.json (specs/067)")
+    cp.add_argument("set"); cp.add_argument("--videos", help="v01,v02"); cp.add_argument("--lang")
+    cp.add_argument("--vtt", help="đọc tệp VTT thay cho YouTube (một video)"); cp.set_defaults(fn=cmd_captions)
+    ln = sub.add_parser("lines", help="câu nói và marker theo từng shot mẫu → lines.json (specs/067)")
+    ln.add_argument("set"); ln.add_argument("--videos", help="v01,v02"); ln.set_defaults(fn=cmd_lines)
 
     d = sub.add_parser("clean", help="xoá video và âm thanh tham chiếu của bộ")
     d.add_argument("set"); d.add_argument("--keep", action="store_true"); d.set_defaults(fn=cmd_clean)

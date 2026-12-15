@@ -73,6 +73,21 @@ Thứ tự làm:
 - `auto: false` tắt máy tự động. `volume: false` tắt khối và bóng. Xoá cả dòng `withCam` thì phim về máy 2D cũ, hình ra y hệt trước.
 - Vì người là thẻ phẳng, máy chỉ lượn quanh một người tối đa khoảng 30° trong một shot. Cần góc khác thì cắt sang shot mới.
 
+## Dựng theo một video mẫu
+
+Muốn một phim có máy quay, nhịp, diễn xuất và tiếng giống một video đã học (bài [Học một kênh mới](04-hoc-kenh-moi.md)), xưởng có các lệnh sau. Chỉ học **cách làm**: câu chuyện, lời và nhân vật phải là của mình.
+
+| Bước | Lệnh | Ra gì |
+|---|---|---|
+| Học lời của mẫu | `sh bin/studio learn captions <bộ mẫu>` rồi `learn lines <bộ mẫu>` | Câu và đánh dấu (`[music]`, `[crying]`…) của từng shot mẫu |
+| Dựng máy theo mẫu | Ghi `follow` trong `episode.json` (shot nào theo shot mẫu nào), rồi `sh bin/studio remotion follow <phim> --write` | `episode/follow.tsx`: mỗi shot đẩy, kéo, trôi đúng như shot mẫu |
+| So với mẫu | `remotion compare <phim>` · `remotion strip <phim> --shots S4` · `remotion sbs <phim>` | Bảng lệch, ảnh phim trên mẫu dưới, video mẫu cạnh phim |
+| Neo diễn xuất vào lời | `remotion words <phim>`, khai `keys` trong `episode.json`, `qc plan <phim>` | Hành động chính rơi 0–4 khung sau từ của nó |
+| Gợi ý tiếng | `remotion sound-suggest <phim>` | Loại tiếng và mật độ của mẫu theo bối cảnh, tiếng nào kho đã có |
+| Lên app | `sh bin/studio film pull <phim>` rồi `film push <phim>` | Push từ chối khi app còn sửa chưa kéo về; giữ bản trước; kiểm md5 |
+
+Đừng chép tay phim vào kho của app: các bản sửa "Fix with Claude" trên app sẽ mất. Luôn `film pull` trước `film push`.
+
 ## 8 bước của một tập What If
 
 Tập What If đi theo template 8 bước. Tri thức nằm ở `tools/remotion/refs/` (công thức, look, kit, âm thanh, bẫy).

@@ -68,3 +68,6 @@ Dạng thứ hai của bộ máy trang web (hiến pháp 4.1.0 nguyên tắc VII
 - Tập dài: `voice.py` trả mã ≠ 0 khi đọc lịch sử bị 401 dù tiếng đã lưu. `longep` xét chương đã đọc xong theo `voice_meta.json` (dấu khớp, có tệp), không theo mã thoát.
 - Tập dài: `chapters/` nằm ngoài `episode/`, nên đọc lại giọng không đổi `film_hash`. Chỉ `words.json` và `chapters.json` của tập chính đổi.
 
+## Theo một video mẫu (specs/067)
+- `kit/follow.tsx` (`FollowMove`, `easeRef`, `Mv`, `FOLLOW_STILL`): không xuất từ `kit/index.ts`; phim import `'../../engine/follow'` (tệp sinh bởi `remotion follow --write`), và nó chỉ tính vào `kit_hash` của phim có import (`film.uses_follow`). Khối `follow` và `keys` của `episode.json` không vào `reuse_key` (không vẽ ra hình).
+- `refdata.py` đọc bộ mẫu (`profile/<v>/shots.json`, camera, `lines.json`, `sfx.json`, `sets.json`); `follow.py` (ghi đè đo không tin được phải có `why`), `compare.py` (dùng `sl/camtrack.measure`), `strip.py`, `sbs.py` (CPU, ffmpeg), `keys.py` (`shot-words.json`, `wi plan` tự ghi), `soundsuggest.py` (chỉ tên và prompt của kho tiếng, không mở tệp âm thanh).
