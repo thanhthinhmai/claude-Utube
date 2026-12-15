@@ -127,6 +127,18 @@ class AppSync(unittest.TestCase):
         self.assertEqual((self.film / "episode" / "set_s21.tsx").read_text(), "// a later app fix\n")
         self.assertIn("kept in .pulled/", r.stdout)
 
+    def test_newer_project_master_is_not_pulled_over(self):
+        self.assertEqual(self.run_cli("pull", NAME).returncode, 0)
+        master = self.film / "out" / f"{NAME}-final.mp4"
+        master.unlink()
+        master.write_bytes(b"NEW-PROJECT-MASTER")              # rendered after the last sync (2026-12-15 case)
+        r = self.run_cli("pull", NAME)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(master.read_bytes(), b"NEW-PROJECT-MASTER")
+        r = self.run_cli("push", NAME)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((self.app / f"{NAME}.mp4").read_bytes(), b"NEW-PROJECT-MASTER")
+
     def test_project_only_change_is_not_pulled_over(self):
         self.assertEqual(self.run_cli("pull", NAME).returncode, 0)
         (self.film / "episode" / "set_s21.tsx").write_text("// project ahead\n")   # the 2026-12-15 episode.json case
