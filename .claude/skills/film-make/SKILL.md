@@ -99,6 +99,16 @@ Bạn đang ở dự án claude-Utube. Luật chung (hiến pháp, mức quy tr�
 - Thứ tự: kịch bản và duyệt Script như phim thường → viết `episode.json` → `remotion wi <phim> voice` → `remotion wi <phim> plan` (ra `timeline.json`) → viết `shots.tsx` → `remotion build` (xem ảnh) → `qc plan <phim>` và `qc shots <phim>` (khung do Remotion vẽ, hoặc cắt từ video khi video còn mới) → duyệt Shots → `remotion wi <phim> sfx` → `remotion render` (tự `mixcheck` + `master`, ra `out/<slug>-final.mp4` là tệp mới và `out/shots.json`) → duyệt Mix → gói đăng (specs/046: thumbnail lấy khung của video master tại `t` của mỗi tiêu đề, vì bộ dựng không vẽ phụ đề; chọn `t` tránh chỗ có chữ vẽ sẵn trong hình; phụ đề cắt từ lời đọc tự gộp câu dưới 1 s trong cùng đoạn).
 - Giao phim: `sh bin/studio film replace <phim> out/<slug>-final.mp4 --shots out/shots.json`, chỉ khi người dùng duyệt. Master không bao giờ ghi vào tệp đang hard link với app: tệp cũ được tách ra trước, bản trên app chỉ đổi qua `film replace`.
 - Sửa vài shot (ghi chú phim, "Fix with Claude" trên app): sửa đúng component của shot trong `shots.tsx`, không đổi `timeline.json` hay độ dài shot (đổi độ dài thì phải `remotion render` lại toàn phim) → `remotion build --shots` → `remotion fix <phim> S…` → trả lời từng ghi chú. Lỗi ở kit: viết bản riêng trong `parts.tsx`, `remotion uses` để biết shot nào cần dựng lại.
+- **Máy quay 3D** (specs/065): phim có dòng `withCam(…)` trong `episode/index.tsx` (template đã chuyển, như `bright-life`, bật sẵn) quay bằng máy theo mét (`'../../engine/cam'`). Thứ tự **dựng máy trước**:
+  1. Đặt bối cảnh và người theo mét (phòng `makeRoom` cũ dùng được qua `roomWorld`, không vẽ lại).
+  2. Vẽ đường máy cho cả cảnh bằng `camPath` (vài điểm khoá; mỗi shot là một đoạn `shotOn(path, t0)`, giữ trong một tệp trợ giúp như `scene.ts` để sửa đường chỉ đổi shot của cảnh đó).
+  3. `sh bin/studio remotion camboard <phim>` (bảng 4 ô: sơ đồ, bố cục 3D, phim, dòng thời gian) và `remotion camcheck <phim>`, sửa đến 0 lỗi.
+  4. Đặt diễn xuất.
+  5. `render`.
+
+  Luật của `camcheck`: máy trong tường hoặc ngoài bối cảnh, viền trống, đi lùi giữa hai điểm khoá (đặt điểm khoá ở chỗ đổi chiều), giật, lượn > 30° quanh người đang thấy, phòng cũ xoay > 10°, người lật trước–sau quá một lần. Miễn theo shot chỉ người dùng (`qc except <phim> S3 cam_orbit --reason …`).
+
+  Người xoay theo máy (`cardPose`); khối và bóng đổ bật theo `volume`. Shot chỉ có khung 2D thì máy tự động (`auto`) đi ngang, tiến nhẹ. Xoá dòng `withCam` thì phim về máy 2D, hình y hệt trước.
 - Giấy phép: Remotion 4.x theo Remotion License (miễn phí cho tổ chức ≤ 3 người, xưởng dùng nội bộ), ghi ở `CREDITS`; mỗi lượt `render`/`fix` của việc online được đếm (không chặn), `remotion status` in tổng tháng.
 
 ## What If Remotion: 8 bước theo template (specs/048)

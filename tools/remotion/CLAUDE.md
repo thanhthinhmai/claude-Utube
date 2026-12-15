@@ -22,6 +22,25 @@ Dạng thứ hai của bộ máy trang web (hiến pháp 4.1.0 nguyên tắc VII
 - `qc shots` của phim Remotion chỉ vẽ, đo và gán nhãn lại các shot đổi cùng shot kề bên, dựa vào số đo gốc riêng cho từng chế độ (`.check/shots/frames-video.json` khi cắt khung từ video thô, `frames-still.json` khi Remotion vẽ; specs/051) và `labels.json`. Một lượt qc trước khi `fix` không làm mất số đo gốc video; khung chỉ được dùng lại khi ảnh trên đĩa còn đúng là ảnh đã đo. Chạy đầy đủ khi phần chung, lời đọc, phong cách hay cách vẽ đổi, hoặc khi một fix phải mã hoá lại video. `qc shots --full` buộc đo lại cả phim. Khung Remotion vẽ ra trống hoặc đen (dải sáng < 80 hoặc trung bình < 3) được vẽ lại bằng trình duyệt mới, tối đa 2 lần, giữ bản nhiều nội dung nhất; vẽ lại y hệt thì đó là hình thật (luật `dark`/`flat` vẫn bắt); `qc shots` in dòng `redrawn N blank frame(s)` (specs/053, `blankcheck.py`).
 - `wi … sfx` bỏ `ELEVENLABS_API_KEY` trừ khi `STUDIO_RM_PAID=1`; `wi … voice`: `voice.engine: "kokoro"` chạy `wi/take.py` (Kokoro + faster-whisper, Python của thư viện, miễn phí); mọi giọng khác là `wi/voice.py` (ElevenLabs) và cần `--yes`.
 
+## Máy quay 3D (specs/065)
+- `kit/cam/`: không xuất lại từ `kit/index.ts`. Phim import `'../../engine/cam'`; `kit/cam/**` chỉ tính vào `kit_hash` của phim có import (`film.uses_cam`, `kit_files(doc)`), nên phim cũ giữ nguyên dấu. `engine.bundle_key` thêm dấu của `root/*.ts*` cho phim dùng máy.
+- Các phần:
+  - `cam3d` (máy lỗ kim `Cam3 {pos, yaw, pitch, fov, focus, dof}`, gần nhất 0,25 m);
+  - `path` (`camPath` cubic đơn điệu, `pathAt`, `shotOn`);
+  - `roomcam` (phòng `makeRoom` cũ qua `roomWorld`/`applyRoomCam`, máy tự động `autoCam`, giữ chủ thể `keepAt`);
+  - `card` (`cardPose`, `turnAngle`, `rigTurn`, `facingFrom`, `flipFrame`);
+  - `world` (`Shoot`, `Plane`, `DepthStack` gộp nhoè theo độ sâu, `horizonY`);
+  - `volume` (`VolumeDefs`, `CastShadow`, `useVolumeId`: khối là bevel của alpha mờ lệch về phía đèn và ngược đèn, tính theo đơn vị của rig, truyền id làm `rim` của rig; bóng sàn ngược đèn);
+  - `mode` (`withCam(def, ep, {auto, volume, light})`, `useCamMode`, `addCamExtra`);
+  - `probe` (`withProbe`);
+  - `data` (`<Id>CamData`, `<Id>CamEdge` nền `#FF00FF`);
+  - `board` (`<Id>Cam` 4 ô).
+- `camcheck.py` + `remotion camcheck` (`out/camera.json` dùng lại khi dấu phim và kit không đổi; job `camdata` của `render.mjs` ghép các mảnh log; luật trong `tiers.RM_CAM_RULES`, miễn theo shot chỉ người dùng). `remotion camboard [--from --to] [--stills S…] [--scale]`.
+- Bẫy:
+  - Đường máy đi vòng (lượn) đổi chiều một trục giữa hai điểm khoá: đặt điểm khoá ngay chỗ đổi chiều, không thì `cam_reverse`.
+  - Người đi ngang qua chủ thể không được lật hướng trôi của máy tự động giữa shot: `planShot` lấy hướng và cỡ trôi từ vị trí ở khung 0.
+  - Khung ô Phim của bảng 4 ô khác khung phim thu nhỏ 1–2,3 điểm, chỉ ở mép nét vẽ (trình duyệt vẽ lại vector ở cỡ ô).
+
 ## What If (specs/048)
 - `film.json → "method": "whatif"`: luồng 8 bước của template (skill `film-make`, mục "What If Remotion"). `render`, `fix` (shot nêu tên) và `wi … master` từ chối khi `selfcheck.json` (ở gốc phim, không ở `episode/` để không đổi `film_hash`) chưa đạt 11 điểm cho mỗi shot hoặc dấu shot đã đổi (mã shot trong `shots.tsx`, khung trong timeline, `parts.tsx` + `index.tsx`).
 - `refs/`: năm tài liệu của template chép nguyên (formula, look, kit, sound, traps); `refs/README.md` có bảng đổi đường dẫn. Không sửa.
@@ -48,3 +67,4 @@ Dạng thứ hai của bộ máy trang web (hiến pháp 4.1.0 nguyên tắc VII
 - Điểm Shots và kết quả qc plan/shots của phim Remotion chỉ tính phần làm nên hình (specs/054, `tiers.fingerprint`): `film.json`, `episode/*.ts(x)`, `words.json`, `chapters.json`, `timeline.json` trừ `audio`, `episode.json` trừ `sound`. Ghi HANDOFF.md, đổi tiếng, tệp trong `public/` hay `selfcheck.json` không làm Shots "đã đổi". Video thô vẫn được coi là khớp cho khung qc khi hình khớp (kit, phần chung, shot, độ dài, dấu shot, đủ cỡ), bất kể tiếng.
 - Tập dài: `voice.py` trả mã ≠ 0 khi đọc lịch sử bị 401 dù tiếng đã lưu. `longep` xét chương đã đọc xong theo `voice_meta.json` (dấu khớp, có tệp), không theo mã thoát.
 - Tập dài: `chapters/` nằm ngoài `episode/`, nên đọc lại giọng không đổi `film_hash`. Chỉ `words.json` và `chapters.json` của tập chính đổi.
+

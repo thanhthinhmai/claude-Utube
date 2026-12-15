@@ -256,6 +256,17 @@ def _write_md(tdir: Path, name: str, meta: dict) -> None:
                   "Máy quay, kiểu shot, cảnh chèn của phim gốc (`episode/`), chép nguyên vào phim mới. Shot gọi chúng"
                   " trong `shots.tsx`.", "", "| Tệp | Xuất |", "|---|---|"]
         lines += [f"| `{h['file']}` | {', '.join('`' + n + '`' for n in h['exports'])} |" for h in hl]
+    idx = tdir / "remotion" / "episode" / "index.tsx"
+    cam = re.search(r"^withCam\(.*$", idx.read_text(encoding="utf-8"), re.M) if idx.is_file() else None
+    if cam:
+        lines += ["", "## Máy quay 3D (specs/065)", "",
+                  "Phim mới mở từ template này có máy quay 3D bật sẵn: phòng được quay bằng một máy đứng trong phòng"
+                  " (đi ngang, tiến nhẹ, êm), người xoay theo máy, có bóng đổ trên sàn và mặt sáng, mặt tối theo đèn chính"
+                  " của bối cảnh. Dòng trong `episode/index.tsx`:", "", "```tsx", cam.group(0), "```", "",
+                  "- `auto: false` tắt máy tự động (shot chỉ đi theo đường máy cảnh viết riêng ở `path` của shot); `volume: false` tắt"
+                  " khối và bóng; xoá cả dòng thì về máy 2D cũ, hình ra y hệt trước.",
+                  "- Duyệt máy: `sh bin/studio remotion camboard <phim>` (bảng 4 ô) và `remotion camcheck <phim>`"
+                  " (máy trong tường, viền trống, đi lùi, giật, lượn quá 30° quanh người, phòng xoay quá giới hạn)."]
     lines += ["", "## Thiết lập", ""]
     lines.append(f"- Giọng: {v.get('engine', '?')} {v.get('model', '')} `{v.get('id', '')}`".rstrip())
     if meta["moods"]:
@@ -268,6 +279,15 @@ def _write_md(tdir: Path, name: str, meta: dict) -> None:
     if meta["warnings"]:
         lines += ["", "## Cảnh báo khi lưu", ""] + [f"- {w}" for w in meta["warnings"]]
     (tdir / "STYLE.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def rewrite_md(name: str) -> None:
+    """Write STYLE.md again from the saved template.json (previews and files untouched)."""
+    tdir = styles_dir() / name
+    meta = _read(tdir / "remotion" / "template.json")
+    if not meta:
+        raise F.RmError("bad", f"my-styles/{name} is not a Remotion template")
+    _write_md(tdir, name, meta)
 
 
 def save(film: str, name: str, force: bool = False) -> dict:

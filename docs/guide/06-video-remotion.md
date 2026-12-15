@@ -51,6 +51,28 @@ Template là khuôn của một phim đã làm tốt: look (`index.tsx`), phần
 - Mở phim từ template: nói với Claude "làm … theo template bunker-days", hoặc dùng `remotion new --template`.
 - Lưu một phim làm template: `sh bin/studio remotion template save <phim> <tên>` (thêm `--force` để cập nhật).
 
+## Máy quay 3D: dựng máy trước
+
+Phim mở từ template đã chuyển sang máy 3D (như `bright-life`) có máy quay 3D bật sẵn, ở dòng `withCam(…)` trong `episode/index.tsx`. Phòng được quay bằng một máy đứng trong phòng, theo mét:
+- vật gần trượt nhanh hơn vật xa, người to dần khi máy lại gần, chân luôn chạm sàn;
+- người xoay theo góc máy (chính diện, 3/4, nghiêng, lưng), có bóng đổ trên sàn và mặt sáng, mặt tối theo đèn chính.
+
+Thứ tự làm:
+1. Đặt bối cảnh và người theo mét.
+2. Vẽ đường máy cho cả cảnh: vài điểm khoá; mỗi shot là một đoạn trên đường đó.
+3. Duyệt bằng bảng 4 ô (sơ đồ từ trên, bố cục 3D, phim, dòng thời gian).
+4. Đặt diễn xuất.
+5. Dựng.
+
+| Lệnh | Làm gì |
+|---|---|
+| `sh bin/studio remotion camboard <phim>` | Bảng 4 ô, ra `out/camboard.mp4`; `--stills S1,S5` ra ảnh từng shot |
+| `sh bin/studio remotion camcheck <phim>` | Bắt máy đi vào tường, viền trống, đi lùi giữa hai điểm khoá, giật, lượn quá 30° quanh người, phòng xoay quá giới hạn, người lật trước–sau quá một lần |
+
+- Shot chỉ có khung 2D (nhìn vào một điểm, zoom) thì máy tự động biến khung đó thành một đường đi ngang, tiến nhẹ, êm. Cỡ đường đi tính theo độ sâu của phòng.
+- `auto: false` tắt máy tự động. `volume: false` tắt khối và bóng. Xoá cả dòng `withCam` thì phim về máy 2D cũ, hình ra y hệt trước.
+- Vì người là thẻ phẳng, máy chỉ lượn quanh một người tối đa khoảng 30° trong một shot. Cần góc khác thì cắt sang shot mới.
+
 ## 8 bước của một tập What If
 
 Tập What If đi theo template 8 bước. Tri thức nằm ở `tools/remotion/refs/` (công thức, look, kit, âm thanh, bẫy).

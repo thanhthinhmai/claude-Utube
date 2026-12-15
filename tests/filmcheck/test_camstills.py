@@ -40,6 +40,11 @@ class Windows(unittest.TestCase):
         self.assertEqual(img.size, camstills.SIZE)
         self.assertEqual(img.getpixel((48, 135)), camstills.BOX)
 
+    def test_draw_pull_past_minus_100_does_not_flip_the_box(self):
+        from PIL import Image
+        img = camstills.draw(Image.new("RGB", (480, 270), (20, 20, 20)), opt(scale=1.5, zoom=-140.0))
+        self.assertEqual(img.size, camstills.SIZE)          # end scale < 0: the box is clamped, not an error
+
 
 class Make(ts.Base):
     def setUp(self):

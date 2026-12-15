@@ -5,6 +5,7 @@ import {
 import { feetAt, HEAD } from '../../engine';
 import { HERO, P, Move, Mv, Cloud, Sun, Streak, arc } from './parts';
 import { headOf, handR, breathe, Wx, WxKind } from './kinds';
+import { CamPath, CamModeValue, CastShadow, Light, RoomShot, Probe, VolumeDefs, applyRoomCam, autoCam, facingFrom, homeCam, keepAt, pathAt, resetRoom, rigTurn, roomCamFromCam, roomPoint, roomWorld, turnAngle, useCamMode, useVolumeId, withProbe } from '../../engine/cam';
 
 // The shot factory of yawn-sleep (from mood-swipe-long), with yawns, sleepers and the yawn ring: a shot is a set, a frame, a cast (each with a place, an act, a face and the
 // weather over the head) and a few effects. Shots that need more draw their own extra layer.
@@ -67,6 +68,8 @@ export type Spec = {
   under?: (t: number, len: number, ps: Pose[]) => React.ReactNode; // drawn after the set, before the cast
   over?: (t: number, len: number, ps: Pose[]) => React.ReactNode; // drawn after the cast, inside the camera
   top?: (t: number, len: number, ps: Pose[]) => React.ReactNode; // drawn over everything (screen space)
+  path?: { path: CamPath; t0: number }; // specs/065: the camera-first path of the scene this shot is a window of
+  cam3?: false; // specs/065: keep this shot on the old 2D camera even when the film has the 3D camera on
 };
 
 const arm = (a: number, b: number) => ({ a, b });
@@ -168,13 +171,19 @@ const place = (sp: Spec, w: Who, t: number, len: number, i: number): Pose => {
 };
 
 /** One person and the weather over them, as a depth item. */
-const personNode = (w: Who, i: number, p: Pose, t: number) => {
+type Vol = { id: string; light: Light; camYaw: number };
+const personNode = (w: Who, i: number, p: Pose, t: number, vol?: Vol | null) => {
   const out = w.wxOut !== undefined ? clamp((t - w.wxOut) / 12) : 0;
   const grow = w.wxIn !== undefined ? easeOut(clamp((t - w.wxIn) / 10)) : 1;
   const h = headOf(p);
   return (
     <g key={`p${i}`}>
-      <P look={w.look} pose={p} />
+      {vol ? (
+        <>
+          <CastShadow id={vol.id} x={p.x} feetY={feetY(p)} scale={p.scale} light={vol.light} camYaw={vol.camYaw} />
+          <P look={w.look} pose={p} shadow={0} rim={vol.id} />
+        </>
+      ) : <P look={w.look} pose={p} />}
       {w.wx && w.wx !== 'none' && out < 1 ? (
         <g transform={`translate(${easeIn(out) * 1500} ${-out * 260})`} opacity={1 - out * 0.3}>
           <Wx p={p} kind={w.wx} t={t} k={grow} seed={w.seed ?? i + 1} />
@@ -268,15 +277,108 @@ const Effects: React.FC<{ fx: Fx[]; t: number; ps: Pose[] }> = ({ fx, t, ps }) =
   </g>
 );
 
-/** Make a shot from a spec. */
-export const mk = (sp: Spec): React.FC<ShotProps> => ({ t, len, f }) => {
-  const ps = (sp.cast ?? []).map((w, i) => place(sp, w, t, len, i));
+// ======================================================================= the 3D camera (specs/065)
+// With withCam(...) in index.tsx, a shot in a room is filmed by a camera standing in the room: either the scene's
+// camera-first path (sp.path), or the automatic move (sideways and a little forward, sized by the room's depth, the
+// subject kept where the 2D framing put it). The room is drawn through the moved camera, so near things slide past
+// far ones. Without withCam (or with cam3: false) the shot is drawn exactly as before.
+type Plan = { ps: Pose[]; cam?: [number, number, number]; shot: RoomShot | null; pan: { x: number; y: number } };
+const PROBE_MODE: CamModeValue = { on: true, auto: true, volume: true, light: { az: 300, el: 40 } };
+const planShot = (sp: Spec, t: number, len: number, f: number, mode: CamModeValue): Plan => {
+  const room = sp.set.room;
+  if (room) resetRoom(room);
+  let ps = (sp.cast ?? []).map((w, i) => place(sp, w, t, len, i));
   let cam = sp.cam;
   if (!cam && sp.on) {
-    const h = headOf(ps[sp.on[0]]);
-    const sc = ps[sp.on[0]].scale;
+    const p = ps[sp.on[0]];
+    // with the 3D camera the framing follows the head the way an operator does, a little behind: the head's place
+    // averaged over 25 frames round this one, so a head slumping asleep in a few frames does not swing the frame
+    // round (camcheck cam_jump); a steady walk is followed exactly. Without it, as before.
+    let h = headOf(p);
+    if (mode.on && room && sp.cam3 !== false) {
+      const w = (sp.cast ?? [])[sp.on[0]];
+      let x = 0, y = 0, n = 0;
+      for (let k = -12; k <= 12; k += 3) {
+        const q = headOf(place(sp, w, Math.min(Math.max(t + k, 0), len - 1), len, sp.on[0]));
+        x += q.x; y += q.y; n++;
+      }
+      h = { x: x / n, y: y / n };
+    }
+    const sc = p.scale;
     cam = [h.x, h.y + (sp.on[2] ?? 60) * sc, sp.on[1] / sc];
   }
+  let shot: RoomShot | null = null;
+  let pan = { x: 0, y: 0 };
+  if (mode.on && room && sp.cam3 !== false && (sp.path || mode.auto)) {
+    const rw = roomWorld(room, { personK: sp.set.k ?? 0.5 });
+    if (sp.path) {
+      const m = roomCamFromCam(rw, pathAt(sp.path.path, sp.path.t0 + t));
+      shot = applyRoomCam(rw, m.c, m.cz, m.turn);
+    } else {
+      const si = sp.on ? sp.on[0] : 0;
+      const wOf = (w: Who | undefined) => Math.max(w?.at?.[1] ?? 0.5, w?.to?.[1] ?? 0);
+      const wS = sp.cast?.[si]?.at?.[1] ?? 0.5;
+      let iN = -1, wN = wS;
+      (sp.cast ?? []).forEach((w, i) => { if (i !== si && wOf(w) > wN + 0.05) { wN = wOf(w); iN = i; } });
+      const pS = cam ? { x: cam[0], y: cam[1] } : ps[si] ? headOf(ps[si]) : { x: 960, y: 540 };
+      // the drift's side and size are set by where things stand at the shot's first frame: a person walking past
+      // the subject must not flip the drift mid-shot (camcheck cam_jump)
+      const ps0 = (sp.cast ?? []).map((w, i) => place(sp, w, 0, len, i));
+      const x0 = sp.cam ? sp.cam[0] : ps0[si] ? headOf(ps0[si]).x : pS.x;
+      const near = iN >= 0 && ps0[iN] ? { w: wN, x: ps0[iN].x } : null;
+      const a = autoCam(rw, { zoom: cam ? cam[2] : 1, subjectW: wS, near, subjectX: x0, t, len, f });
+      shot = applyRoomCam(rw, a.c, a.cz);
+      pan = keepAt(shot, pS, wS);
+    }
+    ps = (sp.cast ?? []).map((w, i) => place(sp, w, t, len, i));
+    // people turn with the camera (US4): the author's yaw is what the home camera sees; the moved camera sees the
+    // same facing from its own place. Walkers, sleepers and fixed poses keep their drawn angle.
+    const home = homeCam(rw);
+    const cam3 = shot.cam;
+    ps = ps.map((p, i) => {
+      const w = (sp.cast ?? [])[i];
+      if (!p || !w?.at || w.base || w.xy || w.act === 'walk' || w.act === 'run' || sleepK(w, t) > 0) return p;
+      const at = roomPoint(rw, w.at[0], 1, w.at[1]);
+      const r = rigTurn(turnAngle(cam3, at, facingFrom(home, at, p.yaw ?? 0, !!p.back)));
+      return { ...p, yaw: r.yaw, back: r.back };
+    });
+  }
+  return { ps, cam, shot, pan };
+};
+
+/** What the review board and the checks see of a room shot at one frame (pure; specs/065 probe). */
+const probeOf = (sp: Spec) => (t: number, len: number, f: number, mode: CamModeValue = PROBE_MODE): Probe | null => {
+  const room = sp.set.room;
+  if (!room || sp.cam3 === false) return null;
+  const rw = roomWorld(room, { personK: sp.set.k ?? 0.5 });
+  const pl = planShot(sp, t, len, f, mode);
+  const home = homeCam(rw);
+  const base = pl.shot ? pl.shot.cam : home;
+  // the 2D framing on top (look at a point, zoom) narrows the lens and turns the aim a little
+  const fz = pl.cam ? pl.cam[2] : 1;
+  const ax = pl.cam ? pl.cam[0] - pl.pan.x : 960, ay = pl.cam ? pl.cam[1] - pl.pan.y : 540;
+  const cam3 = { ...base, fov: (2 * Math.atan(Math.tan((base.fov * Math.PI) / 360) / fz) * 180) / Math.PI,
+    yaw: base.yaw + (Math.atan2(ax - 960, rw.fpx) * 180) / Math.PI, pitch: base.pitch + (Math.atan2(540 - ay, rw.fpx) * 180) / Math.PI };
+  const cards = (sp.cast ?? []).flatMap((w, i) => {
+    if (!w.at) return [];
+    const q = (w.act === 'walk' || w.act === 'run') && w.to ? easeOut(clamp(t / Math.max(1, len)) * 0.9 + 0.1 * clamp(t / len)) : 0;
+    const u = w.to ? lerp(w.at[0], w.to[0], q) : w.at[0], ww = w.to ? lerp(w.at[1], w.to[1], q) : w.at[1];
+    const at = roomPoint(rw, u, 1, ww);
+    const p = pl.ps[i];
+    return [{ i, at, facing: facingFrom(home, at, w.yaw ?? 0, !!w.back), h: (1.7 * (w.k ?? sp.set.k ?? 0.5)) / 0.5, yaw: p?.yaw ?? 0, back: p?.back ? 1 : 0 }];
+  });
+  const lo = roomPoint(rw, 0, 1, 1), hi = roomPoint(rw, 1, 0, 0);
+  resetRoom(room);
+  return { cam: cam3, set: { kind: 'room', box: [[lo[0], 0, lo[2]], [hi[0], hi[1], hi[2]]] }, cards, subject: sp.on ? sp.on[0] : 0, room: { turn: 0 } };
+};
+
+/** Make a shot from a spec. */
+export const mk = (sp: Spec): React.FC<ShotProps> => withProbe(({ t, len, f }: ShotProps) => {
+  const mode = useCamMode();
+  const volId = useVolumeId();
+  const { ps, cam, shot, pan } = planShot(sp, t, len, f, mode);
+  const vol: Vol | null = mode.on && mode.volume ? { id: volId, light: mode.light, camYaw: shot ? shot.cam.yaw : 0 } : null;
+  const depthT = shot ? `translate(${pan.x.toFixed(2)} ${pan.y.toFixed(2)}) ${shot.T}` : '';
   // close-up life: the people framed close shift their weight and rock their heads a little (the camera keeps its
   // aim from the still pose, so the person moves inside the frame, not the frame)
   const zoomK = sp.on ? clamp((sp.on[1] - 1.3) / 1.2) : cam ? clamp((cam[2] - 1.3) / 1.0) : 0;
@@ -297,7 +399,7 @@ export const mk = (sp: Spec): React.FC<ShotProps> => ({ t, len, f }) => {
     <g>
       {sp.dof ? <g filter={`url(#blur${sp.dof})`}>{set}</g> : set}
       {sp.under ? sp.under(t, len, ps) : null}
-      {[...(sp.set.props ? sp.set.props(t, sp.v) : []), ...(sp.cast ?? []).map((w, i) => ({ y: feetY(ps[i]) + (w.behind ? -1000 : 0), node: personNode(w, i, ps[i], t) }))]
+      {[...(sp.set.props ? sp.set.props(t, sp.v) : []), ...(sp.cast ?? []).map((w, i) => ({ y: feetY(ps[i]) + (w.behind ? -1000 : 0), node: personNode(w, i, ps[i], t, vol) }))]
         .sort((a, b) => a.y - b.y)
         .map((it, i) => <React.Fragment key={i}>{it.node}</React.Fragment>)}
       {Near ? <Near t={t} id={id} v={sp.v} near /> : null}
@@ -307,14 +409,15 @@ export const mk = (sp: Spec): React.FC<ShotProps> => ({ t, len, f }) => {
   );
   return (
     <g>
-      <Move t={t} len={len} f={f} m={sp.m ?? { z: [1.02, 1.1], seed: 3 }}>
-        {cam ? <g transform={camT(cam[0], cam[1], cam[2])}>{inner}</g> : inner}
+      {vol ? <VolumeDefs id={vol.id} light={vol.light} camYaw={vol.camYaw} /> : null}
+      <Move t={t} len={len} f={f} m={depthT ? { ...(sp.m ?? { z: [1.02, 1.1], seed: 3 }), px: 0, py: 0 } : sp.m ?? { z: [1.02, 1.1], seed: 3 }}>
+        {cam ? <g transform={camT(cam[0], cam[1], cam[2])}>{depthT ? <g transform={depthT}>{inner}</g> : inner}</g> : depthT ? <g transform={depthT}>{inner}</g> : inner}
       </Move>
       <Effects fx={tints} t={t} ps={ps} />
       {sp.top ? sp.top(t, len, ps) : null}
     </g>
   );
-};
+}, probeOf(sp));
 
 /** A full-frame layer shot (a macro, a phone, a schematic) inside the calm camera. */
 export const flat = (draw: (t: number, len: number) => React.ReactNode, m: Mv = { z: [1.0, 1.06], fl: 5, seed: 7 }): React.FC<ShotProps> => ({ t, len, f }) => (

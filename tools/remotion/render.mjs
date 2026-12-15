@@ -3,7 +3,8 @@
 //   {"rm": ".../films/x/.rm", "id": "SnowedIn", "key": "<bundle hash>", "browser": "<exe or ''>",
 //    "jobs": [{"kind": "still", "frame": 120, "out": "a.png", "scale": 0.25}
 //             {"kind": "video", "from": 0, "to": 299, "out": "p.mp4", "muted": true, "keys": [67, 135]}
-//             {"kind": "audio", "out": "a.aac"}]}
+//             {"kind": "audio", "out": "a.aac"}
+//             {"kind": "camdata", "out": "camera.json"}]}   (specs/065: with id <Id>CamData)
 // Prints one JSON line per job ({"done": out, "frames": n}) and a last line {"ok": true}. GPU or not is
 // decided before, by tools/render/probe.mjs with the same browser.
 import fs from 'node:fs';
@@ -54,6 +55,25 @@ try {
         } : undefined });
       fs.renameSync(tmp, j.out);
       say({ done: j.out, frames: j.to - j.from + 1 });
+    } else if (j.kind === 'camdata') {
+      // specs/065: frame 0 of <Id>CamData logs camera.json in chunks {"camdata": i, "n": N, "part"}; join, check, write
+      const parts = new Map();
+      let n = 0;
+      const onBrowserLog = (log) => {
+        let o;
+        try { o = JSON.parse(log.text); } catch { return; }
+        if (o && typeof o.camdata === 'number' && typeof o.part === 'string') { parts.set(o.camdata, o.part); n = o.n; }
+      };
+      await renderStill({ serveUrl, composition, frame: 0, output: j.out + '.png', scale: 0.05, imageFormat: 'png',
+        onBrowserLog, timeoutInMilliseconds: 600000, puppeteerInstance: browser, ...opts });
+      fs.rmSync(j.out + '.png', { force: true });
+      const missing = [];
+      for (let i = 0; i < n; i++) if (!parts.has(i)) missing.push(i);
+      if (!n || missing.length) throw new Error(`camdata: ${n ? `chunks ${missing.join(',')} of ${n} missing` : 'no data logged'}`);
+      const text = Array.from({ length: n }, (_, i) => parts.get(i)).join('');
+      JSON.parse(text);
+      fs.writeFileSync(j.out, text);
+      say({ done: j.out, frames: 1 });
     } else if (j.kind === 'audio') {
       await renderMedia({ serveUrl, composition, codec: 'aac', outputLocation: j.out, puppeteerInstance: browser,
         overwrite: true, ...opts });
