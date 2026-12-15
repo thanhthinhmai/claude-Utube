@@ -259,5 +259,51 @@ class HelpersTest(Base):
         self.assertFalse((t / "inserts.tsx").exists())
         self.assertEqual([h["file"] for h in m["helpers"]], ["kinds.tsx"])
 
+
+class CameraNoteTest(Base):
+    """specs/065: a template whose index.tsx switches the 3D camera on says so in STYLE.md (and rewrite_md redoes it)."""
+    def test_camera_section(self):
+        line = "withCam(film, ep, { auto: true, volume: true, light: { az: 300, el: 40 } });"
+        idx = self.film / "episode" / "index.tsx"
+        TPL.save("demo", "flatcam")
+        md = self.tmp / "my-styles" / "flatcam" / "STYLE.md"
+        self.assertNotIn("Máy quay 3D", md.read_text())
+        idx.write_text(idx.read_text() + "import { withCam } from '../../engine/cam';\n" + line + "\n")
+        TPL.save("demo", "flatcam", force=True)
+        self.assertIn("## Máy quay 3D", md.read_text())
+        self.assertIn(line, md.read_text())
+        md.write_text("x")
+        TPL.rewrite_md("flatcam")
+        self.assertIn(line, md.read_text())
+
+
+import os  # noqa: E402
+import shutil  # noqa: E402
+
+
+@unittest.skipUnless((ROOT / "tools" / "remotion" / "node_modules" / "@remotion" / "renderer").is_dir() and shutil.which("node"),
+                     "Remotion not installed (sh bin/studio deps remotion)")
+class CameraTemplateReal(unittest.TestCase):
+    """SC-010: a film opened from the bright-life template has the 3D camera on and builds (types and stills)."""
+    NAME = "rmtest-cam"
+
+    def setUp(self):
+        self.d = ROOT / "films" / self.NAME
+        shutil.rmtree(self.d, ignore_errors=True)
+        self.env = {**os.environ, "STUDIO_RM_BROWSER": "", "STUDIO_RM_GL": "swangle"}
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_new_from_bright_life_has_the_camera_and_builds(self):
+        st = lambda *a: subprocess.run(["sh", str(ROOT / "bin" / "studio"), "remotion", *a], capture_output=True, text=True, env=self.env)
+        r = st("new", self.NAME, "--template", "bright-life")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex((self.d / "episode" / "index.tsx").read_text(), r"(?m)^withCam\(.*auto: true.*volume: true")
+        r = st("build", self.NAME, "--cpu")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("types: ok", r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

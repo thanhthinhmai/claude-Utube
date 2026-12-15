@@ -125,12 +125,30 @@ def _hash_files(files) -> str:
     return h.hexdigest()[:16]
 
 
-def kit_files() -> list:
-    return [f for f in KIT.rglob("*") if f.is_file() and f.suffix in (".ts", ".tsx")]
+CAM = KIT / "cam"                                       # specs/065: the 3D camera, counted only for films using it
+_USES_CAM = re.compile(r"""from\s+['"][./]*engine/cam['"]""")
 
 
-def kit_hashes() -> dict:
-    return {str(f.relative_to(KIT)): _hash_files([f]) for f in kit_files()}
+def uses_cam(doc: dict) -> bool:
+    """specs/065 research R1: does an episode/*.ts(x) of the film import '../../engine/cam'?"""
+    ep = doc["dir"] / "episode"
+    if not ep.is_dir():
+        return False
+    return any(_USES_CAM.search(f.read_text(encoding="utf-8", errors="replace"))
+               for f in ep.iterdir() if f.is_file() and f.suffix in (".ts", ".tsx"))
+
+
+def kit_files(doc: dict = None) -> list:
+    """The kit files a film's pictures depend on: all of kit/, but kit/cam/ only when the film imports it (so adding
+    the 3D camera does not change old films' kit hash and force full re-renders). Without a film: all files."""
+    files = [f for f in KIT.rglob("*") if f.is_file() and f.suffix in (".ts", ".tsx")]
+    if doc is not None and not uses_cam(doc):
+        files = [f for f in files if CAM not in f.parents]
+    return files
+
+
+def kit_hashes(doc: dict = None) -> dict:
+    return {str(f.relative_to(KIT)): _hash_files([f]) for f in kit_files(doc)}
 
 
 CORE_CODE = ("shots.tsx", "index.tsx", "parts.tsx")      # parts/index: shared; shots: one block per shot
@@ -145,7 +163,7 @@ def code_files(doc: dict) -> list:
 def hashes(doc: dict) -> dict:
     ep = doc["dir"] / "episode"
     data = [ep / f for f in FILM_FILES if f.endswith(".json") and (ep / f).is_file()]
-    return {"kit_hash": _hash_files(kit_files()), "film_hash": _hash_files(code_files(doc) + data)}
+    return {"kit_hash": _hash_files(kit_files(doc)), "film_hash": _hash_files(code_files(doc) + data)}
 
 
 _TOP = re.compile(r"^[A-Za-z@]", re.M)

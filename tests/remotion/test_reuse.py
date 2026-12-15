@@ -254,6 +254,35 @@ class SoundCacheTest(Base):
         self.assertEqual((COUNT["audio"], rec["sound"], rec["audio_key"]), (1, "rendered", None))
 
 
+class SilentFilmTest(unittest.TestCase):
+    """specs/065: a film with no sound file and no <Audio> gets its silent track from ffmpeg, not from the browser (a
+    heavy 3D-camera film timed out there)."""
+    def setUp(self):
+        self.ctx = FakeEngine()
+        self.tmp = self.ctx.__enter__()
+        self.d = make_film(self.tmp)
+        self.doc = F.load(self.d)
+
+    def tearDown(self):
+        self.ctx.__exit__()
+
+    def test_no_audio_job_and_the_track_is_kept(self):
+        lines = []
+        fixer.render(self.doc, log=lines.append)
+        self.assertEqual(COUNT["audio"], 0)
+        self.assertTrue(any(l.startswith("sound: silent") for l in lines), lines)
+        self.assertTrue(splice.has_audio(F.raw(self.doc)))
+        rec = fixer.fix(self.doc, ["S1"], log=quiet)
+        self.assertEqual((COUNT["audio"], rec["sound"]), (0, "reused"))
+
+    def test_sound_in_shot_still_goes_to_the_browser(self):
+        p = self.d / "episode" / "shots.tsx"
+        p.write_text(p.read_text().replace("export const S1: React.FC = () => <g />;",
+                                           "export const S1: React.FC = () => <Audio src='x' />;"))
+        rec = fixer.render(F.load(self.d), log=quiet)
+        self.assertEqual((COUNT["audio"], rec["audio_key"]), (1, None))
+
+
 class CounterTest(Base):
     """T022: the monthly render count holds the frames really drawn."""
     def count(self):

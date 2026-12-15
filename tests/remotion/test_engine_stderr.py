@@ -36,7 +36,7 @@ class StderrDrainTest(unittest.TestCase):
         doc = {"dir": self.tmp, "slug": "x"}
         with mock.patch.object(engine, "HERE", self.tmp), mock.patch.object(engine, "deps_ok", lambda: None), \
                 mock.patch.object(engine.stage, "build", lambda d, s: self.tmp), \
-                mock.patch.object(engine, "F", mock.Mock(hashes=lambda d: {"kit_hash": "a", "film_hash": "b"}, RmError=F.RmError)):
+                mock.patch.object(engine, "F", mock.Mock(hashes=lambda d: {"kit_hash": "a", "film_hash": "b"}, uses_cam=lambda d: False, RmError=F.RmError)):
             out = {}
             t = threading.Thread(target=lambda: out.update(r=self._call(doc)), daemon=True)
             t.start()

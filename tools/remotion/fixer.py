@@ -113,19 +113,40 @@ def keep_sound(doc: dict, key: str, made: Path) -> Path:
     return c
 
 
+def silent(doc: dict) -> bool:
+    """No sound file in the timeline and no <Audio> in the film's code: the composition plays nothing."""
+    a = doc["timeline"].get("audio") or {}
+    return F.audio_cacheable(doc) and not any(a.get(k) for k in ("voice", "sfx", "music"))
+
+
+def silence(doc: dict, out: Path) -> None:
+    """A silent track as long as the film, in the format the browser gives (AAC, 48 kHz, stereo)."""
+    tl = doc["timeline"]
+    secs = tl["total"] / (tl.get("fps") or doc.get("fps") or 30)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", f"{secs:.6f}",
+                    "-c:a", "aac", "-b:a", "128k", str(out)], check=True)
+
+
 def sound(doc: dict, br: dict, out: Path, log=print) -> tuple:
     """(file, "reused" | "rendered", key): the film's sound, from out/.cache/ when its inputs did not change
-    (specs/050 FR-006–FR-008). Not sure (no key) → always made again."""
+    (specs/050 FR-006–FR-008). Not sure (no key) → always made again. A silent film skips the browser (specs/065): it
+    has nothing to collect there, and the pass mounts every frame in several tabs at once, which a heavy 3D-camera
+    film could not do (paper-plane: one frame over 28 s)."""
     key = F.audio_key(doc)
     hit = cached_sound(doc, key)
     if hit:
         log(f"sound: reused (key {key})")
         return hit, "reused", key
     t0 = time.time()
-    engine.run(doc, [{"kind": "audio", "out": str(out)}], br)
+    if silent(doc):
+        silence(doc, out)
+        how = "silent"
+    else:
+        engine.run(doc, [{"kind": "audio", "out": str(out)}], br)
+        how = "rendered"
     if key:
         keep_sound(doc, key, out)
-    log(f"sound: rendered (key {key or 'none: not cacheable'}, {time.time() - t0:.0f} s)")
+    log(f"sound: {how} (key {key or 'none: not cacheable'}, {time.time() - t0:.0f} s)")
     return out, "rendered", key
 
 
@@ -205,7 +226,7 @@ def render(doc: dict, fresh: bool = False, scale: float = 1, log=print) -> dict:
     old_gen = F.build_record(doc).get("frames_gen") or 0
     rec = {"kind": "render", "at": time.strftime("%Y-%m-%dT%H:%M:%S"), **h, "total": tl["total"], "shots": [],
            "renderer": "software" if br["renderer"] == "software" else "gpu", "frames_ok": True, "black": black,
-           "shot_hashes": F.shot_hashes(doc), "kit_files": F.kit_hashes(),
+           "shot_hashes": F.shot_hashes(doc), "kit_files": F.kit_hashes(doc),
            "reuse_key": F.reuse_key(doc), "segments_key": F.segments_key(doc), "scale": scale,
            "audio_key": akey, "sound": state, "reused": 0, "drawn": "all", "why_full": why, "frames_gen": old_gen + 1,
            "prev": str(raw.parent / ".prev" / raw.name) if (raw.parent / ".prev" / raw.name).is_file() else None}

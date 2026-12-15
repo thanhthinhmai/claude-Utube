@@ -1,4 +1,4 @@
-"""sh bin/studio remotion new|status|build|render|fix|uses|wi … (specs/044 contracts/cli.md).
+"""sh bin/studio remotion new|status|build|render|fix|uses|wi|camcheck|camboard … (specs/044, 065 contracts/cli.md).
 Exit: 0 ok · 1 check failed · 2 bad input · 3 software where a GPU is needed · 4 missing deps · 5 waiting for a review point.
 """
 import argparse
@@ -16,6 +16,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 
 import blankcheck  # noqa: E402
+import camcheck as CC  # noqa: E402
 import counter  # noqa: E402
 import engine  # noqa: E402
 import film as F  # noqa: E402
@@ -40,6 +41,100 @@ def load(name: str) -> dict:
     doc = F.load(d)
     say(f"film: {d}")
     return doc
+
+
+def camera_data(doc: dict) -> dict:
+    """specs/065: out/camera.json (contracts/camera-json.md), made by <Id>CamData, reused while the code is the same."""
+    h = F.hashes(doc)
+    out = F.out_dir(doc) / "camera.json"
+    try:
+        data = json.loads(out.read_text(encoding="utf-8"))
+        if data.get("film_hash") == h["film_hash"] and data.get("kit_hash") == h["kit_hash"]:
+            return data
+    except (OSError, ValueError):
+        pass
+    engine.run(doc, [{"kind": "camdata", "out": str(out)}], comp=engine.comp_id(doc) + "CamData")
+    data = json.loads(out.read_text(encoding="utf-8"))
+    data = {"film": doc["slug"], "film_hash": h["film_hash"], "kit_hash": h["kit_hash"], **data}
+    out.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    return data
+
+
+def cmd_camcheck(a) -> int:
+    """specs/065 US2: the 3D camera's rules on the probes and the frame edges; .check/camera.json; exit 0/1/2."""
+    doc = load(a.film)
+    d = doc["dir"]
+    if not CC.has_cam(d):
+        raise F.RmError("bad", "this film has no 3D camera (withCam in index.tsx)")
+    want = {s for s in (a.shots or "").split(",") if s} or None
+    if want:
+        F.ranges(doc, want)                                   # unknown shots: exit 2
+    data = camera_data(doc)
+    frames = [r for r in data.get("frames") or [] if not want or r["shot"] in want]
+    issues = CC.check_probes({**data, "frames": frames})
+    # the edge rule: first, middle and last frame of each 3D-camera shot, drawn on the key colour (<Id>CamEdge)
+    pick = CC.edge_frames(data, want)
+    segs = doc["timeline"]["segments"]
+    shot_of = lambda f: next((s["shot"] for s in segs if s["a"] <= f < s["b"]), segs[-1]["shot"])  # noqa: E731
+    rgb = []
+    if pick:
+        st = d / ".check" / "camedge"
+        shutil.rmtree(st, ignore_errors=True)
+        st.mkdir(parents=True)
+        engine.run(doc, [{"kind": "still", "frame": f, "out": str(st / f"f{f:05d}.png"), "scale": 0.5} for f in pick],
+                   comp=engine.comp_id(doc) + "CamEdge")
+        rgb = [(f, CC.read_rgb(st / f"f{f:05d}.png")) for f in pick]
+    edge_issues, edge = CC.check_edges(rgb, CC.EDGE_KEY, shot_of)
+    issues += edge_issues
+    from filmcheck import tiers
+    exc = {(e.get("shot"), e.get("rule")): e for e in tiers.load_exceptions(d)}
+    for i in issues:
+        e = exc.get((i["shot"], i["rule"]))
+        i["excepted"] = {"reason": e["reason"], "at": e.get("at")} if e else None
+    ok = all(i["excepted"] for i in issues)
+    res = {"ok": ok, "film_hash": data.get("film_hash"), "frames_checked": len(frames), "shots": sorted(want) if want else None,
+           "rules": issues, "edge": edge}
+    (d / ".check").mkdir(exist_ok=True)
+    (d / ".check" / "camera.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.json:
+        print(json.dumps(res, ensure_ascii=False))
+    else:
+        for i in issues:
+            tag = "~" if i["excepted"] else "✗"
+            say(f"{tag} {i['shot']} {i['rule']} {i['detail']} at frame {i['frame']} — {i['fix']}"
+                + (f" (excepted: {i['excepted']['reason']})" if i["excepted"] else ""))
+        n_sh = len({r["shot"] for r in frames})
+        say(f"{'✓' if ok else '✗'} camcheck: {len(frames)} frames in {n_sh} shot(s), {sum(1 for i in issues if not i['excepted'])} problem(s)"
+            f"; edge band worst {max(edge.values()) if edge else 0:.1f} %")
+    return 0 if ok else 1
+
+
+def cmd_camboard(a) -> int:
+    """specs/065 US3: the camera board (<Id>Cam) on the GPU: out/camboard.mp4, or one PNG per shot at its key frame."""
+    doc = load(a.film)
+    if not CC.has_cam(doc["dir"]):
+        raise F.RmError("bad", "this film has no 3D camera (withCam in index.tsx)")
+    out = F.out_dir(doc)
+    comp = engine.comp_id(doc) + "Cam"
+    t0 = time.time()
+    if a.stills:
+        info = {s["id"]: s for s in doc["timeline"].get("shots") or []}
+        rows = F.ranges(doc, a.stills.split(","))
+        st = out / "camboard"
+        jobs = [{"kind": "still", "frame": a0 + min(b0 - a0 - 1, (info.get(s) or {}).get("key", (b0 - a0) // 2)),
+                 "out": str(st / f"{s}.png"), "scale": a.scale} for s, a0, b0 in rows]
+        engine.run(doc, jobs, comp=comp)
+        say(f"✓ {len(jobs)} board stills in {st} ({time.time() - t0:.0f} s)")
+        return 0
+    total = doc["timeline"]["total"]
+    f0 = max(0, a.frm or 0)
+    f1 = min(total - 1, a.to if a.to is not None else total - 1)
+    if f1 < f0:
+        raise F.RmError("bad", f"--from {f0} is after --to {f1}")
+    dst = out / "camboard.mp4"
+    engine.run(doc, [{"kind": "video", "from": f0, "to": f1, "out": str(dst), "muted": True, "scale": a.scale}], comp=comp)
+    say(f"✓ camera board: {dst} ({f1 - f0 + 1} frames, {time.time() - t0:.0f} s)")
+    return 0
 
 
 # ------------------------------------------------------------------ new
@@ -98,7 +193,7 @@ def cmd_new(a) -> int:
 # ------------------------------------------------------------------ status
 def _changed_kit_shots(doc: dict, rec: dict) -> dict:
     old = rec.get("kit_files") or {}
-    now = F.kit_hashes()
+    now = F.kit_hashes(doc)
     changed = [f for f in now if old.get(f) != now[f]] + [f for f in old if f not in now]
     if not changed or not old:
         return {}
@@ -562,11 +657,15 @@ def main(argv=None) -> int:
     p = sub.add_parser("frames"); p.add_argument("film"); p.add_argument("job")
     p = sub.add_parser("state"); p.add_argument("film")
     p = sub.add_parser("wi"); p.add_argument("film"); p.add_argument("script"); p.add_argument("args", nargs=argparse.REMAINDER)
+    p = sub.add_parser("camcheck"); p.add_argument("film"); p.add_argument("--shots"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("camboard"); p.add_argument("film"); p.add_argument("--from", dest="frm", type=int)
+    p.add_argument("--to", type=int); p.add_argument("--stills"); p.add_argument("--scale", type=float, default=1.0)
     a = ap.parse_args(argv)
     try:
         return {"new": cmd_new, "status": cmd_status, "build": cmd_build, "render": cmd_render, "fix": cmd_fix,
                 "uses": cmd_uses, "wi": cmd_wi, "frames": cmd_frames, "selfcheck": cmd_selfcheck,
-                "holds": cmd_holds, "state": cmd_state, "template": cmd_template}[a.cmd](a)
+                "holds": cmd_holds, "state": cmd_state, "template": cmd_template, "camcheck": cmd_camcheck,
+                "camboard": cmd_camboard}[a.cmd](a)
     except F.RmError as e:
         print(f"✗ {e.message}", file=sys.stderr)
         return e.exit

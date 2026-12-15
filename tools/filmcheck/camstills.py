@@ -72,8 +72,8 @@ def draw(base, opt: dict):
     crop, end = windows(opt, *base.size)
     img = base.crop(tuple(round(x) for x in crop)).resize(SIZE)
     dr = ImageDraw.Draw(img)
-    x0, y0, x1, y1 = (max(1, min(SIZE[0] - 2, end[0])), max(1, min(SIZE[1] - 2, end[1])),
-                      max(1, min(SIZE[0] - 2, end[2])), max(1, min(SIZE[1] - 2, end[3])))
+    x0, x1 = sorted(max(1, min(SIZE[0] - 2, v)) for v in (end[0], end[2]))   # a pull past -100 % flips the box
+    y0, y1 = sorted(max(1, min(SIZE[1] - 2, v)) for v in (end[1], end[3]))
     dr.rectangle((x0, y0, x1, y1), outline=BOX, width=2)
     return img
 

@@ -49,6 +49,17 @@ Máy quay, kiểu shot, cảnh chèn của phim gốc (`episode/`), chép nguyê
 | `scene.tsx` | `Act`, `Who`, `Fx`, `SetFC`, `Prop`, `SetDef`, `Spec`, `actPose`, `yawnK`, `sleepK`, `YawnMouth`, `Zz`, `YawnRing`, `mk`, `flat`, `Cloud`, `Glow`, `HERO`, `Sun`, `backOut`, `basePose`, `clamp`, `easeOut`, `handR`, `lerp` |
 | `sets.tsx` | `DORN`, `MUM`, `GRAN`, `BUILDER`, `CLIENT`, `THIEF`, `TALKER`, `BusExt`, `Cab`, `Mirror`, `Speedo`, `Calendar`, `Clock`, `PhoneVideo`, `Card`, `CINEMA`, `Cinema`, `cinemaSeats`, `cinemaSeat`, `Audience`, `SITE`, `Site`, `Jackhammer`, `Yard`, `Dog`, `BusStop`, `FloorShadow`, `easeIn` |
 
+## Máy quay 3D (specs/065)
+
+Phim mới mở từ template này có máy quay 3D bật sẵn: phòng được quay bằng một máy đứng trong phòng (đi ngang, tiến nhẹ, êm), người xoay theo máy, có bóng đổ trên sàn và mặt sáng, mặt tối theo đèn chính của bối cảnh. Dòng trong `episode/index.tsx`:
+
+```tsx
+withCam(yawnSleep, ep, { auto: true, volume: true, light: { az: 300, el: 40 } });
+```
+
+- `auto: false` tắt máy tự động (shot chỉ đi theo đường máy cảnh viết riêng ở `path` của shot); `volume: false` tắt khối và bóng; xoá cả dòng thì về máy 2D cũ, hình ra y hệt trước.
+- Duyệt máy: `sh bin/studio remotion camboard <phim>` (bảng 4 ô) và `remotion camcheck <phim>` (máy trong tường, viền trống, đi lùi, giật, lượn quá 30° quanh người, phòng xoay quá giới hạn).
+
 ## Thiết lập
 
 - Giọng: ? eleven_multilingual_v2 `Jdyb0NPCE9xjprj8JvP0`

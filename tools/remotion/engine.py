@@ -66,6 +66,15 @@ def comp_id(doc: dict) -> str:
         raise F.RmError("bad", "episode/episode.json needs an id (the composition name, e.g. SnowedIn)")
 
 
+def bundle_key(doc: dict, h: dict) -> str:
+    """The bundle cache key. specs/065: for films with the 3D camera the root (which registers <Id>Cam and
+    <Id>CamData) counts too, so a root change rebundles them; old films keep their key."""
+    key = h["kit_hash"] + h["film_hash"]
+    if F.uses_cam(doc):
+        key += F._hash_files(sorted((HERE / "root").glob("*.ts*")))[:8]
+    return key
+
+
 def run(doc: dict, jobs: list, br: dict = None, on_line=None, comp: str = None) -> list:
     """Render jobs (see render.mjs) through the film's stage; comp picks another composition (<Id>Board). Returns the
     done lines."""
@@ -73,7 +82,7 @@ def run(doc: dict, jobs: list, br: dict = None, on_line=None, comp: str = None) 
     rm = stage.build(doc["dir"], doc["slug"])
     br = br or browser()
     h = F.hashes(doc)
-    req = {"rm": str(rm), "id": comp or comp_id(doc), "key": h["kit_hash"] + h["film_hash"], "browser": br["browser"],
+    req = {"rm": str(rm), "id": comp or comp_id(doc), "key": bundle_key(doc, h), "browser": br["browser"],
            "gl": br["gl"], "jobs": jobs}
     p = subprocess.Popen(["node", str(HERE / "render.mjs"), json.dumps(req)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          text=True, cwd=rm)
