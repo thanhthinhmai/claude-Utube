@@ -25,6 +25,27 @@ def deps_ok() -> None:
         raise F.RmError("deps", "Remotion is not installed. Run: sh bin/studio deps remotion")
 
 
+DEFAULT_WORKERS = 3     # specs/069: video parts drawn at once, each by its own browser (research.md: 3 ≈ 1.9×)
+MAX_WORKERS = 6
+_STAGE = threading.Lock()
+
+
+def workers() -> int:
+    """Browsers drawing video parts at once: STUDIO_RM_WORKERS, else .studio/config.json → render_workers, else
+    DEFAULT_WORKERS; 1..MAX_WORKERS. (Tabs in one browser share its GPU process and gave no speed: research.md.)"""
+    v = os.environ.get("STUDIO_RM_WORKERS")
+    if not v:
+        try:
+            v = json.loads((ROOT / ".studio" / "config.json").read_text()).get("render_workers")
+        except (OSError, ValueError):
+            v = None
+    try:
+        n = int(v) if v not in (None, "") else DEFAULT_WORKERS
+    except (TypeError, ValueError):
+        n = DEFAULT_WORKERS
+    return max(1, min(MAX_WORKERS, n))
+
+
 def software_allowed() -> bool:
     if os.environ.get("STUDIO_ONLINE") == "1" or (os.environ.get("STUDIO_MODE") == "online" and os.environ.get("RUNNER") != "local"):
         return True
@@ -79,7 +100,8 @@ def run(doc: dict, jobs: list, br: dict = None, on_line=None, comp: str = None) 
     """Render jobs (see render.mjs) through the film's stage; comp picks another composition (<Id>Board). Returns the
     done lines."""
     deps_ok()
-    rm = stage.build(doc["dir"], doc["slug"])
+    with _STAGE:                                       # specs/069: parallel runs share one stage
+        rm = stage.build(doc["dir"], doc["slug"])
     br = br or browser()
     h = F.hashes(doc)
     req = {"rm": str(rm), "id": comp or comp_id(doc), "key": bundle_key(doc, h), "browser": br["browser"],
@@ -106,6 +128,38 @@ def run(doc: dict, jobs: list, br: dict = None, on_line=None, comp: str = None) 
     if rc != 0:
         tail = [x.rstrip() for x in tail_err if x.strip() and not x.startswith("Node.js v")][-8:] or ["?"]
         raise F.RmError("check", "render failed:\n  " + "\n  ".join(x[:300] for x in tail))
+    return done
+
+
+def run_parallel(doc: dict, groups: list, br: dict = None, on_line=None, n: int = None) -> list:
+    """specs/069: render job groups at once, each group in its own node + browser (its own GPU process), at most
+    n (default workers()) at a time. The bundle is made first, alone, so the runs never race to write it. The first
+    error is raised after every started group has ended. Returns the done lines."""
+    groups = [g for g in groups if g]
+    n = min(n or workers(), len(groups)) if groups else 1
+    if n <= 1:
+        return [o for g in groups for o in run(doc, g, br, on_line)]
+    br = br or browser()
+    run(doc, [], br)                                   # bundle once (render.mjs with no jobs only bundles and opens)
+    lock, done, errs = threading.Lock(), [], []
+
+    def line(o):
+        with lock:
+            done.append(o)
+            if on_line:
+                on_line(o)
+
+    def one(g):
+        try:
+            run(doc, g, br, line)
+        except Exception as e:                          # noqa: BLE001 — kept and raised after the others end
+            errs.append(e)
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(n) as ex:
+        list(ex.map(one, groups))
+    if errs:
+        raise errs[0]
     return done
 
 

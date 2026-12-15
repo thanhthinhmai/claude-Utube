@@ -577,23 +577,24 @@ def cmd_selfcheck(a) -> int:
     if not SC.is_whatif(doc):
         say("not a What If film (film.json has no \"method\": \"whatif\"): no self-check gate")
         return 0
+    now = SC.sigs(doc)                                 # specs/069: one signature pass per command
     if a.init:
-        todo = SC.init(doc)
+        todo = SC.init(doc, now=now)
         say(f"self-check file: {SC.path(doc)}")
     for s, rest in a.set or []:
         point, _, value = rest.partition("=")
         note = ""
         if " " in value:
             value, note = value.split(" ", 1)
-        SC.set_point(doc, s, point, value, note.strip())
+        SC.set_point(doc, s, point, value, note.strip(), now=now)
     if a.pass_:
         want = a.pass_.split(",")
         cids = [x for x in want if L.CID.fullmatch(x)]
         if cids:                                       # specs/049: --pass C03 passes every shot of chapter C03
             want = [x for x in want if x not in cids] + L.chapter_shots(doc, cids)
-        SC.pass_all(doc, want)
+        SC.pass_all(doc, want, now=now)
     only = L.chapter_shots(doc, [a.chapter]) if a.chapter else None
-    rows = SC.status(doc, only)
+    rows = SC.status(doc, only, now=now)
     if a.json:
         print(json.dumps([{"shot": s, "state": st, "points": p, "notes": n} for s, st, p, n in rows], ensure_ascii=False))
     else:

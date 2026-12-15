@@ -58,9 +58,9 @@ def save(doc: dict, d: dict) -> None:
     path(doc).write_text(json.dumps(d, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def init(doc: dict, by: str = "claude") -> list:
+def init(doc: dict, by: str = "claude", now: dict = None) -> list:
     """Keep the shots whose sig still matches; a new or changed shot gets 11 empty points. Returns the shots to check."""
-    d, now = load(doc), sigs(doc)
+    d, now = load(doc), now or sigs(doc)
     shots, todo = {}, []
     for s, sig in now.items():
         old = d["shots"].get(s)
@@ -90,9 +90,9 @@ def state(entry, sig: str) -> tuple:
     return "pass", []
 
 
-def status(doc: dict, shots=None) -> list:
+def status(doc: dict, shots=None, now: dict = None) -> list:
     """[(shot, state, points, notes)] for these shots (default: all)."""
-    d, now = load(doc), sigs(doc)
+    d, now = load(doc), now or sigs(doc)
     out = []
     for s in shots or list(now):
         if s not in now:
@@ -103,8 +103,7 @@ def status(doc: dict, shots=None) -> list:
     return out
 
 
-def _entry(doc: dict, d: dict, s: str) -> dict:
-    now = sigs(doc)
+def _entry(doc: dict, d: dict, s: str, now: dict) -> dict:
     if s not in now:
         raise F.RmError("bad", f"no shot {s} in the timeline")
     e = d["shots"].get(s)
@@ -113,13 +112,13 @@ def _entry(doc: dict, d: dict, s: str) -> dict:
     return e
 
 
-def set_point(doc: dict, s: str, point: str, value: str, note: str = "", by: str = "claude") -> None:
+def set_point(doc: dict, s: str, point: str, value: str, note: str = "", by: str = "claude", now: dict = None) -> None:
     if point not in POINTS:
         raise F.RmError("bad", f"no point {point!r}; points: {', '.join(POINTS)}")
     if value not in ("pass", "fail"):
         raise F.RmError("bad", "value: pass or fail")
     d = load(doc)
-    e = _entry(doc, d, s)
+    e = _entry(doc, d, s, now or sigs(doc))
     e["points"][point] = value
     if note:
         e.setdefault("notes", {})[point] = note
@@ -129,11 +128,12 @@ def set_point(doc: dict, s: str, point: str, value: str, note: str = "", by: str
     save(doc, d)
 
 
-def pass_all(doc: dict, shots, by: str = "claude") -> None:
-    d = load(doc)
-    want = list(sigs(doc)) if shots == ["all"] else shots
+def pass_all(doc: dict, shots, by: str = "claude", now: dict = None) -> None:
+    """Signatures are computed once for the whole list (specs/069: once per shot took hours on long films)."""
+    d, now = load(doc), now or sigs(doc)
+    want = list(now) if shots == ["all"] else shots
     for s in want:
-        e = _entry(doc, d, s)
+        e = _entry(doc, d, s, now)
         e["points"] = {k: "pass" for k in POINTS}
         e["notes"] = {}
         e["at"], e["by"] = time.strftime("%Y-%m-%dT%H:%M:%S"), by
