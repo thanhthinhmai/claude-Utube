@@ -207,12 +207,17 @@ def render(doc: dict, fresh: bool = False, scale: float = 1, log=print) -> dict:
     work.mkdir(parents=True, exist_ok=True)
     plan = parts(doc)
     todo = [(i, a, b, k) for i, (a, b, k) in enumerate(plan) if not _part_ok(work / f"p{i:04d}.mp4", b - a)]
-    log(f"render: {len(plan)} parts, {len(todo)} to draw, renderer {br['renderer']} (full: {why})")
-    t0 = time.time()
-    for i, a, b, k in todo:
-        engine.run(doc, [{"kind": "video", "from": a, "to": b - 1, "out": str(work / f"p{i:04d}.mp4"), "muted": True,
-                          "keys": k, "scale": scale}], br)
-        log(f"  part {i + 1}/{len(plan)} frames {a}–{b - 1} ({time.time() - t0:.0f} s)")
+    log(f"render: {len(plan)} parts, {len(todo)} to draw, renderer {br['renderer']}, workers {engine.workers()} (full: {why})")
+    t0, n_done, name = time.time(), [0], {str(work / f"p{i:04d}.mp4"): (i, a, b) for i, a, b, _ in todo}
+
+    def part_done(o):
+        n_done[0] += 1
+        i, a, b = name.get(o["done"], (-1, 0, 0))
+        log(f"  part {i + 1}/{len(plan)} frames {a}–{b - 1} ({time.time() - t0:.0f} s, {n_done[0]}/{len(todo)} done)")
+
+    # specs/069: parts drawn at once, each by its own browser; a part gets its final name only when whole
+    engine.run_parallel(doc, [[{"kind": "video", "from": a, "to": b - 1, "out": str(work / f"p{i:04d}.mp4"), "muted": True,
+                                "keys": k, "scale": scale}] for i, a, b, k in todo], br, on_line=part_done)
     video = work / "video.mp4"
     _concat([work / f"p{i:04d}.mp4" for i in range(len(plan))], video)
     check_frames(video, tl["total"])
@@ -267,6 +272,17 @@ def changed_shots(doc: dict) -> list:
     return [s for s in F.shots(doc) if s in now and old.get(s) != now[s]]
 
 
+def split_jobs(jobs: list, n: int) -> list:
+    """specs/069: jobs in n groups of about equal frames (longest first onto the lightest group), one browser each."""
+    n = max(1, min(n, len(jobs)))
+    groups, load = [[] for _ in range(n)], [0] * n
+    for j in sorted(jobs, key=lambda j: j["from"] - j["to"]):
+        k = load.index(min(load))
+        groups[k].append(j)
+        load[k] += j["to"] - j["from"] + 1
+    return [g for g in groups if g]
+
+
 def fix(doc: dict, wanted: list, log=print) -> dict:
     tl, raw = doc["timeline"], F.raw(doc)
     if not raw.is_file():
@@ -281,8 +297,10 @@ def fix(doc: dict, wanted: list, log=print) -> dict:
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
     t0 = time.time()
+    log(f"fix: {len(rows)} shots, renderer {br['renderer']}, workers {engine.workers()}")
     jobs = [{"kind": "video", "from": a, "to": b - 1, "out": str(work / f"{s}.mp4"), "muted": True} for s, a, b in rows]
-    engine.run(doc, jobs, br, on_line=lambda o: log(f"  {Path(o['done']).stem}: {o['frames']} frames ({time.time() - t0:.0f} s)"))
+    engine.run_parallel(doc, split_jobs(jobs, engine.workers()), br,
+                        on_line=lambda o: log(f"  {Path(o['done']).stem}: {o['frames']} frames ({time.time() - t0:.0f} s)"))
     marks = F.marks(doc)
     pieces = {s: (work / f"{s}.mp4", 0) for s, _, _ in rows}
     spliced = work / "spliced.mp4"

@@ -779,6 +779,20 @@ def cmd_model(a) -> int:
     return 0
 
 
+def cmd_render_workers(a) -> int:
+    """specs/069: config render-workers [<n>]; no value prints the number in use."""
+    if a.value is not None:
+        try:
+            editor.set_render_workers(a.value)
+        except ValueError as e:
+            print(f"✗ {e}", file=sys.stderr)
+            return 2
+    v = os.environ.get("STUDIO_RM_WORKERS")
+    n = editor.read_config().get("render_workers")
+    print(f"render workers: {v} (STUDIO_RM_WORKERS)" if v else f"render workers: {n}" if n else "render workers: default (tools/remotion/engine.DEFAULT_WORKERS)")
+    return 0
+
+
 def cmd_render_setting(a) -> int:
     editor.set_render_setting(a.value)
     print(f"✓ render: {a.value}" + (" (GPU when the machine can)" if a.value == "auto" else " (software only)"))
@@ -2667,11 +2681,13 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("value", nargs="?")
     s = c.add_parser("render", help="auto: GPU when the machine can (specs/019); software: never the GPU")
     s.add_argument("value", choices=list(editor.RENDER_SETTINGS))
+    s = c.add_parser("render-workers", help="browsers drawing Remotion parts at once, 1..6 (specs/069); no value prints it")
+    s.add_argument("value", nargs="?", type=int)
     return p
 
 
 COMMANDS = {("script", "check"): cmd_check, ("script", "review"): cmd_review, ("script", "status"): cmd_status,
-            ("script", "skip"): cmd_skip, ("web", "fetch"): cmd_fetch, ("config", "model"): cmd_model, ("config", "render"): cmd_render_setting,
+            ("script", "skip"): cmd_skip, ("web", "fetch"): cmd_fetch, ("config", "model"): cmd_model, ("config", "render"): cmd_render_setting, ("config", "render-workers"): cmd_render_workers,
             ("qc", "qc"): cmd_qc, ("publish", "publish"): cmd_publish,
             ("qc-plan", "qc-plan"): cmd_qc_plan, ("render-gate", "render-gate"): cmd_render_gate,
             ("qc-shots", "qc-shots"): cmd_qc_shots, ("qc-accept-style", "qc-accept-style"): cmd_qc_accept_style,

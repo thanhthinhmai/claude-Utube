@@ -38,6 +38,17 @@ def set_render_setting(value: str) -> None:
     p.write_text(json.dumps(data, indent=1), encoding="utf-8")
 
 
+def set_render_workers(n: int) -> None:
+    """specs/069: browsers drawing Remotion video parts at once (1..6; read by tools/remotion/engine.workers)."""
+    if not 1 <= int(n) <= 6:
+        raise ValueError("render-workers must be 1..6")
+    p = config_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    data = read_config()
+    data["render_workers"] = int(n)
+    p.write_text(json.dumps(data, indent=1), encoding="utf-8")
+
+
 def render_setting() -> str:
     v = read_config().get("render") or "auto"
     return v if v in RENDER_SETTINGS else "auto"
