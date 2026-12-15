@@ -254,6 +254,7 @@ def agree(ast5, clap1):
 
 
 # ---------------------------------------------------------------- one video
+SEP_SEED = 37                   # fixed shift of the separation (specs/066): reruns agree
 BATCH = 16                      # clips per model call (CPU: batching is ~1.5–2× faster than one by one)
 
 
@@ -503,8 +504,14 @@ def _emb(x):
     return x.pooler_output if hasattr(x, "pooler_output") else x
 
 
+def _to(batch, dev):
+    """A processor's output (dict of tensors) on the device."""
+    return {k: (v.to(dev) if hasattr(v, "to") else v) for k, v in batch.items()}
+
+
 class Models:
-    """htdemucs + AST + CLAP on CPU. Imports torch only here; MissingDeps when `deps sound` is not installed."""
+    """htdemucs + AST + CLAP on the GPU when `deps gpu-learn` is installed and one is free, else on the CPU (specs/066).
+    Imports torch only here; MissingDeps when `deps sound` is not installed."""
 
     def __init__(self):
         try:
@@ -515,6 +522,24 @@ class Models:
             raise MissingDeps(str(e))
         self._sep = self._a = self._c = None
         self._text = None
+        from .device import torch_device
+        self.dev = torch_device()
+
+    def _run(self, fn):
+        """fn(dev) on the chosen device; a CUDA failure moves every model to the CPU and runs it again."""
+        try:
+            return fn(self.dev)
+        except RuntimeError as e:
+            if self.dev == "cpu":
+                raise
+            from .device import fallback
+            self.dev = fallback(e)
+            for m in (self._sep, self._a and self._a[1], self._c and self._c[1]):
+                if m is not None:
+                    m.to("cpu")
+            if self._text is not None:
+                self._text = (self._text[0], self._text[1].cpu())
+            return fn("cpu")
 
     def separate(self, path) -> tuple:
         """({"fx", "vocals", "mix"} at 16 kHz, {"fx", "vocals"} at 48 kHz), mono."""
@@ -528,8 +553,18 @@ class Models:
         x = torch.from_numpy(wav.T.copy())
         ref = x.mean(0)
         x = (x - ref.mean()) / (ref.std() + 1e-8)
-        with torch.no_grad():
-            out = apply_model(m, x[None], device="cpu", split=True, overlap=0.25, progress=False)[0]
+        def run(dev):
+            # apply_model shifts the input by a random amount (shifts=1): seed it so a rerun, on the CPU or the GPU,
+            # gives the same layers (specs/066); the caller's random state is put back
+            import random
+            state = random.getstate()
+            random.seed(SEP_SEED)
+            try:
+                with torch.no_grad():
+                    return apply_model(m, x[None], device=dev, split=True, overlap=0.25, progress=False)[0].cpu()
+            finally:
+                random.setstate(state)
+        out = self._run(run)
         out = out * (ref.std() + 1e-8) + ref.mean()
         st = {n: out[i].mean(0).numpy() for i, n in enumerate(m.sources)}
         fx = st["drums"] + st["bass"] + st["other"]          # everything but the voice
@@ -543,12 +578,16 @@ class Models:
         from transformers import ASTFeatureExtractor, ASTForAudioClassification
         if self._a is None:
             self._a = (ASTFeatureExtractor.from_pretrained(MODELS["ast"]),
-                       ASTForAudioClassification.from_pretrained(MODELS["ast"]).eval())
+                       ASTForAudioClassification.from_pretrained(MODELS["ast"]).eval().to(self.dev))
         fe, m = self._a
         if sr != 16000:
             clip = _ffmpeg(clip, 16000, 1, sr)
-        with torch.no_grad():
-            p = torch.sigmoid(m(**fe(clip, sampling_rate=16000, return_tensors="pt")).logits[0]).numpy()
+        inp = fe(clip, sampling_rate=16000, return_tensors="pt")
+
+        def run(dev):
+            with torch.no_grad():
+                return torch.sigmoid(m.to(dev)(**_to(inp, dev)).logits[0]).float().cpu().numpy()
+        p = self._run(run)
         top = np.argsort(-p)[:10]
         return [(m.config.id2label[int(i)], float(p[i])) for i in top]
 
@@ -557,8 +596,12 @@ class Models:
         self.ast(np.zeros(16000, np.float32), 16000) if self._a is None else None
         fe, m = self._a
         clips = [_ffmpeg(c, 16000, 1, sr) if sr != 16000 else c for c in clips]
-        with torch.no_grad():
-            p = torch.sigmoid(m(**fe(clips, sampling_rate=16000, return_tensors="pt")).logits).numpy()
+        inp = fe(clips, sampling_rate=16000, return_tensors="pt")
+
+        def run(dev):
+            with torch.no_grad():
+                return torch.sigmoid(m.to(dev)(**_to(inp, dev)).logits).float().cpu().numpy()
+        p = self._run(run)
         return [[(m.config.id2label[int(i)], float(row[i])) for i in np.argsort(-row)[:10]] for row in p]
 
     def clap_many(self, clips, sr, labels):
@@ -566,29 +609,41 @@ class Models:
         self.clap(np.zeros(48000, np.float32), 48000, labels)          # loads the model and the phrase embeddings
         pr, m = self._c
         clips = [_ffmpeg(c, 48000, 1, sr) if sr != 48000 else c for c in clips]
-        with torch.no_grad():
-            ae = _emb(m.get_audio_features(**pr(audio=clips, sampling_rate=48000, return_tensors="pt")))
-            ae = ae / ae.norm(dim=-1, keepdim=True)
-            p = torch.softmax((ae @ self._text[1].T) * m.logit_scale_a.exp(), 1).numpy()
+        inp = pr(audio=clips, sampling_rate=48000, return_tensors="pt")
+
+        def run(dev):
+            with torch.no_grad():
+                ae = _emb(m.to(dev).get_audio_features(**_to(inp, dev)))
+                ae = ae / ae.norm(dim=-1, keepdim=True)
+                return torch.softmax((ae @ self._text[1].to(dev).T) * m.logit_scale_a.exp(), 1).float().cpu().numpy()
+        p = self._run(run)
         return [(labels[int(r.argmax())], float(r.max())) for r in p]
 
     def clap(self, clip, sr, labels):
         import torch
         from transformers import ClapModel, ClapProcessor
         if self._c is None:
-            self._c = (ClapProcessor.from_pretrained(MODELS["clap"]), ClapModel.from_pretrained(MODELS["clap"]).eval())
+            self._c = (ClapProcessor.from_pretrained(MODELS["clap"]),
+                       ClapModel.from_pretrained(MODELS["clap"]).eval().to(self.dev))
         pr, m = self._c
         if self._text is None or self._text[0] != tuple(labels):
-            with torch.no_grad():
-                te = _emb(m.get_text_features(**pr(text=[f"the sound of {l}" for l in labels], return_tensors="pt",
-                                                   padding=True)))
+            tin = pr(text=[f"the sound of {l}" for l in labels], return_tensors="pt", padding=True)
+
+            def text(dev):
+                with torch.no_grad():
+                    return _emb(m.to(dev).get_text_features(**_to(tin, dev)))
+            te = self._run(text)
             self._text = (tuple(labels), te / te.norm(dim=-1, keepdim=True))
         if sr != 48000:
             clip = _ffmpeg(clip, 48000, 1, sr)
-        with torch.no_grad():
-            ae = _emb(m.get_audio_features(**pr(audio=[clip], sampling_rate=48000, return_tensors="pt")))
-            ae = ae / ae.norm(dim=-1, keepdim=True)
-            p = torch.softmax((ae @ self._text[1].T)[0] * m.logit_scale_a.exp(), 0).numpy()
+        inp = pr(audio=[clip], sampling_rate=48000, return_tensors="pt")
+
+        def run(dev):
+            with torch.no_grad():
+                ae = _emb(m.to(dev).get_audio_features(**_to(inp, dev)))
+                ae = ae / ae.norm(dim=-1, keepdim=True)
+                return torch.softmax((ae @ self._text[1].to(dev).T)[0] * m.logit_scale_a.exp(), 0).float().cpu().numpy()
+        p = self._run(run)
         i = int(p.argmax())
         return labels[i], float(p[i])
 
