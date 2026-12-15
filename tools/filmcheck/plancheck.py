@@ -186,6 +186,38 @@ def kit_issues(d: Path, inp: dict, root=None) -> list:
     return out
 
 
+def _keys_module():
+    """tools/remotion/keys.py loaded by path (its folder holds module names, film, engine, that shadow others)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("rm_keys", HERE.parent / "remotion" / "keys.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def rm_key_issues(d: Path, shots) -> list:
+    """specs/067 US4: Remotion films only, key actions declared in episode.json → keys against the voice's word frames
+    (rules rm_key_word, rm_key_word_missing). A film that declares no keys gets nothing."""
+    from filmcheck import rmfilm
+    if not rmfilm.is_remotion(d):
+        return []
+    starts = {s["id"]: s["t0"] for s in (shots or [])}
+    try:
+        fps = float(rmfilm.timeline(d).get("fps") or 30)
+    except (OSError, ValueError, AttributeError):
+        fps = 30.0
+    out = []
+    for k in _keys_module().check_film(d):
+        at = starts.get(k["shot"], 0.0) + ((k["frame"] or 0) / fps)
+        if k["rule"] == "rm_key_word":
+            out.append(rhythm._issue("rm_key_word", k["shot"], at, k["frame"], f"{k['word_frame']}–{k['word_frame'] + 4}",
+                                     k["text"], k["fix"]))
+        else:
+            out.append(rhythm._issue("rm_key_word_missing", k["shot"], at, k["word"], "a word said in the shot",
+                                     k["text"], k["fix"]))
+    return out
+
+
 def run(film_dir: Path, lib) -> dict:
     t0 = time.time()
     d = Path(film_dir)
@@ -229,6 +261,7 @@ def run(film_dir: Path, lib) -> dict:
         (d / ".check" / "plan-input.json").write_text(json.dumps(inp, ensure_ascii=False), encoding="utf-8")
     m["narration"] = bool(nar)
     issues += kit_issues(d, inp)
+    issues += rm_key_issues(d, shots)
     exc = tiers.load_exceptions(d)
     # specs/027: craft shares from window.CRAFT against the style's template.json → craft
     from filmcheck import craftcheck, motioncheck

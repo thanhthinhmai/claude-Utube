@@ -138,12 +138,24 @@ def uses_cam(doc: dict) -> bool:
                for f in ep.iterdir() if f.is_file() and f.suffix in (".ts", ".tsx"))
 
 
+FOLLOW = KIT / "follow.tsx"                             # specs/067: counted only for films importing it
+_USES_FOLLOW = re.compile(r"""from\s+['"][./]*engine/follow['"]""")
+
+
+def uses_follow(doc: dict) -> bool:
+    ep = doc["dir"] / "episode"
+    return ep.is_dir() and any(_USES_FOLLOW.search(f.read_text(encoding="utf-8", errors="replace"))
+                               for f in ep.iterdir() if f.is_file() and f.suffix in (".ts", ".tsx"))
+
+
 def kit_files(doc: dict = None) -> list:
     """The kit files a film's pictures depend on: all of kit/, but kit/cam/ only when the film imports it (so adding
     the 3D camera does not change old films' kit hash and force full re-renders). Without a film: all files."""
     files = [f for f in KIT.rglob("*") if f.is_file() and f.suffix in (".ts", ".tsx")]
     if doc is not None and not uses_cam(doc):
         files = [f for f in files if CAM not in f.parents]
+    if doc is not None and not uses_follow(doc):
+        files = [f for f in files if f != FOLLOW]
     return files
 
 
@@ -249,8 +261,8 @@ def shot_hashes(doc: dict) -> dict:
 _SHOT_EXPORT = re.compile(r"^export const S[0-9]{1,3}[a-z]?\b", re.M)
 
 
-def _json_without(p: Path, key: str) -> bytes:
-    """The file's JSON without one top key, in a stable form (b"" when the file is missing)."""
+def _json_without(p: Path, *keys: str) -> bytes:
+    """The file's JSON without some top keys, in a stable form (b"" when the file is missing)."""
     if not p.is_file():
         return b""
     try:
@@ -258,7 +270,8 @@ def _json_without(p: Path, key: str) -> bytes:
     except ValueError:
         return p.read_bytes()
     if isinstance(d, dict):
-        d.pop(key, None)
+        for key in keys:
+            d.pop(key, None)
     return json.dumps(d, sort_keys=True, ensure_ascii=False).encode()
 
 
@@ -270,7 +283,8 @@ def segments_key(doc: dict) -> str:
 
 def reuse_key(doc: dict) -> str:
     """Everything the picture of every shot shares (specs/050 research R1): the kit, index.tsx, parts.tsx, shots.tsx
-    before its first shot, timeline.json without "audio", episode.json without "sound". Same key + same shot hashes =
+    before its first shot, timeline.json without "audio", episode.json without "sound" (and "follow", "keys" of specs/067: data for the generated
+    follow.tsx and the qc key rule, not drawn). Same key + same shot hashes =
     same frames, so the current raw video can be kept."""
     ep = doc["dir"] / "episode"
     h = hashlib.sha256()
@@ -283,7 +297,7 @@ def reuse_key(doc: dict) -> str:
     m = _SHOT_EXPORT.search(src)
     h.update(b"shots.tsx\0" + src[:m.start() if m else len(src)].encode() + b"\0")
     h.update(b"timeline\0" + _json_without(ep / "timeline.json", "audio") + b"\0")
-    h.update(b"episode\0" + _json_without(ep / "episode.json", "sound") + b"\0")
+    h.update(b"episode\0" + _json_without(ep / "episode.json", "sound", "follow", "keys") + b"\0")
     h.update(b"helpers\0" + helpers(doc)["shared"].encode() + b"\0")      # specs/054
     return h.hexdigest()[:16]
 

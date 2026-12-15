@@ -2254,6 +2254,63 @@ def cmd_film_replace(a) -> int:
     return 0
 
 
+def _sync_store(a):
+    """The app store of a film for film push|pull (specs/067 US3); prints `store: …`."""
+    import re
+    from filmcheck import appsync
+    if not re.fullmatch(r"[a-z0-9-]{1,60}", a.film or ""):
+        raise appsync.SyncError(2, f"bad film name: {a.film!r}")
+    film = (Path(os.environ.get("STUDIO_ROOT") or HERE.parents[1]) / "films" / a.film).resolve()
+    if not film.is_dir():
+        raise appsync.SyncError(2, f"film folder not found: {film}")
+    st = appsync.find_store(a.film, a.dir, app_film)
+    print(f"store: {st.label()}")
+    return film, st
+
+
+def cmd_film_push(a) -> int:
+    from filmcheck import appsync
+    try:
+        film, st = _sync_store(a)
+        r = appsync.push(film, st, a.video, a.shots)
+    except appsync.SyncError as e:
+        ch = getattr(e, "changes", None)
+        print(f"✗ {e.message}" + ("; nothing was copied" if ch else ""), file=sys.stderr)
+        if ch:
+            for f in ch["files"]:
+                print(f"  {f['file']}  ({f['app']} in the app)", file=sys.stderr)
+            for n in ch["notes"]:
+                print(f"  note {n['shot']} {n['id']}: {'fixed' if n['done'] else 'open'} · {n['updated']} · {n['text']}",
+                      file=sys.stderr)
+            print(f"bring them into the project first: sh bin/studio film pull {a.film}"
+                  + (f" --dir {a.dir}" if a.dir else ""), file=sys.stderr)
+        return e.code
+    print(f"✓ pushed: video {r['video']} · {len(r['files'])} code files"
+          + (" · shots.json" if r["shots"] else "") + f" · {r['checked']} checked (md5) · record {r['record']}")
+    return 0
+
+
+def cmd_film_pull(a) -> int:
+    from filmcheck import appsync
+    try:
+        film, st = _sync_store(a)
+        r = appsync.pull(film, st, force=getattr(a, "force", False))
+    except appsync.SyncError as e:
+        print(f"✗ {e.message}", file=sys.stderr)
+        if e.code == 1:
+            print("  merge by hand, or take the app's versions (yours are kept in .pulled/): "
+                  f"sh bin/studio film pull {a.film} --force", file=sys.stderr)
+        return e.code
+    for f in r["files"]:
+        print(f"  ← {f}" + ("   ⚠ the project's version was different: kept in .pulled/" if f in r["kept"] else ""))
+    if r["video"]:
+        print(f"  ← video → {r['video']}")
+    print(f"✓ pulled: {len(r['files'])} code files" + (" + video" if r["video"] else "")
+          + (f" · project versions kept in {r['backups']}" if r["backups"] else "")
+          + (" · already in sync" if not r["files"] and not r["video"] else "") + f" · record {r['record']}")
+    return 0
+
+
 def not_yet(a) -> int:
     print(f"✗ not built yet: {a.cmd}", file=sys.stderr)
     return 2
@@ -2598,6 +2655,11 @@ def parser() -> argparse.ArgumentParser:
     fm = sub.add_parser("film", help="the film's video (specs/029)").add_subparsers(dest="cmd", required=True)
     s = fm.add_parser("replace", help="put a new video in place, keeping one previous")
     s.add_argument("film"); s.add_argument("video"); s.add_argument("--shots"); s.add_argument("--dir")
+    s = fm.add_parser("push", help="guarded copy of the film to the app store (specs/067)")
+    s.add_argument("film"); s.add_argument("--dir"); s.add_argument("--video"); s.add_argument("--shots")
+    s = fm.add_parser("pull", help="bring the app copy's changes into the project (specs/067)")
+    s.add_argument("film"); s.add_argument("--dir")
+    s.add_argument("--force", action="store_true", help="take the app's version of files changed on both sides")
 
     c = sub.add_parser("config", help="local settings").add_subparsers(dest="cmd", required=True)
     c.add_parser("youtube-key", help="save your YouTube Data API key (typed in, not shown)")
@@ -2630,6 +2692,7 @@ COMMANDS = {("script", "check"): cmd_check, ("script", "review"): cmd_review, ("
             ("channel", "decide"): cmd_channel_decide, ("channel", "attach"): cmd_channel_attach, ("kit", "use"): cmd_kit_use,
             ("shots", "export"): cmd_shots_export,
             ("notes", "show"): cmd_notes_show, ("notes", "reply"): cmd_notes_reply, ("film", "replace"): cmd_film_replace,
+            ("film", "push"): cmd_film_push, ("film", "pull"): cmd_film_pull,
             ("cast", "check"): cmd_cast_check, ("cast", "status"): cmd_cast_status, ("cast", "approve"): cmd_cast_approve, ("cast", "notes"): cmd_cast_notes, ("cast", "use"): cmd_cast_use, ("cast", "preview"): cmd_cast_lib_change, ("cast", "update"): cmd_cast_lib_change, ("cast", "library-approve"): cmd_cast_lib_change, ("cast", "library"): cmd_cast_library,
             ("people", "list"): cmd_people_list, ("people", "new"): cmd_people_new, ("people", "sheet"): cmd_people_sheet,
             ("people", "approve"): cmd_people_approve, ("people", "use"): cmd_people_use, ("people", "check"): cmd_people_check,

@@ -562,7 +562,13 @@ def cmd_wi(a) -> int:
             raise F.RmError("bad", f"no picture yet: run sh bin/studio remotion render {doc['dir'].name} --no-mix")
         if "--skip-render" not in args:
             args.append("--skip-render")
-    return wi(doc, a.script, args, check=False)
+    rc = wi(doc, a.script, args, check=False)
+    if a.script == "plan" and rc == 0:                  # specs/067 US4: the words' frames inside each shot
+        import keys as K
+        p = K.write(doc["dir"])
+        if p:
+            say(f"✓ {p.relative_to(doc['dir'])} (word frames per shot, for the key actions)")
+    return rc
 
 
 def cmd_selfcheck(a) -> int:
@@ -634,6 +640,110 @@ def cmd_holds(a) -> int:
     return 1 if rows else 0
 
 
+# ------------------------------------------------------------------ specs/067: follow a reference
+def _fw(fn):
+    """Run a follow step; FollowError / RefError become the contract's exit codes."""
+    import follow as FW
+    import refdata
+    try:
+        return fn()
+    except FW.FollowError as e:
+        print(f"✗ {e.message}", file=sys.stderr)
+        return e.exit
+    except refdata.RefError as e:
+        print(f"✗ {e.message}" + (f"; make it with: {e.command}" if e.command else ""), file=sys.stderr)
+        return 3
+
+
+def cmd_follow(a) -> int:
+    import follow as FW
+
+    def run():
+        doc = load(a.film)
+        p = FW.plan(doc["dir"])
+        if a.json:
+            print(json.dumps(p, ensure_ascii=False, indent=1))
+        else:
+            for ln in FW.table(p):
+                say(ln)
+        if a.write or a.out:
+            out = FW.write(doc["dir"], p, Path(a.out) if a.out else None)
+            say(f"✓ {out} ({len(p['shots'])} shot(s))")
+        else:
+            say(f"{len(p['shots'])} shot(s) follow {p['set']}; nothing written (--write writes episode/follow.tsx)")
+        return 1 if p["refused"] else 0
+    return _fw(run)
+
+
+def cmd_compare(a) -> int:
+    import compare as CP
+
+    def run():
+        doc = load(a.film)
+        only = [s for s in (a.shots or "").split(",") if s] or None
+        res = CP.compare(doc["dir"], Path(a.video) if a.video else None, only)
+        if a.json:
+            print(json.dumps(res, ensure_ascii=False, indent=1))
+        else:
+            for ln in CP.table(res):
+                say(ln)
+            say(f"✓ {F.out_dir(doc) / 'compare.json'}")
+        return 1 if res["summary"]["out"] else 0
+    return _fw(run)
+
+
+def cmd_strip(a) -> int:
+    import strip as ST
+
+    def run():
+        doc = load(a.film)
+        only = [s for s in (a.shots or "").split(",") if s] or None
+        for sid, out, fr, n in ST.strip(doc, only, a.n):
+            say(f"✓ {out}: top = film, bottom = reference, frames {fr} of {n}")
+        return 0
+    return _fw(run)
+
+
+def cmd_sbs(a) -> int:
+    import sbs as SB
+
+    def run():
+        doc = load(a.film)
+        say(f"✓ {SB.sbs(doc, Path(a.out) if a.out else None, Path(a.video) if a.video else None)}")
+        return 0
+    return _fw(run)
+
+
+def cmd_words(a) -> int:
+    import keys as K
+    doc = load(a.film)
+    p = K.write(doc["dir"])
+    if p is None:
+        raise F.RmError("bad", "no episode/timeline.json or words.json yet: make the voice and the plan first "
+                               f"(sh bin/studio remotion wi {doc['dir'].name} voice | plan)")
+    say(f"✓ {p} and {p.with_suffix('.md').name}")
+    for k in K.check_film(doc["dir"]):
+        say(f"✗ {k['rule']}: {k['text']} → {k['fix']}")
+    return 0
+
+
+def cmd_sound_suggest(a) -> int:
+    import soundsuggest as SS
+
+    def run():
+        doc = load(a.film)
+        res = SS.suggest(doc["dir"])
+        p = SS.write(doc["dir"], res)
+        if a.json:
+            print(json.dumps(res, ensure_ascii=False, indent=1))
+        else:
+            for ln in SS.table(res):
+                say(ln)
+            say(f"✓ {p}")
+        return 0
+    return _fw(run)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="sh bin/studio remotion")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -660,12 +770,26 @@ def main(argv=None) -> int:
     p = sub.add_parser("camcheck"); p.add_argument("film"); p.add_argument("--shots"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("camboard"); p.add_argument("film"); p.add_argument("--from", dest="frm", type=int)
     p.add_argument("--to", type=int); p.add_argument("--stills"); p.add_argument("--scale", type=float, default=1.0)
+    p = sub.add_parser("follow", help="specs/067: the camera of each shot from the reference shot it follows")
+    p.add_argument("film"); p.add_argument("--write", action="store_true", help="write episode/follow.tsx")
+    p.add_argument("--out", help="write the generated follow.tsx here instead"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("compare", help="specs/067: measure the film's shots against their reference shots")
+    p.add_argument("film"); p.add_argument("--video"); p.add_argument("--shots"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("strip", help="specs/067: CPU stills of film shots above the reference's frames")
+    p.add_argument("film"); p.add_argument("--shots"); p.add_argument("--n", type=int, default=5)
+    p = sub.add_parser("sbs", help="specs/067: side-by-side video, reference left, film right")
+    p.add_argument("film"); p.add_argument("--out"); p.add_argument("--video")
+    p = sub.add_parser("words", help="specs/067: episode/shot-words.json, the words' frames inside each shot")
+    p.add_argument("film")
+    p = sub.add_parser("sound-suggest", help="specs/067: the reference's sounds per followed setting, library match")
+    p.add_argument("film"); p.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     try:
         return {"new": cmd_new, "status": cmd_status, "build": cmd_build, "render": cmd_render, "fix": cmd_fix,
                 "uses": cmd_uses, "wi": cmd_wi, "frames": cmd_frames, "selfcheck": cmd_selfcheck,
                 "holds": cmd_holds, "state": cmd_state, "template": cmd_template, "camcheck": cmd_camcheck,
-                "camboard": cmd_camboard}[a.cmd](a)
+                "camboard": cmd_camboard, "follow": cmd_follow, "compare": cmd_compare, "strip": cmd_strip,
+                "sbs": cmd_sbs, "words": cmd_words, "sound-suggest": cmd_sound_suggest}[a.cmd](a)
     except F.RmError as e:
         print(f"✗ {e.message}", file=sys.stderr)
         return e.exit

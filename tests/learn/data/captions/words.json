@@ -1,0 +1,9 @@
+{"language": "en", "words": [
+ {"word": "You're", "start": 0.30, "end": 0.55}, {"word": "11", "start": 0.56, "end": 1.0},
+ {"word": "months", "start": 1.04, "end": 1.35}, {"word": "old.", "start": 1.36, "end": 1.80},
+ {"word": "Mom", "start": 1.92, "end": 2.20}, {"word": "counts", "start": 2.24, "end": 2.60},
+ {"word": "her", "start": 2.64, "end": 2.80}, {"word": "money.", "start": 2.82, "end": 3.10},
+ {"word": "She's", "start": 3.20, "end": 3.50}, {"word": "8", "start": 3.55, "end": 3.80},
+ {"word": "dollars", "start": 3.80, "end": 4.10}, {"word": "short.", "start": 4.10, "end": 4.40},
+ {"word": "Zebra", "start": 9.00, "end": 9.30}, {"word": "lamp", "start": 9.30, "end": 9.60}
+]}

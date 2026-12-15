@@ -32,7 +32,12 @@ class KitHashScope(unittest.TestCase):
                 self.assertNotEqual(F.hashes(cam)["kit_hash"], h_cam)       # camera films see the change
             finally:
                 probe.unlink(missing_ok=True)
-            self.assertEqual(len(F.kit_files()), len(F.kit_files(cam)))    # no film: every file
+            self.assertEqual(len(F.kit_files()), len(F.kit_files(cam)) + 1)    # no film: every file (+ follow.tsx, 067)
+            (cam_dir / "episode" / "fol.tsx").write_text("import { FollowMove } from '../../engine/follow';\nexport const M = FollowMove;\n")
+            self.assertTrue(F.uses_follow(cam))
+            self.assertFalse(F.uses_follow(plain))
+            self.assertEqual(len(F.kit_files()), len(F.kit_files(cam)))      # 067: follow.tsx counts once imported
+            self.assertNotIn("follow.tsx", F.kit_hashes(plain))
 
 
 BOX = {"kind": "world", "box": [[-5, 0, -3], [5, 4, 12]]}
