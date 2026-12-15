@@ -8,6 +8,8 @@ here, and writes references/<set>/profile/<vid>/camera.json. summary() is the ca
 import datetime
 import hashlib
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -18,6 +20,7 @@ EVIDENCE_W = 360
 MAX_EVIDENCE = 150
 SIZES = ("ecu", "cu", "med", "wide", "huge", "insert")
 THIN = 5
+JOBS = min(6, os.cpu_count() or 4)     # specs/070: shots measured side by side
 
 
 class CameraError(refset.StepError):
@@ -139,6 +142,7 @@ def camera_set(name: str, videos=None, force: bool = False, log=print) -> dict:
         sf = shots.shots_file(name, vid)
         if not sf.exists():
             log(f"· {vid}: no shot list (run: learn shots {name})")
+            done.setdefault("no_shots", []).append(vid)   # specs/070: the command no longer ends with 0 here
             continue
         rows = [r for r in refset.read_json(sf)["shots"]]
         sig = _sig(rows)
@@ -161,20 +165,29 @@ def camera_set(name: str, videos=None, force: bool = False, log=print) -> dict:
         done["need"].update(need)
         prof = refset.profile_dir(name, vid)
         out, skipped = [], []
-        cuts = {}
-        for r in rows:                                   # transition at each start, shared by the shot before
-            if float(r["t0"]) > 0:
-                try:
-                    cuts[round(float(r["t0"]), 3)] = craft.transition(path, float(r["t0"]))
-                except craft.CraftError:
-                    pass
-        for r in rows:
+        # specs/070: shots are measured side by side (each is its own ffmpeg reads + OpenCV); order kept
+
+        def trans(r):
             try:
-                out.append(measure_row(path, vid, r, labels.get(vid) or {}, prof,
-                                       trans_in=cuts.get(round(float(r["t0"]), 3)),
-                                       trans_out=cuts.get(round(float(r["t1"]), 3))))
+                return round(float(r["t0"]), 3), craft.transition(path, float(r["t0"]))
+            except craft.CraftError:
+                return None
+
+        def one(r):
+            try:
+                return measure_row(path, vid, r, labels.get(vid) or {}, prof,
+                                   trans_in=cuts.get(round(float(r["t0"]), 3)),
+                                   trans_out=cuts.get(round(float(r["t1"]), 3))), None
             except (camtrack.TrackError, craft.CraftError) as e:
-                skipped.append({"id": f"{vid}:{r['id']}", "reason": str(e)})
+                return None, {"id": f"{vid}:{r['id']}", "reason": str(e)}
+
+        with ThreadPoolExecutor(JOBS) as ex:
+            cuts = dict(x for x in ex.map(trans, [r for r in rows if float(r["t0"]) > 0]) if x)
+            for got, skip in ex.map(one, rows):
+                if skip:
+                    skipped.append(skip)
+                else:
+                    out.append(got)
         doc = {"version": 1, "video": vid, "measured_at": datetime.date.today().isoformat(), "measure": MEASURE,
                "sig": sig, "shots": out, "skipped": skipped}
         refset.write_json(out_f, doc)

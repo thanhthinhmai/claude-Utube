@@ -23,6 +23,39 @@ def pct(values) -> dict:
     return {k: round(float(np.percentile(v, q)), 4) for k, q in (("p2", 2), ("p50", 50), ("p98", 98))}
 
 
+def _frames(path: Path, meta: dict, segs: list, h: int, win):
+    """Yield (segment, t, frame, colour stats, hist, thumb, (dx, dy, peak)) per frame. specs/070: in batches on the
+    GPU when sl/device.py picks cuda, else frame by frame on the CPU (the reference numbers)."""
+    from .device import torch_device
+    if os.environ.get("STUDIO_MEASURE_GPU") != "0" and _torch_ok() and torch_device() == "cuda":
+        from .gpustats import Batcher
+        b, pend, prev_seg = Batcher(h, WIDTH), [], None
+        for si, t, f in iter_frames(path, meta, segs):
+            pend.append((si, t, f))
+            done = b.add(f, si != prev_seg)
+            prev_seg = si
+            for (si_, t_, f_), r in zip(pend, done):
+                yield si_, t_, f_, r["stats"], r["hist"], r["thumb"], r["shift"]
+            pend = pend[len(done):]
+        for (si_, t_, f_), r in zip(pend, b.flush()):
+            yield si_, t_, f_, r["stats"], r["hist"], r["thumb"], r["shift"]
+        return
+    prev_F, prev_seg = None, None
+    for si, t, f in iter_frames(path, meta, segs):
+        F = motion.spectrum(motion.gray(f), win)
+        sh = motion.shift(prev_F, F, (h, WIDTH)) if si == prev_seg else (0.0, 0.0, None)
+        yield si, t, f, color.frame_stats(f), motion.hist(f), motion.thumb(f), sh
+        prev_F, prev_seg = F, si
+
+
+def _torch_ok() -> bool:
+    try:
+        import torch  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
 def analyze(path: Path, max_seconds: float = 180, sheet_dir: Path = None, vid: str = "v01", progress=None) -> dict:
     meta = probe.probe(path)
     segs = probe.segments(meta["duration"], max_seconds)
@@ -31,28 +64,25 @@ def analyze(path: Path, max_seconds: float = 180, sheet_dir: Path = None, vid: s
     sheets = SheetWriter(sheet_dir, vid, meta["fps"], meta["orientation"], h)
     rng = np.random.default_rng(7)
     rows, hists, lums, thumbs, starts, pix = [], [], [], [], set(), []
-    prev_F, prev_h, prev_seg = None, None, None
+    prev_h, prev_seg = None, None
     t0 = time.time()
-    for i, (si, t, f) in enumerate(iter_frames(path, meta, segs)):
-        F = motion.spectrum(motion.gray(f), win)
-        hh = motion.hist(f)
+    for i, (si, t, f, (lum, con, sat, dark, bright), hh, th, sh) in enumerate(_frames(path, meta, segs, h, win)):
         if si != prev_seg:
             starts.add(i)
             dx = dy = 0.0; ok = 0; d = 0.0
         else:
-            dx, dy, peak = motion.shift(prev_F, F, (h, WIDTH))
+            dx, dy, peak = sh
             ok = int(peak >= motion.PEAK_OK)
             d = motion.hdist(prev_h, hh)
-        lum, con, sat, dark, bright = color.frame_stats(f)
         rows.append({"i": i, "t": round(t, 4), "dx": round(dx, 4), "dy": round(dy, 4),
                      "motion": round(float(np.hypot(dx, dy)) / WIDTH, 6), "motion_ok": ok, "hist_d": round(d, 4),
                      "cut": 0, "flash": 0, "luma": round(lum, 4), "contrast": round(con, 4), "sat": round(sat, 4),
                      "dark": round(dark, 4), "bright": round(bright, 4)})
-        hists.append(hh); lums.append(lum); thumbs.append(motion.thumb(f))
+        hists.append(hh); lums.append(lum); thumbs.append(th)
         if i % 10 == 0:
             pix.append(color.sample_pixels(f, 400, rng))
         sheets.add(f, t, si)
-        prev_F, prev_h, prev_seg = F, hh, si
+        prev_h, prev_seg = hh, si
         if progress and i and i % 300 == 0:
             progress(i, time.time() - t0)
     sheets.flush()
