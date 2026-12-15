@@ -5,10 +5,12 @@ shot at 960×540, measure its focus with the studio's shared measure (tools/film
 places by a colour signature, and draw contact sheets of shots. `learn label`: the independent labeler
 (tools/filmcheck/labeler.py) labels scale and angle from those sheets. The video is needed only for `learn shots`."""
 import json
+import os
 import random
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +28,7 @@ SET_D = 0.35            # colour grouping: only a first guess; the labeler's pla
 CPM_RANGE = (16, 26)    # cuts per minute expected of the set (warn outside; dusk-hypothetical corrections #1)
 COLS, PER, CW, CH, LAB = 6, 48, 200, 112, 18
 SCALE_ORDER = labeler.ORDER
+STILL_JOBS = min(8, os.cpu_count() or 4)
 
 
 # ---------- cuts and frames ----------
@@ -146,10 +149,14 @@ def video_shots(name: str, v: dict, log=print) -> dict:
         if rf.exists():
             old = {str(r["t"]): r["decision"] for r in refset.read_json(rf).get("cuts", []) if r.get("source") == "owner"}
         fps = float(vj.get("fps") or v.get("fps") or 30)
-        model = cuts2.model_cuts(path, vj["segments"], fps)
+        # specs/070: the scene-score pass (ffmpeg) runs while the model reads its own frames
+        with ThreadPoolExecutor(1) as ex:
+            scene = ex.submit(lambda: [scene_cuts(path, a, b) for a, b in vj["segments"]])
+            model = cuts2.model_cuts(path, vj["segments"], fps)
+            scene = scene.result()
         second, review = {}, []
         for i, (a, b) in enumerate(vj["segments"]):
-            keep, rows_ = cuts2.merge(scene_cuts(path, a, b), [m for m in model if a <= m[0] <= b], old)
+            keep, rows_ = cuts2.merge(scene[i], [m for m in model if a <= m[0] <= b], old)
             second[i] = keep
             review += rows_
         sheets = cuts2.review_sheet(path, review, prof / "cut-review")
@@ -158,19 +165,22 @@ def video_shots(name: str, v: dict, log=print) -> dict:
     spans = detect(path, vj["segments"], vj.get("flashes") or [], second)
     rows, sigs = [], []
     for n, (t0, t1) in enumerate(spans, 1):
-        sid = f"S{n:03d}"
-        row = {"id": sid, "t0": t0, "t1": t1, "mid": round((t0 + t1) / 2, 3)}
+        row = {"id": f"S{n:03d}", "t0": t0, "t1": t1, "mid": round((t0 + t1) / 2, 3)}
         if t1 - t0 < SHORT_S:
             row["short"] = True
-            rows.append(row)
-            continue
-        frame = prof / "shot-frames" / f"{sid}.jpg"
-        grab(path, row["mid"], frame)
-        row["frame"] = str(frame.relative_to(prof))
-        row["focus"] = focus.measure(frame)
         rows.append(row)
-        sigs.append(signature(frame))
+
+    def still(row):                                      # one ffmpeg seek + focus per shot
+        frame = prof / "shot-frames" / f"{row['id']}.jpg"
+        grab(path, row["mid"], frame)
+        return frame, focus.measure(frame), signature(frame)
+
     full = [r for r in rows if not r.get("short")]
+    with ThreadPoolExecutor(STILL_JOBS) as ex:           # specs/070: the seeks ran one after another
+        for row, (frame, foc, sig) in zip(full, ex.map(still, full)):
+            row["frame"] = str(frame.relative_to(prof))
+            row["focus"] = foc
+            sigs.append(sig)
     for r, b in zip(full, group(sigs)):
         r["set"] = b
     measured = sum(b - a for a, b in vj["segments"])

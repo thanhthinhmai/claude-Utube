@@ -257,6 +257,9 @@ def cmd_camera(a):
         if not (dest / "camera.json").exists():
             raise StepError("chưa có số đo máy quay nào để ghi")
         print(f"✓ my-styles/{a.write}/camera.json ({n} shot(s) with evidence frames)")
+    if tot.get("no_shots"):                              # specs/070: a step script must not read this as done
+        print(f"✗ no shot list for {', '.join(tot['no_shots'])}: run learn shots {a.set} first", file=sys.stderr)
+        return 2
     return 0
 
 

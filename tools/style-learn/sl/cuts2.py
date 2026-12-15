@@ -59,7 +59,9 @@ def model_cuts(path: Path, segs: list, fps: float) -> list:
         if len(fr) < 2:
             continue
         with torch.no_grad():
-            single, _ = _model.predict_frames(torch.from_numpy(fr.copy()), quiet=True)
+            # specs/070: the frames go where the model is (066 left them on the CPU: conv3d failed on CUDA)
+            dev = next(_model.parameters()).device
+            single, _ = _model.predict_frames(torch.from_numpy(fr.copy()).to(dev), quiet=True)
         pr = single.float().cpu().numpy().reshape(-1)
         scenes = TransNetV2.predictions_to_scenes(pr, THRESHOLD)
         for (s0, e0), (s1, _) in zip(scenes, scenes[1:]):
