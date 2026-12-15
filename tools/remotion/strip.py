@@ -57,6 +57,7 @@ def strip(doc: dict, shots=None, n: int = 5, run=None) -> list:
         run(doc, jobs, CPU)
         for sid, v, rshot, fr, length in plan:
             t0, t1 = float(rshot["t0"]), float(rshot["t1"])
+            t1 = max(t0, t1 - 0.1)      # a detected cut can land a few frames late: never sample the next shot
             for i, f in enumerate(fr):
                 t = t0 + (t1 - t0) * f / max(1, length)          # same share of the shot
                 subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{t:.3f}", "-i", str(src[v]), "-frames:v", "1",
