@@ -333,7 +333,8 @@ def pull(film: Path, store: Store, stamp: str = None, force: bool = False) -> di
     video = None
     vrel = f"{name}.mp4"
     vid = project_video(film)
-    if vrel in app and not (vid.is_file() and md5_file(vid) == app[vrel]):
+    app_video_moved = not (rec and rec["files"].get(vrel) == app.get(vrel))   # no record: cannot tell, take the app's
+    if vrel in app and app_video_moved and not (vid.is_file() and md5_file(vid) == app[vrel]):
         if vid.is_file():
             (bak / "out").mkdir(parents=True, exist_ok=True)
             os.replace(vid, bak / "out" / vid.name)       # detach: a hard link of the old master stays as it was
