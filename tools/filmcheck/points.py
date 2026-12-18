@@ -173,6 +173,19 @@ def is_ae(film_dir: Path) -> bool:
     return filmdoc.engine(film_dir) == "ae"
 
 
+def is_remotion(film_dir: Path) -> bool:
+    from ae import film as filmdoc
+    return filmdoc.engine(film_dir) == "remotion"
+
+
+def remotion_board(film_dir: Path) -> bool:
+    """specs/073: `remotion new` writes film.json "board": true; older Remotion films keep the Board off."""
+    try:
+        return json.loads((Path(film_dir) / "film.json").read_text(encoding="utf-8")).get("board") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def whatif(film_dir: Path) -> bool:
     """specs/045 R13: an AE film made after the What If method came (film.json "method": "whatif"); older films keep
     the points they had, so they build and gate exactly as before (FR-017)."""
@@ -184,6 +197,8 @@ def whatif(film_dir: Path) -> bool:
 
 def _with_ae(film_dir: Path, on: list, off: list) -> list:
     """AE films have the cast point on unless it was turned off for the film (FR-002)."""
+    if is_remotion(film_dir) and remotion_board(film_dir) and "board" not in on and "board" not in off:
+        on = on + ["board"]                     # specs/073 FR-012: new Remotion films (film.json "board": true)
     if is_ae(film_dir):
         on = on + [p for p in AE_ON if p not in on and p not in off]
         if whatif(film_dir):
@@ -295,7 +310,9 @@ def skip_reason(film_dir: Path, point: str):
         return cast_skip_reason(film_dir)
     if point == "camera":
         return camera_skip_reason(Path(film_dir))
-    if point in ("animatic", "board") and not is_ae(film_dir):
+    if point == "board" and not is_ae(film_dir) and not is_remotion(film_dir):
+        return "not an After Effects or Remotion film"
+    if point == "animatic" and not is_ae(film_dir):
         return "not an After Effects film"
     if point in WEB_ONLY and is_ae(film_dir):
         return "AE films review the animatic"
@@ -326,6 +343,10 @@ def state(film_dir: Path, point: str, pending: bool = False) -> str:
         return "skipped"
     if point not in rv["on"]:
         return "off"
+    if point == "board" and is_remotion(d):           # specs/075: a film in parts is approved part by part
+        from filmcheck import boardparts
+        if boardparts.declared(d):
+            return boardparts.overall(d, pending)
     if point == "cast" and not pending and reached(d, point):
         from filmcheck import cast
         try:
@@ -466,6 +487,14 @@ def approve(film_dir: Path, point: str, base: str = None, source: str = "chat", 
     fp = fingerprint(d, point)
     if base is not None and base != fp:
         return 4, [f"the {point} changed since it was shown (now {fp}, shown {base}): reload"]
+    if point == "board" and is_remotion(d):           # specs/075: approving the Board approves every clean part
+        from filmcheck import boardparts
+        if boardparts.declared(d):
+            try:
+                done, why = boardparts.approve_clean(d, source, by)
+            except Exception as e:               # noqa: BLE001 (BoardError: a bad board.parts)
+                return 1, [getattr(e, "message", str(e))]
+            return (1, why) if why else (0, [])
     why = checks_pass(d, point)
     if why:
         return 1, why
@@ -519,6 +548,10 @@ def skip(film_dir: Path, point: str, reason: str) -> None:
 def gate(film_dir: Path, point: str) -> list:
     """[] when the step after this point may run; else the reasons, each with the command to run."""
     d = Path(film_dir)
+    if point == "board" and point in load(d)["on"] and is_remotion(d):   # specs/075: every part must be approved
+        from filmcheck import boardparts
+        if boardparts.declared(d):
+            return boardparts.gate(d, None)
     st = state(d, point)
     if point == "board" and st == "not_reached":                 # specs/045 FR-006: the Board is on but not drawn yet
         return [f"no Board yet (sh bin/studio board build {d.name}, then board check)"]

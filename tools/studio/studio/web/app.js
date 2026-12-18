@@ -9,7 +9,7 @@ const STATUS = {
 };
 const KIND = { learn: "Learn a style", film: "Make a film", topics: "Score topics" };
 const REVIEW = { "style-1": "Review 1: style draft", "style-2": "Review 2: proof frame", question: "Question from the studio",
-  treatment: "Treatment review", script: "Script review", cast: "Cast review", camera: "Camera review", voice: "Voice review", animatic: "Animatic review", shots: "Shots review", mix: "Mix review",
+  treatment: "Treatment review", script: "Script review", cast: "Cast review", camera: "Camera review", board: "Board review", voice: "Voice review", animatic: "Animatic review", shots: "Shots review", mix: "Mix review",
   publish: "Publish review" };
 // Online mode (specs/007): the same page serves many customers; MODE comes from GET /health
 let MODE = "local";
@@ -282,7 +282,7 @@ async function pageChannels() {
   });
 }
 
-const POINTS = [["script", "Script"], ["cast", "Cast (After Effects films)"], ["camera", "Camera (After Effects films)"], ["board", "Board (After Effects films)"], ["voice", "Voice"], ["animatic", "Animatic (After Effects films)"], ["shots", "Shots (before render)"], ["mix", "Mix"], ["publish", "Publish"]];
+const POINTS = [["script", "Script"], ["cast", "Cast (After Effects films)"], ["camera", "Camera (After Effects films)"], ["board", "Board (before video)"], ["voice", "Voice"], ["animatic", "Animatic (After Effects films)"], ["shots", "Shots (before render)"], ["mix", "Mix"], ["publish", "Publish"]];
 /** Five boxes: where a film stops for this person's review (specs/026). @param {string} id @param {string[]} on */
 const pointBoxes = (id, on) => `<fieldset class="points" id="${id}"><legend>Stop for my review at <span class="hint">You can change and approve each one on the job page</span></legend>
   ${POINTS.map(([k, l]) => `<label class="check"><input type="checkbox" value="${k}" ${on.includes(k) ? "checked" : ""}> <span>${l}</span></label>`).join("")}</fieldset>`;
@@ -728,7 +728,7 @@ const RAIL = { data: null, editing: {}, last: {}, msg: {} };
 const STATE_LABEL = { done: "Done", running: "Running", waiting: "Waiting for you", todo: "Not yet", stale: "Must run again", skipped: "Skipped" };
 const STEP_TAB = { Script: "script", Cast: "cast", Camera: "camera", Board: "board", Voice: "voice", Animatic: "animatic", Shots: "shots", Mix: "mix", Render: "render", "Self-check": "selfcheck", Publish: "publish" };
 const TAB_POINT = { script: "script", cast: "cast", camera: "camera", board: "board", voice: "voice", animatic: "animatic", shots: "shots", mix: "mix", publish: "publish" };
-const POINT_STEP = { script: "Script", cast: "Cast", camera: "Camera", voice: "Voice", animatic: "Animatic", shots: "Shots", mix: "Mix", publish: "Publish" };
+const POINT_STEP = { script: "Script", cast: "Cast", camera: "Camera", board: "Board", voice: "Voice", animatic: "Animatic", shots: "Shots", mix: "Mix", publish: "Publish" };
 
 async function railRefresh() {
   const slot = document.getElementById("rail-slot");
@@ -1310,7 +1310,21 @@ async function doneBoard(body, _s) {
   if (!bb) { body.innerHTML = `<p class="muted">No Board for this film.</p>`; return; }
   if (!bb.shots.length) { body.innerHTML = `<p class="muted">${esc(bb.error || "No Board stills yet.")}</p>`; return; }
   const can = canEdit("board");
-  const s = bb.shots.find((/** @type {any} */ x) => x.id === DONE.boardShot);
+  const rm = bb.engine === "remotion";
+  const inParts = rm && (bb.parts || []).length > 0;                 // specs/075: a film in parts groups by part
+  const gk = inParts ? "part" : "chapter";
+  const groups = !rm ? [] : inParts ? bb.parts : (bb.chapters || []);
+  if (DONE.boardGroup && !groups.some((/** @type {any} */ g) => g.id === DONE.boardGroup)) DONE.boardGroup = null;
+  const list = DONE.boardGroup ? bb.shots.filter((/** @type {any} */ x) => x[gk] === DONE.boardGroup) : bb.shots;
+  const s = list.find((/** @type {any} */ x) => x.id === DONE.boardShot) || (rm ? list[0] : bb.shots.find((/** @type {any} */ x) => x.id === DONE.boardShot));
+  const tally = (/** @type {any[]} */ xs) => { const bad = xs.filter((x) => x.block).length, warn = xs.filter((x) => !x.block && x.remind).length;
+    return `${xs.length}${bad ? ` · <span class="fail">✗ ${bad}</span>` : ""}${warn ? ` · <span class="warnt">! ${warn}</span>` : ""}`; };
+  const groupBar = groups.length > 1 ? `<div class="board-groups row" role="tablist" aria-label="Playlists">
+      <button class="chipbtn${!DONE.boardGroup ? " on" : ""}" data-group="" role="tab" aria-selected="${!DONE.boardGroup}">All <span class="muted">${tally(bb.shots)}</span></button>
+      ${groups.map((/** @type {any} */ g) => `<button class="chipbtn${DONE.boardGroup === g.id ? " on" : ""}${g.state ? ` st-${esc(g.state)}` : ""}" data-group="${esc(g.id)}" role="tab" aria-selected="${DONE.boardGroup === g.id}"${g.state ? ` title="${esc(PART_STATE[g.state] || g.state)}"` : ""}>${g.state ? `<span class="pmark">${PART_MARK[g.state] || ""}</span> ` : ""}${esc(inParts ? (g.title ? `${g.id} · ${g.title}` : g.id) : (g.title || g.id))} <span class="muted">${tally(bb.shots.filter((/** @type {any} */ x) => x[gk] === g.id))}</span></button>`).join("")}</div>` : "";
+  const part = inParts && s ? bb.parts.find((/** @type {any} */ p) => p.id === s.part) : null;
+  const partBar = part ? `<div class="part-bar row spread"><span>Part <b>${esc(part.id)}</b>${part.title ? ` · ${esc(part.title)}` : ""} · ${part.shots.length} shots · <span class="pmark">${PART_MARK[part.state] || ""}</span> ${esc(PART_STATE[part.state] || part.state)}${part.approved_at ? ` <span class="muted small">${esc(String(part.approved_at).slice(0, 16).replace("T", " "))}</span>` : ""}</span>
+      ${part.state === "approved" ? "" : `<button class="btn small accent" id="part-approve" data-part="${esc(part.id)}" data-base="${esc(part.fingerprint || "")}"${can && !part.problems ? "" : " disabled"} title="${part.problems ? `${part.problems} problem(s) in this part: blocking items, unchecked shots or open notes` : can ? "" : "Parts can be approved while the Board waits for your review"}">Approve ${esc(part.id)}</button>`}</div>` : "";
   const notes = s ? camNotes(bb, s.id) : [];
   const lot = new Set(((bb.notes && bb.notes.lot) || {}).notes || []);
   const pin = DONE.boardPin && s && DONE.boardPin.shot === s.id ? DONE.boardPin : null;
@@ -1321,58 +1335,173 @@ async function doneBoard(body, _s) {
     const mark = !r ? "…" : r.ok ? "✓" : "✗";
     return `<li class="${!r ? "muted" : r.ok ? "" : it.level === "block" ? "fail" : "warnt"}"><b>${mark}</b> ${esc(it.what)} <span class="muted small">${esc(it.level)}${r && r.by === "machine" ? " · measured" : ""}</span>${r && !r.ok && r.note ? `<br><span class="small">${esc(r.note)}</span>` : ""}</li>`; }).join("");
   const li = (/** @type {any} */ n, /** @type {number} */ i) => `<li><span><b>${n.done ? "✓" : i + 1}.</b> ${esc(n.text)}${lot.has(n.id) ? ` <span class="muted small">sent to Claude</span>` : ""}
+      ${(n.images || []).length ? `<span class="sh-note-imgs">${n.images.map((/** @type {string} */ f) => `<a href="${fileUrl(`board/note-images/${f}`)}" target="_blank" rel="noopener"><img class="board-note-img" src="${fileUrl(`board/note-images/${f}`)}" alt="Picture of the note"></a>`).join("")}</span>` : ""}
       ${n.reply ? `<br><span class="small reply">↳ ${esc(n.reply)}</span>` : ""}</span>
       ${can && !n.done && !lot.has(n.id) ? `<button class="btn small" data-bdel="${esc(n.id)}" aria-label="Delete note ${i + 1}">Delete</button>` : ""}</li>`;
-  const marks = (/** @type {any} */ x) => Object.values(x.items).filter((/** @type {any} */ r) => !r.ok && r.at).map((/** @type {any} */ r) => `<span class="pin fail" style="left:${r.at[0]}%;top:${r.at[1]}%" title="${esc(r.note || "")}"></span>`).join("")
-    + camNotes(bb, x.id).filter((/** @type {any} */ n) => !n.done).map((/** @type {any} */ n) => `<span class="pin" style="left:${n.x}%;top:${n.y}%" title="${esc(n.text)}"></span>`).join("");
   body.innerHTML = `<div class="anim cam board">
     <div class="phead"><span class="row"><span class="chip tabnum">${bb.shots.length} shots</span>
       <span class="chip">${esc((bb.board && bb.board.state) || "")}</span>
       ${bb.board && bb.board.fg_blur && !bb.board.fg_blur.ok ? `<span class="chip warn">blurred foreground in ${Math.round(bb.board.fg_blur.share * 100)}% of Blender shots</span>` : ""}</span></div>
+    ${groupBar}
+    ${partBar}
     ${s ? `<div class="anim-note cam-box" id="board-box" data-shot="${esc(s.id)}">
-      <div class="row spread"><b>${esc(s.id)}</b><button class="btn small" id="board-close">Close</button></div>
-      <div class="cam-still board-still" style="position:relative">${s.still ? `<img src="${fileUrl(s.still)}" alt="Board ${esc(s.id)}">` : `<div class="shot-none muted">${esc(s.missing || "no still")}</div>`}${marks(s)}${pin ? `<span class="pin new" style="left:${pin.x}%;top:${pin.y}%"></span>` : ""}</div>
-      ${pin ? `<div class="pin-form"><textarea id="board-pin-note" rows="2" maxlength="2000" aria-label="Note">${esc(pin.text || "")}</textarea>
-        <div class="row"><button class="btn small accent" id="board-pin-save">Save note</button><button class="btn small" id="board-pin-cancel">Cancel</button></div>
+      <div class="row spread"><b>${esc(s.id)}</b>${rm ? `<span class="muted small">${list.indexOf(s) + 1} / ${list.length} · ← → to move${s.line ? ` · ${esc(s.line)}` : ""}</span>` : `<button class="btn small" id="board-close">Close</button>`}</div>
+      <div class="cam-still board-still" style="position:relative">${s.still ? `<img src="${fileUrl(s.still)}" alt="Board ${esc(s.id)}">` : `<div class="shot-none muted">${esc(s.missing || "no still")}</div>`}${rm ? `<button class="nav-arrow prev" data-step="-1" aria-label="Previous shot"${list.indexOf(s) === 0 ? " disabled" : ""}>‹</button><button class="nav-arrow next" data-step="1" aria-label="Next shot"${list.indexOf(s) === list.length - 1 ? " disabled" : ""}>›</button>` : ""}</div>
+      ${s.clip ? `<div class="board-clip"><video controls preload="metadata" playsinline src="${fileUrl(s.clip)}" aria-label="Clip of ${esc(s.id)}"></video><span class="muted small">Watch the motion of ${esc(s.id)} (sound included). Pin notes on the frames above.</span></div>` : ""}
+      ${pin ? `<div class="pin-form"><textarea id="board-pin-note" rows="2" maxlength="2000" aria-label="Note" placeholder="What should change? Type it, or paste a screenshot with Ctrl+V.">${esc(pin.text || "")}</textarea>
+        ${(pin.images || []).length ? `<div class="sh-pending">${pin.images.map((/** @type {string} */ f, /** @type {number} */ i) => `<span class="board-pic"><img src="${fileUrl(`board/note-images/${f}`)}" alt="Picture ${i + 1}"><button class="btn small" data-bpic="${i}" aria-label="Remove picture ${i + 1}">✕</button></span>`).join("")}</div>` : ""}
+        <div class="row"><button class="btn small accent" id="board-pin-save">Save note</button><button class="btn small" id="board-pin-cancel">Cancel</button>
+          <label class="button btn small">Add picture<input type="file" id="board-pin-file" accept="image/png,image/jpeg,image/webp" multiple hidden></label></div>
         <p class="small fail" id="board-pin-msg" role="status"></p></div>` : ""}
-      <ul class="board-items small">${items(s)}</ul>
+      ${rm ? `<div class="strip-wrap"><button class="strip-arrow" data-scroll="-1" aria-label="Scroll shots left">‹</button>${flipList({ shots: list }, badge, s.id, !!DONE.boardGroup, gk)}<button class="strip-arrow" data-scroll="1" aria-label="Scroll shots right">›</button></div>` : ""}
       <p class="muted small">${can ? "Click the still to pin a note." : "Notes can be added while the Board waits for your review."}</p>
-      ${notes.length ? `<ol class="anim-notes">${notes.filter((/** @type {any} */ n) => !n.done).map(li).join("")}${notes.filter((/** @type {any} */ n) => n.done).map(li).join("")}</ol>` : ""}</div>`
+      ${notes.length ? `<ol class="anim-notes">${notes.filter((/** @type {any} */ n) => !n.done).map(li).join("")}${notes.filter((/** @type {any} */ n) => n.done).map(li).join("")}</ol>` : ""}
+      ${rm ? `<div class="board-copy row"><span class="small muted">Fix with Claude: copy, then paste (Ctrl+V) into the chat</span>
+        <button class="btn small" id="board-copy-notes" title="The open notes with their shot, pin and picture path, to paste into Claude Code">Copy notes</button>
+        <button class="btn small" id="board-copy-pic" title="This picture with its pins, to paste into the chat"${s.still ? "" : " disabled"}>Copy picture</button>
+        <span class="small" id="board-copy-msg" role="status"></span></div>` : ""}
+      <ul class="board-items small">${items(s)}</ul>
+</div>`
       : `<p class="muted small" id="board-hint">Click a shot to see its check.</p>`}
-    <div class="shot-grid">${bb.shots.map((/** @type {any} */ x) => `<figure class="shot${x.id === DONE.boardShot ? " on" : ""}" data-board="${esc(x.id)}" tabindex="0">
+    ${rm ? "" : `<div class="shot-grid">${bb.shots.map((/** @type {any} */ x) => `<figure class="shot${x.id === DONE.boardShot ? " on" : ""}" data-board="${esc(x.id)}" tabindex="0">
         ${x.still ? `<img src="${fileUrl(x.still)}" alt="${esc(x.id)}" loading="lazy">` : `<div class="shot-none muted">${esc(x.id)}</div>`}
-        <figcaption><span class="row spread"><b>${esc(x.id)}</b><span>${badge(x)}${x.open_notes ? ` <span class="dot-note" title="${x.open_notes} open note${x.open_notes === 1 ? "" : "s"}"></span>` : ""}</span></span></figcaption></figure>`).join("")}</div>
-    <div class="how"><strong>How Board works</strong>Before any motion, every shot gets one key frame drawn with the real set, characters and camera.
+        <figcaption><span class="row spread"><b>${esc(x.id)}</b><span>${badge(x)}${x.open_notes ? ` <span class="dot-note" title="${x.open_notes} open note${x.open_notes === 1 ? "" : "s"}"></span>` : ""}</span></span></figcaption></figure>`).join("")}</div>`}
+    ${bb.engine === "remotion" ? `<div class="how"><strong>How Board works</strong>Before any video, every shot gets a flipbook: five frames from its start to its end, drawn with the real code.
+      Claude looks at each one like a viewer and checks 15 items: the 11 What If points plus four physical ones (people touch what holds them, objects move only when a hand moves them, work is done the real way, furniture is where it belongs).
+      Pin a note on a flipbook and "Send notes to Claude" (only those shots are redrawn, no video), or approve: render and fix wait for the Board.</div></div>`
+      : `<div class="how"><strong>How Board works</strong>Before any motion, every shot gets one key frame drawn with the real set, characters and camera.
       Claude looks at each one like a viewer and checks 11 items: six block (perspective, floating things or missing contact shadows, hidden hands or face, continuity, two neighbouring shots alike, our character) and five remind.
-      Pin a note on a still and "Send notes to Claude", or approve: the voice and the Animatic wait for the Board.</div></div>`;
+      Pin a note on a still and "Send notes to Claude", or approve: the voice and the Animatic wait for the Board.</div></div>`}`;
   const redraw = () => { DONE.drawn = {}; doneRefresh(true); };
+  const cpN = /** @type {HTMLButtonElement | null} */ (body.querySelector("#board-copy-notes"));
+  const cpP = /** @type {HTMLButtonElement | null} */ (body.querySelector("#board-copy-pic"));
+  const cpMsg = (/** @type {string} */ t) => { const m = body.querySelector("#board-copy-msg"); if (m) { m.textContent = t; setTimeout(() => { m.textContent = ""; }, 2500); } };
+  if (cpN) cpN.onclick = async () => {
+    const film = (DONE.job.links && DONE.job.links.film) || DONE.job.name;
+    const open = bb.shots.flatMap((/** @type {any} */ x) => camNotes(bb, x.id).filter((/** @type {any} */ n) => !n.done).map((/** @type {any} */ n) => ({ x, n })));
+    if (!open.length) { cpMsg("No open notes."); return; }
+    const text = [`Sửa theo ghi chú Board ${film}`, ""].concat(open.map(({ x, n }, i) =>
+      `${i + 1}. ${x.id}${x.part ? ` (part ${x.part})` : ""}, ghim ở ${Math.round(n.x)}%,${Math.round(n.y)}% — ảnh films/${film}/${x.still || `board/${x.id}.jpg`}\n   ${String(n.text).replace(/\n/g, "\n   ")}${(n.images || []).map((/** @type {string} */ f) => `\n   ảnh kèm: films/${film}/board/note-images/${f}`).join("")}`)).join("\n");
+    try { await navigator.clipboard.writeText(text); cpMsg(`Copied ${open.length} note${open.length === 1 ? "" : "s"}.`); }
+    catch { prompt("Copy this:", text); }
+  };
+  if (cpP && s && s.still) cpP.onclick = async () => {
+    try {
+      const img = new Image();
+      img.src = fileUrl(s.still);
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = /** @type {CanvasRenderingContext2D} */ (c.getContext("2d"));
+      g.drawImage(img, 0, 0);
+      const r = Math.max(14, Math.round(c.width / 90));
+      camNotes(bb, s.id).filter((/** @type {any} */ n) => !n.done).forEach((/** @type {any} */ n, i) => {
+        const px = n.x / 100 * c.width, py = n.y / 100 * c.height;
+        g.beginPath(); g.arc(px, py, r, 0, 2 * Math.PI); g.fillStyle = "#7C3AED"; g.fill();
+        g.lineWidth = Math.max(3, r / 5); g.strokeStyle = "#fff"; g.stroke();
+        g.fillStyle = "#fff"; g.font = `700 ${Math.round(r * 1.1)}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+        g.fillText(String(i + 1), px, py + 1);
+      });
+      const blob = await new Promise((res) => c.toBlob(res, "image/png"));
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": /** @type {Blob} */ (blob) })]);
+      cpMsg("Picture copied.");
+    } catch (err) { cpMsg(`The browser did not copy the picture (${/** @type {Error} */ (err).message}).`); }
+  };
+  const pa = /** @type {HTMLButtonElement | null} */ (body.querySelector("#part-approve"));
+  if (pa) pa.onclick = async () => {
+    pa.disabled = true;
+    try {
+      const x = await sendEdit("board", "board-part-approve", { part: pa.dataset.part, part_base: pa.dataset.base }, bb.notes_base || undefined);
+      if (x.status !== "done") alert(editMsg(x));
+    } catch (err) { alert(/** @type {Error} */ (err).message); }
+    railRefresh().then(redraw);
+  };
+  body.querySelectorAll(".board-groups [data-group]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => {
+    DONE.boardGroup = /** @type {HTMLElement} */ (el).dataset.group || null; DONE.boardShot = null; DONE.boardPin = null; redraw(); }; });
   body.querySelectorAll(".shot[data-board]").forEach((el) => {
     const pick = () => { DONE.boardShot = /** @type {HTMLElement} */ (el).dataset.board; DONE.boardPin = null; redraw(); };
     /** @type {HTMLElement} */ (el).onclick = pick;
     /** @type {HTMLElement} */ (el).onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
   });
+  const strip = /** @type {HTMLElement | null} */ (body.querySelector(".flip-list.strip"));
+  if (strip && s) {
+    const on = /** @type {HTMLElement | null} */ (strip.querySelector(".shot.on"));
+    if (on) strip.scrollLeft += on.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - on.offsetWidth) / 2;
+    const step = (/** @type {number} */ d) => {
+      const i = list.indexOf(s) + d;
+      if (i < 0 || i >= list.length) return;
+      DONE.boardShot = list[i].id; DONE.boardPin = null; redraw();
+    };
+    body.querySelectorAll(".nav-arrow[data-step]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = (e) => { e.stopPropagation(); step(Number(/** @type {HTMLElement} */ (el).dataset.step)); }; });
+    body.querySelectorAll(".strip-arrow[data-scroll]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => strip.scrollBy({ left: Number(/** @type {HTMLElement} */ (el).dataset.scroll) * strip.clientWidth * 0.8 }); });
+    BOARD_KEYS = (/** @type {KeyboardEvent} */ e) => {
+      if (DONE.tab !== "board" || !document.body.contains(strip)) return;
+      const t = /** @type {HTMLElement} */ (e.target);
+      if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault(); step(e.key === "ArrowRight" ? 1 : -1);
+    };
+  }
   const box = /** @type {HTMLElement | null} */ (body.querySelector("#board-box"));
   if (!box || !s) return;
-  /** @type {HTMLElement} */ (box.querySelector("#board-close")).onclick = () => { DONE.boardShot = null; DONE.boardPin = null; redraw(); };
+  const close = /** @type {HTMLElement | null} */ (box.querySelector("#board-close"));
+  if (close) close.onclick = () => { DONE.boardShot = null; DONE.boardPin = null; redraw(); };
   const still = /** @type {HTMLElement | null} */ (box.querySelector(".board-still"));
   if (still && s.still) still.onclick = (e) => {
     if (!canEdit("board")) return;
     const rc = still.getBoundingClientRect();
     const x = Math.min(100, Math.max(0, ((e.clientX - rc.left) / rc.width) * 100)), y = Math.min(100, Math.max(0, ((e.clientY - rc.top) / rc.height) * 100));
     const old = /** @type {HTMLTextAreaElement | null} */ (box.querySelector("#board-pin-note"));
-    DONE.boardPin = { shot: s.id, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, text: old ? old.value : "" };
+    const was = DONE.boardPin && DONE.boardPin.shot === s.id ? DONE.boardPin.images || [] : [];
+    DONE.boardPin = { shot: s.id, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, text: old ? old.value : "", images: was };
     redraw();
     /** @type {HTMLElement | null} */ (body.querySelector("#board-pin-note"))?.focus();
   };
+  const pinTa = /** @type {HTMLTextAreaElement | null} */ (box.querySelector("#board-pin-note"));
+  if (pinTa) pinTa.oninput = () => { if (DONE.boardPin) DONE.boardPin.text = pinTa.value; };
+  /** Upload one picture for the note being pinned, then show it under the box. @param {File} file */
+  const addPic = async (file) => {
+    const m = /** @type {HTMLElement} */ (box.querySelector("#board-pin-msg")), p = DONE.boardPin;
+    if (!p) return;
+    p.images = p.images || [];
+    if (p.images.length >= 4) { m.textContent = "A note can have up to 4 pictures."; return; }
+    if (file.size > 10 * 1024 * 1024) { m.textContent = "The picture is larger than 10 MB."; return; }
+    m.textContent = "Adding the picture…";
+    const fd = new FormData();
+    fd.append("file", file, file.name || "pasted.png");
+    try {
+      const r = await fetch(`${API}/jobs/${encodeURIComponent(DONE.job.id)}/board/notes/images`, { method: "POST", headers: { "X-Studio": "1" }, body: fd });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) throw failed(r, b);
+      if (pinTa) p.text = pinTa.value;
+      p.images.push(b.file);
+      redraw();
+      /** @type {HTMLTextAreaElement | null} */ (body.querySelector("#board-pin-note"))?.focus();
+    } catch (err) { m.textContent = /** @type {Error} */ (err).message; }
+  };
+  if (pinTa) pinTa.addEventListener("paste", (e) => {
+    const its = Array.from(/** @type {ClipboardEvent} */ (e).clipboardData?.items || []).filter((it) => it.kind === "file" && it.type.startsWith("image/"));
+    if (!its.length) return;                       // text goes into the box as usual
+    e.preventDefault();
+    its.forEach((it) => { const f = it.getAsFile(); if (f) addPic(f); });
+  });
+  const pinFile = /** @type {HTMLInputElement | null} */ (box.querySelector("#board-pin-file"));
+  if (pinFile) pinFile.onchange = () => { Array.from(pinFile.files || []).forEach(addPic); pinFile.value = ""; };
+  box.querySelectorAll("[data-bpic]").forEach((el) => { /** @type {HTMLButtonElement} */ (el).onclick = (e) => {
+    e.stopPropagation();
+    const p = DONE.boardPin; if (!p || !p.images) return;
+    if (pinTa) p.text = pinTa.value;
+    p.images.splice(Number(/** @type {HTMLElement} */ (el).dataset.bpic), 1); redraw(); }; });
   const cancel = /** @type {HTMLElement | null} */ (box.querySelector("#board-pin-cancel"));
   if (cancel) cancel.onclick = () => { DONE.boardPin = null; redraw(); };
   const save = /** @type {HTMLButtonElement | null} */ (box.querySelector("#board-pin-save"));
   if (save) save.onclick = async () => {
     const text = /** @type {HTMLTextAreaElement} */ (box.querySelector("#board-pin-note")).value.trim(), m = /** @type {HTMLElement} */ (box.querySelector("#board-pin-msg"));
-    if (!text) { m.textContent = "Write what should change."; return; }
-    const p = DONE.boardPin; save.disabled = true;
+    const p = DONE.boardPin, imgs = p.images || [];
+    if (!text && !imgs.length) { m.textContent = "Write what should change, or paste a picture."; return; }
+    save.disabled = true;
     try {
-      const x = await sendEdit("board", "board-note-add", { shot: s.id, x: p.x, y: p.y, text }, bb.notes_base || undefined);
+      const x = await sendEdit("board", "board-note-add", { shot: s.id, x: p.x, y: p.y, text, images: imgs }, bb.notes_base || undefined);
       if (x.status !== "done") { m.textContent = editMsg(x); save.disabled = false; return; }
       DONE.boardPin = null; redraw();
     } catch (err) { m.textContent = /** @type {Error} */ (err).message; save.disabled = false; }
@@ -1384,6 +1513,26 @@ async function doneBoard(body, _s) {
     redraw();
   }; });
   if (bb.notes && bb.notes.lot) setTimeout(() => { if (DONE.tab === "board" && !DONE.boardPin) { railRefresh().then(redraw); } }, 5000);
+}
+/** specs/075: how a part of the Board stands. */
+const PART_STATE = { approved: "approved", stale: "changed: approve again", waiting: "waiting for your review", ready: "not sent yet", not_reached: "no flipbooks yet" };
+const PART_MARK = { approved: "✓", stale: "↻", waiting: "…", ready: "•", not_reached: "∅" };
+/** The arrow-key handler of the open Board (one listener on the page, replaced on each draw). @type {((e: KeyboardEvent) => void) | null} */
+let BOARD_KEYS = null;
+document.addEventListener("keydown", (e) => { if (BOARD_KEYS) BOARD_KEYS(e); });
+/** specs/073: a Remotion film's flipbooks as a playlist: one thumbnail per shot in a row that scrolls sideways, the open shot big above it.
+ * @param {any} bb @param {(x: any) => string} badge @param {string} [cur] @param {boolean} [oneGroup] a single playlist: no group labels
+ * @param {string} [gk] the field that groups the shots: "chapter", or "part" for a film in parts (specs/075) */
+function flipList(bb, badge, cur, oneGroup = false, gk = "chapter") {
+  let last = null, out = "";
+  for (const x of bb.shots) {
+    if (!oneGroup && x[gk] && x[gk] !== last) { out += `<h4 class="flip-ch">${esc(x[gk])}</h4>`; last = x[gk]; }
+    out += `<figure class="shot flip${x.id === cur ? " on" : ""}" data-board="${esc(x.id)}" tabindex="0">
+      ${x.still ? `<img src="${fileUrl(x.still)}" alt="Flipbook ${esc(x.id)}" loading="lazy">` : `<div class="shot-none muted">${esc(x.id)}</div>`}
+      <figcaption title="${esc(x.line || "")}"><span class="row spread"><span><b>${esc(x.id)}</b> <span class="muted small">${x.len !== undefined ? `${Number(x.len).toFixed(1)} s` : ""}</span></span>
+        <span>${badge(x)}${x.open_notes ? ` <span class="dot-note" title="${x.open_notes} open note${x.open_notes === 1 ? "" : "s"}"></span>` : ""}</span></span></figcaption></figure>`;
+  }
+  return `<div class="flip-list strip" aria-label="Shots">${out}</div>`;
 }
 /** The approve bar of the Board: a blocking item, an unchecked shot or an open note blocks it. @param {HTMLElement} body */
 function boardBar(body) {

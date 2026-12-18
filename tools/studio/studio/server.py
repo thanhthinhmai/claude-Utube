@@ -281,6 +281,34 @@ def create_app() -> FastAPI:
         p = donesofar.file(_film_job(job_id, request), path)
         return FileResponse(p, media_type=donesofar.content_type(path), headers={"Cache-Control": "no-cache"})
 
+    @app.post(api + "/jobs/{job_id}/board/notes/images", status_code=201)
+    async def job_board_note_image(job_id: str, request: Request):
+        """A picture pasted into a Board note (specs/075): stored in the film's board/note-images/, name returned."""
+        from filmcheck import board, shotnotes
+        j = _film_job(job_id, request)
+        if online:
+            _note_writer(request)
+        d = donesofar.film_dir(j)
+        if d is None:
+            raise StudioError("not_found", "the film folder of this job is gone", 404)
+        try:
+            too_big = int(request.headers.get("content-length") or 0) > shotnotes.MAX_IMAGE_BYTES + 64 * 1024
+        except ValueError:
+            too_big = False
+        if too_big:
+            raise StudioError("too_large", f"the picture is larger than {shotnotes.MAX_IMAGE_BYTES // (1024 * 1024)} MB", 413)
+        form = await request.form(max_files=1, max_fields=4)
+        f = form.get("file")
+        if f is None or isinstance(f, str):
+            raise StudioError("invalid", "a file field is needed (multipart/form-data)", 422)
+        data = await f.read(shotnotes.MAX_IMAGE_BYTES + 1)
+        await f.close()
+        try:
+            name = board.save_image(d, data)
+        except board.BoardError as e:
+            raise StudioError(e.code, e.message, 413 if e.code == "too_large" else 415) from None
+        return {"file": name, "path": f"{board.IMG_DIR}/{name}"}
+
     @app.get(api + "/jobs/{job_id}/camera-ref/{path:path}")
     def job_camera_ref(job_id: str, path: str, request: Request):
         """A reference frame of a camera option (specs/039): only inside the style's or set's camera library."""

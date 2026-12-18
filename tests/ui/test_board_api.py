@@ -119,6 +119,28 @@ class BoardApi(unittest.TestCase):
         self.assertEqual(self.c.post(f"/api/v1/jobs/{self.jid}/actions", headers=W,
                                      json={"point": "board", "op": "mix", "args": {}}).status_code, 422)
 
+    def test_note_pictures(self):
+        """specs/075: a picture pasted into a Board note: upload, note with images, served back; junk refused."""
+        png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+        url = f"/api/v1/jobs/{self.jid}/board/notes/images"
+        r = self.c.post(url, headers={"X-Studio": "1"}, files={"file": ("shot.png", png, "image/png")})
+        self.assertEqual(r.status_code, 201, r.text)
+        name = r.json()["file"]
+        self.assertEqual(r.json()["path"], f"board/note-images/{name}")
+        bad = self.c.post(url, headers={"X-Studio": "1"}, files={"file": ("x.png", b"not a picture", "image/png")})
+        self.assertEqual(bad.status_code, 415, bad.text)
+        self.assertEqual(self.c.post(url, files={"file": ("shot.png", png, "image/png")}).status_code, 403)   # no X-Studio
+        base = self.steps()["board"]["notes_base"]
+        a = self.act("board-note-add", {"shot": "S2", "x": 30, "y": 40, "text": "the flag points the wrong way", "images": [name]}, base)
+        self.assertEqual(a["status"], "done", a)
+        n = self.steps()["board"]["notes"]["shots"]["S2"]["notes"][0]
+        self.assertEqual((n["text"], n["images"]), ("the flag points the wrong way", [name]))
+        f = self.c.get(f"/api/v1/jobs/{self.jid}/files/board/note-images/{name}")
+        self.assertEqual((f.status_code, f.headers["content-type"]), (200, "image/png"))
+        a = self.act("board-note-add", {"shot": "S2", "x": 1, "y": 1, "text": "x", "images": ["img-000000000000.png"]},
+                     self.steps()["board"]["notes_base"])
+        self.assertEqual(a["status"], "invalid", a)
+
     def test_send_notes_then_approve(self):
         from filmcheck import board
         check_all(self.film)

@@ -56,11 +56,100 @@ def _filmdoc():
     return filmdoc
 
 
-def film(d: Path) -> dict:
+def engine(d: Path) -> str:
+    """"ae" or "remotion" (specs/073); any other film has no Board."""
     try:
-        return _filmdoc().require_ae(Path(d))
+        return _filmdoc().engine(Path(d))
+    except Exception:                            # noqa: BLE001
+        return "page"
+
+
+def _rm():
+    p = str(HERE.parent / "remotion")
+    if p not in sys.path:
+        sys.path.insert(0, p)
+    import film as rmfilm
+    import selfcheck as rmself
+    return rmfilm, rmself
+
+
+def film(d: Path) -> dict:
+    """The film doc the Board reads: an AE film.json, or for a Remotion film a doc with the same keys the Board uses
+    (engine, shots in film order, dir, rm = the Remotion doc)."""
+    d = Path(d)
+    if engine(d) == "remotion":
+        try:
+            F, _ = _rm()
+            rm = F.load(d)
+            return {"engine": "remotion", "shots": list(F.shots(rm)), "dir": str(d), "rm": rm,
+                    "fps": rm["timeline"].get("fps") or 30}
+        except Exception as e:                   # noqa: BLE001 (RmError)
+            raise BoardError(getattr(e, "message", None) or str(e)) from None
+    try:
+        return _filmdoc().require_ae(d)
     except Exception as e:                       # noqa: BLE001 (FilmError)
         raise BoardError(getattr(e, "message", str(e))) from None
+
+
+def eng_of(doc: dict, sid: str) -> str:
+    return "remotion" if doc.get("engine") == "remotion" else _filmdoc().engine_of(doc, sid)
+
+
+def items_of(doc: dict) -> dict:
+    return boardcheck.base_items("remotion" if doc.get("engine") == "remotion" else "ae")
+
+
+def _rm_key(d: Path) -> str:
+    """What the sigs depend on: every file of episode/ that is code or the timeline (cheap to read)."""
+    h = hashlib.sha256()
+    ep = Path(d) / "episode"
+    for f in sorted(ep.glob("*")):
+        if f.suffix in (".tsx", ".ts", ".json") and f.is_file():
+            h.update(f.name.encode() + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()[:16]
+
+
+def rm_sigs(doc: dict) -> dict:
+    """Self-check sigs of a Remotion film; computing them reads and parses every shot, so they are kept in
+    board/.sigs.json keyed by the episode files."""
+    d = Path(doc["dir"])
+    key = _rm_key(d)
+    if doc.get("_sigs_key") == key:
+        return doc["_sigs"]
+    cache = bdir(d) / ".sigs.json"
+    try:
+        c = json.loads(cache.read_text(encoding="utf-8"))
+        if c.get("key") == key:
+            doc["_sigs_key"], doc["_sigs"] = key, c["sigs"]
+            return c["sigs"]
+    except (OSError, ValueError):
+        pass
+    _, SC = _rm()
+    sg = SC.sigs(doc["rm"])
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps({"key": key, "sigs": sg}) + "\n", encoding="utf-8")
+    doc["_sigs_key"], doc["_sigs"] = key, sg
+    return sg
+
+
+def _selfcheck_write(doc: dict, sid: str, item: str, ok: bool, note: str, by: str) -> None:
+    """specs/073 R3: a What If point recorded on the Board is the self-check's point too (same sig)."""
+    if item not in boardcheck.RM_WHATIF:
+        return
+    _, SC = _rm()
+    rm = doc["rm"]
+    sig = rm_sigs(doc).get(sid)
+    sc = SC.load(rm)
+    e = sc["shots"].get(sid)
+    if not e or e.get("sig") != sig:
+        e = sc["shots"][sid] = {"sig": sig, "at": None, "by": by, "points": {k: None for k in SC.POINTS}, "notes": {}}
+    e["points"][item] = "pass" if ok else "fail"
+    if ok:
+        (e.get("notes") or {}).pop(item, None)
+    else:
+        e.setdefault("notes", {})[item] = note
+    e["at"], e["by"] = now(), by
+    SC.save(rm, sc)
 
 
 def load(d: Path) -> dict:
@@ -90,6 +179,8 @@ def _history(d: Path, row: dict) -> None:
 def src_sha(d: Path, doc: dict, sid: str) -> str:
     """What the still is drawn from: the shot's code, its plan (camera block), the cast."""
     d = Path(d)
+    if doc.get("engine") == "remotion":               # specs/073: shot code + helpers it reaches + frames + shared parts
+        return rm_sigs(doc).get(sid) or ""
     h = hashlib.sha256()
     eng = _filmdoc().engine_of(doc, sid)
     files = [d / "blender" / f"{sid}.py"] if eng == "blender" else [d / "ae" / f for f in doc.get("ae_files") or []]
@@ -212,7 +303,7 @@ def build(d: Path, shots=None, say=print, ae_build=None, blender_build=None, for
     d = Path(d)
     t0 = time.time()
     doc = film(d)
-    fd = _filmdoc()
+    fd = _filmdoc() if doc.get("engine") != "remotion" else None
     allshots = list(doc.get("shots") or [])
     if shots:
         bad = [s for s in shots if s not in allshots]
@@ -223,6 +314,8 @@ def build(d: Path, shots=None, say=print, ae_build=None, blender_build=None, for
         want = allshots if force else stale(d, doc)
     if not want:
         return {"built": [], "missing": {}, "seconds": 0.0}
+    if doc.get("engine") == "remotion":
+        return _build_rm(d, doc, want, say, draw=blender_build, t0=t0)
     eng = {s: fd.engine_of(doc, s) for s in want}
     todo = [s for s in want if not camstills.written(d, doc, s, eng[s])]
     if todo:
@@ -280,11 +373,126 @@ def build(d: Path, shots=None, say=print, ae_build=None, blender_build=None, for
     return {"built": built, "missing": missing, "seconds": round(time.time() - t0, 1)}
 
 
+def _build_rm(d: Path, doc: dict, want: list, say, draw=None, t0: float = None) -> dict:
+    """specs/073 US1: flipbooks of a Remotion film's shots (tools/remotion/flipbook.py, GPU, exit 3 on software)."""
+    F, _ = _rm()
+    import flipbook
+    t0 = t0 or time.time()
+    rows = F.ranges(doc["rm"], want)
+    bdir(d).mkdir(parents=True, exist_ok=True)
+    try:
+        got = flipbook.build(d, doc["rm"], rows, draw=draw, say=say)
+    except flipbook.FlipError as e:
+        raise BoardError(e.message, e.exit_code(), "engine") from None
+    sigs = rm_sigs(doc)
+    with shotnotes.locked(cpath(d)):
+        b = load(d)
+        b["engine"] = "remotion"
+        for s, r in got.items():
+            old = b["shots"].get(s) or {}
+            b["shots"][s] = {"still": r["still"], "frames": r["frames"], "at": None, "src_sha": sigs.get(s),
+                             "built_at": now(), "items": {}, "checked_at": None,
+                             "previous": {k: old.get(k) for k in ("items", "checked_at")} if old else None}
+        b["sent_at"] = None
+        save(d, b)
+    return {"built": list(got), "missing": {}, "seconds": round(time.time() - t0, 1)}
+
+
+CLIP_DIR = "board/clips"
+
+
+def _silent(video: Path) -> bool:
+    import subprocess
+    r = subprocess.run(["ffmpeg", "-v", "info", "-i", str(video), "-map", "0:a:0?", "-af", "volumedetect", "-f", "null", "-"],
+                       capture_output=True, text=True, timeout=300)
+    m = [ln for ln in r.stderr.splitlines() if "max_volume" in ln]
+    if not m:
+        return True
+    try:
+        return float(m[-1].split("max_volume:")[1].split()[0]) < -60
+    except (IndexError, ValueError):
+        return True
+
+
+def cut_clips(d: Path, shots=None, say=print) -> dict:
+    """Cut a short clip of each shot from the film's latest video into board/clips/S#.mp4 so the owner can watch the
+    motion on the Board (a Remotion film). Only shots whose code is the code the video was drawn from are cut.
+    Returns {"cut": [...], "old": [...]} (old: the video is older than the shot: render or fix first)."""
+    import subprocess
+    d = Path(d)
+    doc = film(d)
+    if doc.get("engine") != "remotion":
+        raise BoardError("board clips: only for a Remotion film")
+    F, _ = _rm()
+    rm = doc["rm"]
+    video = F.raw(rm)
+    if not video.is_file():
+        raise BoardError(f"board clips: no video yet ({video.name}): sh bin/studio remotion render {d.name} --no-mix")
+    drawn, now_h = F.build_record(rm).get("shot_hashes") or {}, F.shot_hashes(rm)
+    want = list(shots) if shots else list(doc["shots"])
+    rows = F.ranges(rm, want)
+    voice = d / "public" / "voice.wav"
+    audio = ["-i", str(voice)] if _silent(video) and voice.is_file() else None
+    fps = doc.get("fps") or 30
+    (d / CLIP_DIR).mkdir(parents=True, exist_ok=True)
+    cut, old = [], []
+    for sid, a, b in rows:
+        if drawn.get(sid) != now_h.get(sid):
+            old.append(sid)
+            continue
+        out = d / CLIP_DIR / f"{sid}.mp4"
+        t0, dur = a / fps, (b - a) / fps
+        cmd = ["ffmpeg", "-v", "error", "-y", "-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", str(video)]
+        if audio:
+            cmd += ["-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", *audio, "-map", "0:v", "-map", "1:a"]
+        cmd += ["-vf", "scale=960:-2", "-c:v", "libx264", "-crf", "26", "-preset", "fast", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(out)]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        if r.returncode:
+            raise BoardError(f"board clips: {sid}: ffmpeg failed: {r.stderr.strip()[-200:]}")
+        cut.append(sid)
+    sig = {s: src_sha(d, doc, s) for s in cut}
+    with shotnotes.locked(cpath(d)):
+        bb = load(d)
+        for s in cut:
+            row = bb["shots"].setdefault(s, {})
+            row["clip"], row["clip_sha"] = f"{CLIP_DIR}/{s}.mp4", sig[s]
+        save(d, bb)
+    return {"cut": cut, "old": old}
+
+
+def chapters(doc: dict) -> dict:
+    """{shot: chapter} of a long Remotion episode, {} otherwise."""
+    if doc.get("engine") != "remotion":
+        return {}
+    _, SC = _rm()
+    return SC.chapter_of(doc["rm"])
+
+
+def shot_meta(doc: dict) -> dict:
+    """{shot: {chapter, start, len, line}} of a Remotion film for the app (FR-003); {} for an AE film."""
+    if doc.get("engine") != "remotion":
+        return {}
+    rm = doc["rm"]
+    fps = float(doc.get("fps") or 30)
+    try:
+        words = json.loads((Path(doc["dir"]) / "episode" / "shot-words.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        words = {}
+    ch = chapters(doc)
+    out = {}
+    for seg in rm["timeline"]["segments"]:
+        s = seg["shot"]
+        out[s] = {"chapter": ch.get(s), "start": round(seg["a"] / fps, 2), "len": round((seg["b"] - seg["a"]) / fps, 2),
+                  "line": " ".join(w.get("w", "") for w in words.get(s) or [])[:240]}
+    return out
+
+
 # ---------- checking ----------
 def record(d: Path, sid: str, item: str, ok: bool, note: str = "", at=None, by: str = "claude") -> dict:
     d = Path(d)
     doc = film(d)
-    lv = boardcheck.level(item)
+    lv = boardcheck.level(item, engine="remotion" if doc.get("engine") == "remotion" else "ae")
     if not ok and not (note or "").strip():
         raise BoardError("a failed item needs a short description of what is wrong")
     if at is not None:
@@ -297,22 +505,24 @@ def record(d: Path, sid: str, item: str, ok: bool, note: str = "", at=None, by: 
         if row.get("src_sha") != src_sha(d, doc, sid):
             raise BoardError(f"{sid}: the still is older than the shot's code; build it again first")
         row["items"][item] = {"ok": bool(ok), "level": lv, "note": (note or "").strip(), "at": at, "by": by}
-        if all(k in row["items"] for k in boardcheck.ITEMS):
+        if all(k in row["items"] for k in items_of(doc)):
             row["checked_at"] = now()
         b["sent_at"] = None
         save(d, b)
+    if doc.get("engine") == "remotion":
+        _selfcheck_write(doc, sid, item, ok, (note or "").strip(), by)
     _history(d, {"round": b.get("round", 0), "shot": sid, "item": item, "ok": bool(ok), "note": (note or "").strip(),
                  "by": by})
     return row["items"][item]
 
 
-def shot_state(row: dict) -> str:
+def shot_state(row: dict, items_all: dict = None) -> str:
     if not row or not row.get("still"):
         return "missing"
     items = row.get("items") or {}
     if any(not r["ok"] and r.get("level") == "block" for r in items.values()):
         return "failing"
-    if not all(k in items for k in boardcheck.ITEMS):
+    if not all(k in items for k in (items_all or boardcheck.ITEMS)):
         return "unchecked"
     return "clean"
 
@@ -327,13 +537,15 @@ def summary(d: Path) -> dict:
     for s in doc.get("shots") or []:
         row = b["shots"].get(s) or {}
         items = row.get("items") or {}
-        st = shot_state(row)
+        st = shot_state(row, items_of(doc))
         if s in old and st != "missing":
             st = "stale"
-        rows[s] = {"state": st, "still": row.get("still"), "missing": row.get("missing"),
+        clip = row.get("clip") if row.get("clip") and s not in old and row.get("clip_sha") == row.get("src_sha") \
+            and (d / row["clip"]).is_file() else None
+        rows[s] = {"state": st, "still": row.get("still"), "missing": row.get("missing"), "clip": clip,
                    "block": sum(1 for r in items.values() if not r["ok"] and r.get("level") == "block"),
                    "remind": sum(1 for r in items.values() if not r["ok"] and r.get("level") != "block"),
-                   "pending": [k for k in boardcheck.ITEMS if k not in items], "items": items}
+                   "pending": [k for k in items_of(doc) if k not in items], "items": items}
     on = open_notes(d)
     states = {r["state"] for r in rows.values()}
     if not rows or "missing" in states or "stale" in states:
@@ -418,15 +630,57 @@ def notes_base(d: Path) -> str:
     return NOTES.base(d)
 
 
-def note_add(d: Path, shot: str, text: str, x=None, y=None, by: str = "owner", b: str = None) -> dict:
+IMG_DIR = "board/note-images"
+
+
+def image_path(d: Path, name: str) -> Path:
+    """A picture pasted into a Board note, by its server-made name only (same names as the film notes)."""
+    if not isinstance(name, str) or not __import__("re").fullmatch(shotnotes.IMAGE_NAME, name):
+        raise BoardError("bad picture name", code="bad_image")
+    return Path(d) / IMG_DIR / name
+
+
+def save_image(d: Path, data: bytes) -> str:
+    """Store one pasted or chosen picture for a Board note (PNG, JPEG or WebP, ≤ 10 MB); returns its name."""
+    import secrets
+    if len(data) > shotnotes.MAX_IMAGE_BYTES:
+        raise BoardError(f"the picture is larger than {shotnotes.MAX_IMAGE_BYTES // (1024 * 1024)} MB", code="too_large")
+    ext = shotnotes.image_kind(data)
+    if not ext:
+        raise BoardError("only PNG, JPEG or WebP pictures", code="bad_image")
+    while True:
+        p = image_path(d, f"img-{secrets.token_hex(6)}.{ext}")
+        if not p.exists():
+            break
+    shotnotes.write_atomic(p, data)
+    return p.name
+
+
+def _note_images(d: Path, images) -> list:
+    imgs = list(images or [])
+    if len(imgs) > shotnotes.MAX_IMAGES:
+        raise BoardError(f"a note can have up to {shotnotes.MAX_IMAGES} pictures", code="bad_image")
+    for im in imgs:
+        if not image_path(d, im).is_file():
+            raise BoardError(f"no picture {im}", code="bad_image")
+    if len(set(imgs)) != len(imgs):
+        raise BoardError("the same picture twice", code="bad_image")
+    return imgs
+
+
+def note_add(d: Path, shot: str, text: str, x=None, y=None, by: str = "owner", b: str = None, images=None) -> dict:
     try:
         NOTES.check_base(d, b)
         shot = (shot or "").strip().upper()
         if shot not in (film(d).get("shots") or []):
             raise BoardError(f"no shot {shot or '?'}", code="bad_shot")
         x, y = pins.xy(x if x is not None else 50, y if y is not None else 50)
+        imgs = _note_images(d, images)
+        if imgs and not (text or "").strip():
+            text = "(see the picture)"
         book = NOTES.load(d)
-        n = NOTES.new(book, shot, by=by, shot=shot, x=x, y=y, text=pins.text(text))
+        extra = {"images": imgs} if imgs else {}
+        n = NOTES.new(book, shot, by=by, shot=shot, x=x, y=y, text=pins.text(text), **extra)
         NOTES.write(d, book)
         return n
     except pins.PinError as e:

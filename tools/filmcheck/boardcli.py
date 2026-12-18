@@ -41,7 +41,26 @@ def cmd_board(a) -> int:
     d = film_dir(a.film)
     try:
         if a.cmd == "build":
-            r = board.build(d, _shots(a.shots), force=a.all)
+            shots = _shots(a.shots)
+            if getattr(a, "chapter", None):
+                doc = board.film(d)
+                ch = board.chapters(doc)
+                shots = [s for s in doc["shots"] if ch.get(s) == a.chapter.upper()]
+                if not shots:
+                    print(f"✗ board build: no shot in chapter {a.chapter}", file=sys.stderr)
+                    return 2
+                if not a.all:                              # a chapter rebuilds only what changed in it
+                    shots = [s for s in shots if s in board.stale(d, doc)] or []
+                    if not shots:
+                        print(f"✓ every Board flipbook of {a.chapter.upper()} is up to date")
+                        return 0
+            elif not shots and not a.all and board.engine(d) == "remotion":
+                doc = board.film(d)
+                old = board.stale(d, doc)
+                built = [s for s in old if (board.load(d)["shots"].get(s) or {}).get("still")]
+                if built:                                   # FR-010: a change reaches these shots (all chapters)
+                    print(f"reaches {len(built)} shot(s) drawn before: {', '.join(built[:40])}{' …' if len(built) > 40 else ''}")
+            r = board.build(d, shots, force=a.all)
             for s, why in r["missing"].items():
                 print(f"∅ {s}: {why}")
             if not r["built"] and not r["missing"]:
@@ -50,7 +69,15 @@ def cmd_board(a) -> int:
             n = max(1, len(r["built"]))
             print(f"✓ Board stills: {', '.join(r['built']) or 'none'} → {d / 'board'} ({r['seconds']} s, "
                   f"{r['seconds'] / n:.1f} s per shot)")
-            print(f"next: look at each still and record the 11 items (sh bin/studio board check {d.name} S<n>)")
+            n_items = len(boardcheck.base_items(board.engine(d) if board.engine(d) == "remotion" else "ae"))
+            print(f"next: look at each still and record the {n_items} items (sh bin/studio board check {d.name} S<n>)")
+            return 0
+        if a.cmd == "clips":                                # specs/075 FR-012: a clip of each shot for the Board
+            r = board.cut_clips(d, _shots(a.shots))
+            if r["old"]:
+                print(f"! the video is older than {len(r['old'])} shot(s), no clip: {', '.join(r['old'][:20])} "
+                      f"(sh bin/studio remotion fix {d.name} <shots>, then board clips again)")
+            print(f"✓ Board clips: {len(r['cut'])} → {d / board.CLIP_DIR}")
             return 0
         if a.cmd == "check":
             if a.item:
@@ -69,9 +96,36 @@ def cmd_board(a) -> int:
             if a.json:
                 print(json.dumps(rows, ensure_ascii=False))
                 return 0
-            print("items: " + " · ".join(f"{k} ({v[0]})" for k, v in boardcheck.all_items().items()))
+            eng = "remotion" if board.engine(d) == "remotion" else "ae"
+            print("items: " + " · ".join(f"{k} ({v[0]})" for k, v in boardcheck.items_for(eng).items()))
             for sid, r in rows.items():
                 _print_shot(sid, r)
+            return 0
+        if a.cmd == "parts":                                # specs/075: the parts and their review state
+            from filmcheck import boardparts
+            rows = boardparts.summary(d)
+            if a.json:
+                print(json.dumps(rows, ensure_ascii=False))
+                return 0
+            if not rows:
+                print(f"{d.name} has no parts (episode.json → board.parts): one review for the whole Board")
+                return 0
+            for r in rows:
+                mark = {"approved": "✓", "stale": "↻", "waiting": "…", "ready": "•", "not_reached": "∅"}.get(r["state"], "?")
+                print(f"{mark} {r['id']:<10} {r['state']:<11} {len(r['shots']):>3} shots {r['shots'][0]}–{r['shots'][-1]}"
+                      f" · block {r['block']} · remind {r['remind']} · notes {r['open_notes']}"
+                      + (f" · {r['title']}" if r["title"] else ""))
+            return 0
+        if a.cmd == "status" and getattr(a, "part", None):
+            from filmcheck import boardparts
+            pp = boardparts.parts(d)
+            shots = boardparts._get(d, a.part, pp)
+            s = board.summary(d)
+            print(f"Board {d.name} part {a.part}: {boardparts.state(d, a.part, pp)} · {len(shots)} shots")
+            for sid in shots:
+                _print_shot(sid, s["shots"][sid])
+            why = boardparts.problems(d, a.part, pp)
+            print("✓ ready to send" if not why else f"✗ not ready: {len(why)} problem(s)")
             return 0
         if a.cmd == "status":
             s = board.summary(d)
@@ -88,6 +142,11 @@ def cmd_board(a) -> int:
                 print(f"! {sid}: {n} open note(s)")
             why = board.problems(d)
             print("✓ ready to send" if not why else f"✗ not ready: {len(why)} problem(s)")
+            return 0
+        if a.cmd == "send" and getattr(a, "part", None):
+            from filmcheck import boardparts
+            r = boardparts.send(d, a.part)
+            print(f"✓ part {a.part} round {r['round']} ready for review (review request --kind board --film {d.name})")
             return 0
         if a.cmd == "send":
             b = board.send(d)
@@ -114,6 +173,8 @@ def cmd_board(a) -> int:
             for sid, v in (doc.get("shots") or {}).items():
                 for n in v.get("notes", []):
                     print(f"{'✓' if n.get('done') else '•'} {n['id']} {sid} @ {n.get('x')},{n.get('y')}: {n.get('text')}")
+                    for im in n.get("images") or []:
+                        print(f"    picture: {board.IMG_DIR}/{im}")
                     for rp in n.get("replies") or []:
                         print(f"    ↳ {rp.get('text')}")
             return 0
@@ -128,14 +189,20 @@ def add_parser(sub) -> None:
         dest="cmd", required=True)
     s = bo.add_parser("build", help="draw the key frame of the named shots, or of every shot whose code changed")
     s.add_argument("film"); s.add_argument("shots", nargs="?"); s.add_argument("--all", action="store_true")
+    s.add_argument("--chapter", help="a Remotion film's chapter (C01)")
+    s = bo.add_parser("clips", help="cut a clip of each shot from the latest video, to watch on the Board (Remotion)")
+    s.add_argument("film"); s.add_argument("shots", nargs="?")
     s = bo.add_parser("check", help="list the items of a shot, or record one: --item <id> --pass | --fail \"…\" [--at x,y]")
     s.add_argument("film"); s.add_argument("shot", nargs="?"); s.add_argument("--item")
     s.add_argument("--pass", dest="ok", action="store_true", default=None); s.add_argument("--fail", dest="fail_text")
     s.add_argument("--at"); s.add_argument("--json", action="store_true")
     s = bo.add_parser("status", help="state, blocking and reminder items per shot, open notes")
     s.add_argument("film"); s.add_argument("--json", action="store_true")
+    s.add_argument("--part", help="only one part of a film in parts (specs/075)")
     s = bo.add_parser("send", help="mark the Board ready for review (refused while a blocking item fails)")
-    s.add_argument("film")
+    s.add_argument("film"); s.add_argument("--part", help="send one part of a film in parts (specs/075)")
+    s = bo.add_parser("parts", help="the parts of a film in parts and their review state (specs/075)")
+    s.add_argument("film"); s.add_argument("--json", action="store_true")
     no = bo.add_parser("note", help="Board notes (pins)").add_subparsers(dest="ncmd", required=True)
     s = no.add_parser("add"); s.add_argument("film"); s.add_argument("shot"); s.add_argument("text")
     s.add_argument("--at"); s.add_argument("--base"); s.add_argument("--json", action="store_true")
@@ -145,4 +212,4 @@ def add_parser(sub) -> None:
     s.add_argument("--done", action="store_true"); s.add_argument("--base")
 
 
-COMMANDS = {("board", k): cmd_board for k in ("build", "check", "status", "send", "note")}
+COMMANDS = {("board", k): cmd_board for k in ("build", "clips", "check", "status", "send", "note", "parts")}

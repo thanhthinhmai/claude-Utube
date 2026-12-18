@@ -245,6 +245,13 @@ steps (no kit use, no index.html, no scenes.json, no `render`). Read the "Phim R
 4. `sh {st}/bin/studio remotion build {film}` (types + quarter stills in out/.stills/; look at them), then
    `sh {st}/bin/studio qc plan {film}` and `sh {st}/bin/studio qc shots {film}`; fix every block. Send the Shots review
    when its point is on and end your turn.
+   Board (specs/073), when its point is on (new films): `sh {st}/bin/studio job run {job} --step Board -- sh {st}/bin/studio
+   board build {film}` (a flipbook of five frames per shot, GPU; exit 3: drawn in software, say so and wait). Look at
+   every board/S<n>.jpg like a viewer and record the 15 items (`board check {film} S<n>` lists them; the four physical
+   ones: people touch what holds them, objects move only when a hand moves them, work done the real way, furniture in
+   its place) with `--pass` or `--fail "<what>" --at x,y`. Fix, build only those shots again, check again until
+   `board status {film}` is clean, then `review request --kind board --film {film}` and end your turn. Never approve
+   the Board; render and fix refuse until the owner does.
 5. `sh {st}/bin/studio remotion wi {film} sfx`, then
    `sh {st}/bin/studio job run {job} --step Render -- sh {st}/bin/studio remotion render {film}`: the whole film, sound
    mixed and mastered into out/<slug>-final.mp4 and out/shots.json. Copy that final file to {film}.mp4 in the film

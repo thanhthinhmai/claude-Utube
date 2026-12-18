@@ -306,16 +306,20 @@ def camera_block(d: Path, pending: bool = False):
 
 
 def board_block(d: Path, pending: bool = False):
-    """The Board panel of an AE film (specs/045 contracts/api.md); None for a page film or when the point is off."""
+    """The Board panel of an AE or Remotion film (specs/045 contracts/api.md, specs/073); None for a page film or when
+    the point is off."""
     from filmcheck import board, boardcheck, points
     try:
-        if not points.is_ae(d) or "board" not in points.load(d)["on"]:
+        rm = points.is_remotion(d)
+        if not (points.is_ae(d) or rm) or "board" not in points.load(d)["on"]:
             return None
     except Exception:                             # noqa: BLE001 — no film.json: not an AE film
         return None
     st = points.state(d, "board", pending)
     out = {"state": {"ready": "waiting", "stale": "must_run_again"}.get(st, st), "board": None, "shots": [],
-           "items": {k: {"level": v[0], "machine": v[1], "what": v[2]} for k, v in boardcheck.all_items().items()},
+           "engine": "remotion" if rm else "ae",
+           "items": {k: {"level": v[0], "machine": v[1], "what": v[2]}
+                     for k, v in boardcheck.items_for("remotion" if rm else "ae").items()},
            "notes": None, "notes_base": None, "summary": "", "problems": [], "error": None}
     try:
         s = board.summary(d)
@@ -325,10 +329,30 @@ def board_block(d: Path, pending: bool = False):
         out["error"] = str(getattr(e, "message", e))[:300]
         return out
     out["board"] = {k: s[k] for k in ("state", "round", "sent_at", "fg_blur")}
+    meta = {}
+    out["chapters"] = []
+    if rm:
+        try:
+            meta = board.shot_meta(board.film(d))
+        except Exception:                         # noqa: BLE001 — the meta is a help, never blocks the panel
+            meta = {}
+        try:                                      # the playlist groups: chapter ids and titles, in order
+            out["chapters"] = [{"id": c["id"], "title": c.get("title", "")}
+                               for c in json.loads((d / "episode" / "chapters.json").read_text(encoding="utf-8"))]
+        except (OSError, ValueError, KeyError, TypeError):
+            out["chapters"] = []
+    out["parts"], part = [], {}
+    if rm:                                        # specs/075: a film in parts is reviewed part by part
+        from filmcheck import boardparts
+        try:
+            out["parts"] = boardparts.summary(d)
+            part = {sid: p["id"] for p in out["parts"] for sid in p["shots"]}
+        except board.BoardError as e:
+            out["parts_error"] = e.message
     for sid, r in s["shots"].items():
-        out["shots"].append({"id": sid, "state": r["state"], "still": r["still"], "missing": r.get("missing"),
+        out["shots"].append({"id": sid, "state": r["state"], "still": r["still"], "missing": r.get("missing"), "clip": r.get("clip"),
                              "block": r["block"], "remind": r["remind"], "pending": r["pending"], "items": r["items"],
-                             "open_notes": s["open_notes"].get(sid, 0)})
+                             "open_notes": s["open_notes"].get(sid, 0), **(meta.get(sid) or {}), "part": part.get(sid)})
     return out
 
 

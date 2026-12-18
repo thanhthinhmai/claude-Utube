@@ -158,6 +158,7 @@ def cmd_new(a) -> int:
         if a.source or a.whatif:
             raise F.RmError("bad", "--template takes the method of the template: not with --from or --whatif")
         TPL.new_from(a.film, a.template)
+        _board_on(d)
         say(f"✓ new Remotion film {a.film} from template {a.template} (starter shots, the template's parts, look and settings). "
             f"Next: sh bin/studio remotion build {a.film}")
         return 0
@@ -171,6 +172,7 @@ def cmd_new(a) -> int:
             doc = json.loads((d / "film.json").read_text(encoding="utf-8"))
             doc["method"] = "whatif"
             (d / "film.json").write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
+        _board_on(d)
         say(f"✓ new Remotion film {a.film} (2 shots{', What If' if a.whatif else ''}). Next: sh bin/studio remotion build {a.film}")
         return 0
     src = Path(a.source).expanduser().resolve()                      # research R12: an episode of an old What If studio
@@ -325,6 +327,30 @@ def cmd_frames(a) -> int:
 
 
 # ------------------------------------------------------------------ render / fix
+def _board_on(d: Path) -> None:
+    """specs/073 FR-012: a new Remotion film has the Board (flipbooks reviewed before any video)."""
+    p = Path(d) / "film.json"
+    doc = json.loads(p.read_text(encoding="utf-8"))
+    doc["board"] = True
+    p.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
+
+
+def _board_gate(doc: dict, shots=None) -> None:
+    """specs/073 FR-009: with the Board on, video waits for the owner's approval of the current flipbooks.
+    specs/075: a film in parts waits only for the parts that hold `shots` (None = the whole film)."""
+    try:
+        from filmcheck import boardparts, points
+        if shots is not None and "board" in points.load(doc["dir"])["on"] and boardparts.declared(doc["dir"]):
+            why = boardparts.gate(doc["dir"], list(shots))
+        else:
+            why = points.gate(doc["dir"], "board")
+    except ImportError:
+        return
+    if why:
+        raise F.RmError("review", "the Board is not approved: " + "; ".join(why)
+                        + f" (sh bin/studio board status {Path(doc['dir']).name})")
+
+
 def _gate(doc: dict) -> None:
     try:
         from filmcheck import points
@@ -339,6 +365,7 @@ def cmd_render(a) -> int:
     doc = load(a.film)
     SC.gate(doc)
     _gate(doc)
+    _board_gate(doc)
     rec = fixer.render(doc, fresh=a.fresh, scale=a.scale, log=say)
     drawn = rec.get("drawn", "all")                  # specs/050: count only the frames drawn this time
     frames = doc["timeline"]["total"] if drawn == "all" else sum(b - a0 for _, a0, b in F.ranges(doc, drawn)) if drawn else 0
@@ -415,6 +442,7 @@ def cmd_fix(a) -> int:
             say(f"shots whose code changed: {', '.join(ch)}\n→ sh bin/studio remotion fix {doc['dir'].name} {','.join(ch)}")
         return 2
     SC.gate(doc, want)
+    _board_gate(doc, want)
     t0 = time.time()
     rec = fixer.fix(doc, want, log=say)
     frames = sum(b - a0 for _, a0, b in F.ranges(doc, want))
@@ -704,12 +732,66 @@ def cmd_strip(a) -> int:
     return _fw(run)
 
 
+def parse_shots(doc, spec):
+    import acting as AC
+    return AC.parse_shots(doc, spec)
+
+
+def _act(fn):
+    import acting as AC
+    try:
+        return _fw(fn)
+    except AC.ActError as e:
+        print(f"✗ {e}", file=sys.stderr)
+        return e.code
+
+
+def cmd_acting(a) -> int:
+    """specs/072: review the acting in motion (probe, sbs with sound, flipbooks, sheets, labeled rates)."""
+    import acting as AC
+
+    def run():
+        doc = load(a.film)
+        shots = AC.parse_shots(doc, a.shots) if a.shots else F.shots(doc)
+        r = AC.review(doc, shots, a.video, labels=not a.no_label, probe_only=a.probe_only)
+        p = r.get("probe")
+        if p is not None:
+            say(f"probe: {p['words']} spoken word(s), late {len(p['late'])}, open outside {p['openOutside']}, "
+                f"still > 1 s {len(p['still'])}, keys {len(p['keys'])} (bad {len(p['badKeys'])})")
+            for k in ("late", "still", "badKeys"):
+                for x in p[k][:12]:
+                    say(f"  ✗ {k}: {x}")
+        if r.get("sbs"):
+            say(f"✓ {r['sbs']}")
+            say(f"✓ {len(r['pictures']['flip'])} flipbook(s), {len(r['pictures']['ours'])} sheet(s) in {AC.out_dir(doc)}")
+        if r.get("rates"):
+            sm = r["rates"]["summary"]
+            say(f"rates (changes/s, median) ours {sm['ours']} · reference {sm['ref']} · ours/ref {sm['ratio_sum']}")
+            say(f"flagged (< 0.5 × reference): {', '.join(sm['flags']) or 'none'}  → {AC.out_dir(doc) / 'report.md'}")
+        return 1 if p is not None and not p["ok"] else 0
+    return _act(run)
+
+
+def cmd_acting_learn(a) -> int:
+    import actlearn as AL
+
+    def run():
+        r = AL.learn(a.set, [v for v in (a.videos or "").split(",") if v] or None, a.n)
+        say(f"✓ references/{a.set}/profile/acting.json: {r['shots_measured']} shot(s), {r['with_character']} with a character")
+        say(f"  rates median {({k: v['median'] for k, v in r['rates'].items()})}")
+        say(f"  talk {r['by_kind']['talk']} · quiet {r['by_kind']['quiet']}")
+        say(f"  mouths move with heard words in {r['narration_mouth_share']:.0%} → narration default '{r['narration_default']}'")
+        return 0
+    return _act(run)
+
+
 def cmd_sbs(a) -> int:
     import sbs as SB
 
     def run():
         doc = load(a.film)
-        say(f"✓ {SB.sbs(doc, Path(a.out) if a.out else None, Path(a.video) if a.video else None)}")
+        only = parse_shots(doc, a.shots) if getattr(a, "shots", None) else None
+        say(f"✓ {SB.sbs(doc, Path(a.out) if a.out else None, Path(a.video) if a.video else None, only)}")
         return 0
     return _fw(run)
 
@@ -779,6 +861,12 @@ def main(argv=None) -> int:
     p.add_argument("film"); p.add_argument("--shots"); p.add_argument("--n", type=int, default=5)
     p = sub.add_parser("sbs", help="specs/067: side-by-side video, reference left, film right")
     p.add_argument("film"); p.add_argument("--out"); p.add_argument("--video")
+    p.add_argument("--shots", help="specs/072: only these shots (S1-S60 or S3,S7)")
+    p = sub.add_parser("acting", help="specs/072: review the acting in motion next to the reference")
+    p.add_argument("film"); p.add_argument("--shots"); p.add_argument("--video")
+    p.add_argument("--no-label", action="store_true"); p.add_argument("--probe-only", action="store_true")
+    p = sub.add_parser("acting-learn", help="specs/072: measure the acting of a reference set")
+    p.add_argument("set"); p.add_argument("--videos"); p.add_argument("--n", type=int, default=60)
     p = sub.add_parser("words", help="specs/067: episode/shot-words.json, the words' frames inside each shot")
     p.add_argument("film")
     p = sub.add_parser("sound-suggest", help="specs/067: the reference's sounds per followed setting, library match")
@@ -789,7 +877,8 @@ def main(argv=None) -> int:
                 "uses": cmd_uses, "wi": cmd_wi, "frames": cmd_frames, "selfcheck": cmd_selfcheck,
                 "holds": cmd_holds, "state": cmd_state, "template": cmd_template, "camcheck": cmd_camcheck,
                 "camboard": cmd_camboard, "follow": cmd_follow, "compare": cmd_compare, "strip": cmd_strip,
-                "sbs": cmd_sbs, "words": cmd_words, "sound-suggest": cmd_sound_suggest}[a.cmd](a)
+                "sbs": cmd_sbs, "words": cmd_words, "sound-suggest": cmd_sound_suggest,
+                "acting": cmd_acting, "acting-learn": cmd_acting_learn}[a.cmd](a)
     except F.RmError as e:
         print(f"✗ {e.message}", file=sys.stderr)
         return e.exit

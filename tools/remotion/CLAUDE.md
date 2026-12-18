@@ -76,3 +76,33 @@ Dạng thứ hai của bộ máy trang web (hiến pháp 4.1.0 nguyên tắc VII
 - `kit/walk.tsx` (`frontWalk`, `standFront`, `feetCrossed`): không xuất từ `kit/index.ts`; phim import `'../../engine/walk'`, chỉ tính vào `kit_hash` của phim có import (`film.uses_walk`). Sửa `rig.tsx` hay `kit/index.ts` thì mọi phim Remotion phải vẽ lại cả phim, nên dáng đi mới nằm ở tệp riêng.
 - Quy ước chân của rig: `legL` gốc ở −17, `legR` ở +17; với `facing` 1, chân trái bật ra ngoài là `a` âm, chân phải là `a` dương. Cộng cùng một góc vào cả hai chân thì chân bắt chéo.
 - Dáng đứng: `standFront(pose)` đặt chân thẳng lệch 3° ra ngoài (hai bàn chân cách nhau như mẫu) và bật `pose.toes` (giày nhìn thẳng xoè ra hai bên, trường tuỳ chọn trong `rig.tsx`; vắng thì vẽ như cũ). Áp một lần ở chỗ vẽ người của phim (vd. `P` trong `parts.tsx`). Gối gập, chân dạng rộng cố ý, người quay nghiêng thì giữ nguyên. `basePose` 5/−5 là chân khép khi `facing` 1 nhưng chân dạng khi `facing` −1.
+
+## Diễn xuất v2 (specs/072)
+- `kit/acting.tsx` (`withActing`, `liven`, xuất lại `actface`), `kit/actface.ts` (hàm thuần: `mouthAt`, `blinkAt`, `dartAt`, `browAt`, `nodAt`, `breathAt`, `shiftAt`, `accentAt`, `faceBlend`, `nameLook`; hook `useActing` của `Hero`), `kit/actctx.ts` (context, giá trị theo lượt vẽ cho hàm thường). Không xuất từ `kit/index.ts`; phim import `'../../engine/acting'`.
+- `rig.tsx` chỉ được **chèn** dòng có đuôi `// act` hoặc khối `// act:begin … // act:end`. Phim không dùng acting tính `kit_hash` với `rig.tsx` đã bỏ các dòng đó (`film._kit_bytes`) và không tính ba tệp acting, nên dấu cũ giữ nguyên, không phải vẽ lại cả phim. Sửa dòng cũ của `rig.tsx` là đổi dấu của mọi phim. Test: `tests/remotion/test_acting.py` (rig không context vẽ y hệt bản đã bỏ dòng `act`).
+- Thứ tự vẽ: `Hero` gọi `useActing` rồi `Face` đọc `takeFace()` ngay sau (React vẽ con của một Hero trước Hero kế). `poseOf` (hàm thường) đọc `getCur()` do bọc shot đặt khi vẽ.
+- `acting.py` (`remotion acting`): probe Node trên hàm của kit; sheet 12 khung 6 fps ô 640 px; nhãn độc lập (Opus, chỉ Read) ghi **trạng thái từng khung** (miệng, mắt, lông mày, mã đầu, mã thân) rồi code đếm số lần đổi. Đừng bảo mô hình tự đếm trên ô nhỏ: lần đầu (24 khung, ô 320 px) nó đếm 3 lần đổi miệng/giây trên master không có miệng động. `actlearn.py` (`remotion acting-learn`). `sbs.py --shots` cho một đoạn.
+
+## Board: ảnh lật trước video (specs/073)
+- Điểm `board` cho phim Remotion: bật khi `film.json → "board": true` (`remotion new` ghi) hoặc `points <phim> on board`; phim cũ không có cờ thì như trước. `render` và `fix` gọi `_board_gate` (`points.gate(d, "board")`).
+- Dùng chung mã Board của AE (`tools/filmcheck/board.py`, `boardcheck.py`, `boardcli.py`, sổ ghi chú pins, khung Board của app): `board.film()` trả doc giả `{engine: "remotion", shots, dir, rm}`; `src_sha` của shot = dấu tự soi (`selfcheck.sigs`), giữ ở `board/.sigs.json` theo khoá là nội dung `episode/*.ts(x)|*.json` (tính dấu mất vài phút với phim 300 shot).
+- `flipbook.py`: 5 khung (4–6 qua `episode.json → board.frames`) mỗi shot qua `remotion frames` (GPU, cắt từ video thô khi còn mới), ghép thành dải `board/S#.jpg` ô 480 px có số khung. Mục kiểm `boardcheck.RM_ITEMS` (11 điểm What If + `contact|cause|task|place` chặn); điểm What If ghi vào `selfcheck.json` cùng dấu.
+- Không sửa `refs/` để thêm 4 điểm vật lý: chúng nằm ở `boardcheck.RM_ITEMS` và skill `film-make`.
+
+## Board theo phần (specs/075)
+- `episode.json → board.parts`: `"chapters"`, hoặc dải shot theo thứ tự timeline `{"P1": "S1-S60", "P2": {"shots": "S61-S120", "title": "…"}}`. Vắng thì Board một khối như specs/073. Shot thiếu hay trùng: `BoardError(code="parts")`, cổng chặn.
+- `tools/filmcheck/boardparts.py`:
+  - dấu mỗi phần = danh sách shot + `src_sha` và kết quả soi của shot trong phần + ghi chú mở của chúng, nên sửa phần khác không làm phần đã duyệt cũ;
+  - lượt gửi ở `board/checks.json → parts.<id>`;
+  - lần duyệt ở `checks.json → reviews.approved["board@<id>"]`.
+- `points.state(board)` của phim chia phần là `approved` khi mọi phần đã duyệt. `points.approve(board)` duyệt mọi phần đang sạch.
+- `remotion fix` gọi `_board_gate(doc, shots)`: chỉ chờ các phần chứa các shot đó.
+- Lệnh: `board parts`, `board status|send --part`, `point approve … board --part`.
+- App: nhóm theo phần, op `board-part-approve`.
+- Dấu đổi mà hình không đổi (FR-011): lúc duyệt, `board/.approved/<phần>.json` lưu bản xám 1/12 của mỗi ảnh. Khi mọi ảnh của phần đã vẽ lại, soi và ghi chú như cũ, ảnh khớp (lệch tối đa 12, trung bình ≤ 1) thì lần duyệt chuyển sang dấu mới (`carried_at`). Sửa tệp dùng chung chỉ cần `board build` lại các shot rồi chấm lại.
+- Video từng shot (FR-012): `board clips <phim> [S…]` cắt `board/clips/S#.mp4` từ `out/<slug>-raw.mp4` (chỉ shot có dấu trong `build.json → shot_hashes` khớp code hiện tại; video câm thì lấy `public/voice.wav`); app hiện trình phát dưới dải ảnh lật. Động tác (tung xu, rửa bát) phải xem bằng clip: ảnh lật 5 khung bỏ lọt cú tung dài 10 khung.
+- Test: `tests/remotion/test_board_parts.py`.
+
+## Dáng người lớn và kiểu áo (specs/074)
+- `kit/build.tsx`: Look có thêm `build: 'kid'|'adult'|'elder'` (đầu thu quanh cổ 0,7 / 0,72, vai rộng; người già đầu đưa ra trước), `top: 'hoodie'|'sweater'|'cardigan'|'dress'` (váy đi theo hai đầu gối nên ngồi, bước vẫn đúng), `bald: true` (tóc bông bạc quanh tai và gáy), `shirt` (áo trong của cardigan). Dùng qua `adult(look, top)`, `elder(look, top)` của `'../../engine/build'`; vẽ người lớn ở khoảng 1,4 lần tỉ lệ của trẻ: đầu ra cỡ đầu trẻ, người cao khoảng 1,3 lần. `headAt(pose, look)` cho tâm đầu đúng theo dáng; `joints`, `handR/handL`, `LEG_LEN` không đổi.
+- `rig.tsx` chỉ được chèn dòng có đuôi `// build` (TS) hoặc `{/* build */}` (JSX); đầu được bọc bằng `HeadWrap` (không có dáng thì là fragment, markup y hệt). Phim không dùng (`film.uses_build`: import `engine/build`, hoặc ghi `build:`, `top:`, `bald: true` trong `episode/`) băm `rig.tsx` đã bỏ các dòng đó và không tính `build.tsx`, nên giữ dấu cũ. Test: `tests/remotion/test_build.py`.

@@ -1,5 +1,7 @@
 import React from 'react';
 import { lerp, easeInOut } from './anim';
+import { useActing, takeFace, faceBlend, actingNow } from './actface'; // act
+import { buildParts, HeadWrap } from './build'; // build
 
 // The cast, drawn entirely in code: one rig, and a costume (a Look) per character. Every character is built
 // once here, so they look identical in every shot: that's the "drawn, not guessed" point. Original
@@ -40,6 +42,7 @@ export type Look = {
   hairdo?: 'tuft' | 'puff' | 'buns' | 'bob' | 'flat' | 'none';
   hat?: 'cap' | 'beanie' | 'none';
   hatC?: string;
+  build?: 'kid' | 'adult' | 'elder'; top?: 'hoodie' | 'sweater' | 'cardigan' | 'dress'; bald?: boolean; shirt?: string; // build
 };
 export type CastName = 'pip' | 'pipHood' | 'pipInk' | 'mo' | 'sis' | 'mom' | 'suit';
 export const LOOKS: Record<CastName, Look> = {
@@ -88,6 +91,11 @@ export type Pose = {
   glint?: number; // 0..1 the eyes light up in the power's colour (set it after poseAt: it isn't interpolated)
   glintColor?: string;
   toes?: number; // 0..1 front-facing shoes point outward, left shoe left, right shoe right (specs/068); absent = both toward facing
+  who?: string; // specs/072: the character's name for speech marks and keys // act
+  still?: boolean; // specs/072: frozen on purpose, no life motion // act
+  walking?: boolean; // specs/072: set by step helpers, no weight shift // act
+  exprPrev?: Expr; // specs/072: the face blending out (faceAt with acting on) // act
+  exprMix?: number; // specs/072: 0..1 through the blend // act
 };
 
 export const basePose: Pose = {
@@ -208,6 +216,7 @@ export const limbSpread = (yaw: number) => 1 - 0.85 * Math.min(1, Math.abs(yaw))
 
 /** Face swaps happen through a blink: two frames shut either side of each change, as in the genre. */
 export const faceAt = (f: number, keys: [number, Expr][]): { expr: Expr; blink: number } => {
+  if (actingNow()) return faceBlend(f, keys) as { expr: Expr; blink: number }; // act
   let expr = keys[0][1];
   let blink = 0;
   for (let i = 0; i < keys.length; i++) {
@@ -303,6 +312,26 @@ const Face: React.FC<{ expr: Expr; blink: number; look: number; glasses: number;
     dizzy: <path d={`M -14 ${mY + 4} Q -7 ${mY - 4} 0 ${mY + 4} Q 7 ${mY + 12} 14 ${mY + 4}`} stroke={ink} strokeWidth={5} fill="none" strokeLinecap="round" />,
     tired: <path d={`M -11 ${mY + 4} Q 0 ${mY} 11 ${mY + 4}`} stroke={ink} strokeWidth={5} fill="none" strokeLinecap="round" />,
   };
+  // act:begin
+  // specs/072: the mouth talks (3 openings), the brows lift on emphasis, a change of face blends over 3 frames
+  const ax$ = takeFace();
+  if (ax$) {
+    const m = ax$.mouth;
+    const talk = (e: Expr): React.ReactNode =>
+      m <= 0 ? mouth[e]
+      : e === 'happy' ? <path d={`M -18 ${mY - 4} Q 0 ${mY + 20 + 10 * m} 18 ${mY - 4} Z`} fill={ink} />
+      : e === 'shock' ? <ellipse cx={0} cy={mY + 4} rx={10 + 2 * m} ry={14 * (0.75 + 0.4 * m)} fill={ink} />
+      : <ellipse cx={0} cy={mY + 3} rx={9 + 5 * m} ry={3 + 8 * m} fill={ink} />;
+    const sc = (k: number, n: React.ReactNode) => <g transform={`translate(0 ${mY}) scale(${k}) translate(0 ${-mY})`}>{n}</g>;
+    const u = ax$.mix;
+    const node = ax$.prev && u !== undefined && u < 1 ? (u < 0.5 ? sc(1 - 1.2 * u, talk(ax$.prev as Expr)) : sc(0.4 + 1.2 * (u - 0.5), talk(expr))) : talk(expr);
+    const lift = 7 * ax$.brow;
+    const bp = brows[expr];
+    const up = bp && lift > 0.2;
+    mouth[expr] = <g>{node}{up ? <path d={bp} transform={`translate(0 ${-lift})`} stroke={ink} strokeWidth={5} fill="none" strokeLinecap="round" /> : null}</g>;
+    if (up) brows[expr] = '';
+  }
+  // act:end
   return (
     <g transform={`translate(${yaw * 30} 0) scale(${1 - 0.28 * ay} 1)`}>
       {eye(-21)}
@@ -337,6 +366,8 @@ const Face: React.FC<{ expr: Expr; blink: number; look: number; glasses: number;
 };
 
 export const Hero: React.FC<{ pose: Pose; shadow?: number; rimId?: string; look?: Look }> = ({ pose, shadow = 1, rimId = 'rimR', look = LOOKS.pipHood }) => {
+  const act$ = useActing(pose, look); // act
+  if (act$) pose = act$.pose; // act
   const j = joints(pose);
   const L = look;
   // limbs are light with a dark outline, so they read on the dark sets (navy limbs vanished on navy walls)
@@ -377,6 +408,7 @@ export const Hero: React.FC<{ pose: Pose; shadow?: number; rimId?: string; look?
     );
   };
   const kw = turnWidth(pose.yaw);
+  const bx = buildParts(pose, L, j, kw); // build
   const torso = (
     <g transform={`rotate(${pose.tilt}) translate(${pose.yaw * 6} 0) scale(${kw} 1)`}>
       <path d="M -46 -112 Q 0 -124 46 -112 L 40 2 Q 0 12 -40 2 Z" fill={L.jacket} stroke={L.line} strokeWidth={4} strokeLinejoin="round" />
@@ -404,6 +436,7 @@ export const Hero: React.FC<{ pose: Pose; shadow?: number; rimId?: string; look?
   );
   const head = (
     <g transform={`rotate(${pose.tilt}) rotate(${pose.headTilt} 0 ${HEAD.y + 40})`}>
+      <HeadWrap t={bx?.headT}>{/* build */}
       <circle cx={HEAD.x} cy={HEAD.y} r={HEAD.r} fill={L.skin} stroke={L.line} strokeWidth={4} />
       <path d={`M ${HEAD.x + 14} ${HEAD.y + 58} A ${HEAD.r} ${HEAD.r} 0 0 0 ${HEAD.x + 60} ${HEAD.y + 14} A 70 70 0 0 1 ${HEAD.x + 14} ${HEAD.y + 58} Z`} fill={L.skinShade} />
       {L.gloss ? (
@@ -452,6 +485,7 @@ export const Hero: React.FC<{ pose: Pose; shadow?: number; rimId?: string; look?
         // short combed-back hair with a hard side parting
         <path transform={`translate(${-pose.yaw * 14} 0)`} d={`M -60 ${HEAD.y - 18} Q -64 ${HEAD.y - 70} 4 ${HEAD.y - 68} Q 64 ${HEAD.y - 64} 60 ${HEAD.y - 18} Q 52 ${HEAD.y - 44} 18 ${HEAD.y - 46} L 12 ${HEAD.y - 54} L 6 ${HEAD.y - 46} Q -44 ${HEAD.y - 46} -60 ${HEAD.y - 18} Z`} fill={L.hair} />
       ) : null}
+      {bx?.hair}{/* build */}
       {pose.back ? null : <Face expr={pose.expr} blink={pose.blink} look={pose.look} glasses={pose.glasses} yaw={pose.yaw} ink={L.face} glint={pose.glint} glintColor={pose.glintColor} sclera={L.sclera} />}
       {L.hat === 'cap' ? (
         <g transform={`translate(${-pose.yaw * 14} 0)`}>
@@ -473,6 +507,7 @@ export const Hero: React.FC<{ pose: Pose; shadow?: number; rimId?: string; look?
             return <circle key={k} cx={Math.cos(a) * 54} cy={HEAD.y + Math.sin(a) * 54} r={24} fill={L.hair} />;
           })
         : null}
+      </HeadWrap>{/* build */}
     </g>
   );
   return (
@@ -484,6 +519,7 @@ export const Hero: React.FC<{ pose: Pose; shadow?: number; rimId?: string; look?
           {pose.yaw < 0 ? <>{limb(j.legR, 12)}{shoe(j.legR, 1)}{limb(j.legL, 12)}{shoe(j.legL, -1)}</> : <>{limb(j.legL, 12)}{shoe(j.legL, -1)}{limb(j.legR, 12)}{shoe(j.legR, 1)}</>}
           {pose.yaw < 0 ? <>{limb(j.armR, 11)}{hand(j.armR, -1, pose.handR)}</> : <>{limb(j.armL, 11)}{hand(j.armL, 1, pose.handL)}</>}
           {torso}
+          {bx?.torso}{bx?.skirt}{/* build */}
           {pose.yaw < 0 ? <>{limb(j.armL, 11)}{hand(j.armL, 1, pose.handL)}</> : <>{limb(j.armR, 11)}{hand(j.armR, -1, pose.handR)}</>}
           {L.extra === 'hood' ? (
             <g transform={`rotate(${pose.tilt}) rotate(${pose.headTilt * 0.5} 0 ${HEAD.y + 40})`}>

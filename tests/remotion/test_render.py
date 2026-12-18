@@ -1,5 +1,6 @@
 """A real build and render of the starter film (FR-007, FR-009, FR-010). Skipped without Remotion installed; uses the
 GPU when the machine has one, else the CPU (allowed here: STUDIO_RENDER_MODE is not touched, the test sets the browser)."""
+import json
 import os
 import shutil
 import subprocess
@@ -27,6 +28,10 @@ class RenderTest(unittest.TestCase):
     def test_new_build_render(self):
         r = self.studio("new", NAME)
         self.assertEqual(r.returncode, 0, r.stderr)
+        fj = self.d / "film.json"   # specs/073: a new film waits for its Board; this test is about render, not the Board
+        doc = json.loads(fj.read_text())
+        self.assertTrue(doc.pop("board"))
+        fj.write_text(json.dumps(doc))
         r = self.studio("build", NAME, "--cpu")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(sorted(p.name for p in (self.d / "out" / ".stills").iterdir()), ["S1.png", "S2.png"])
