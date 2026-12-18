@@ -4,6 +4,8 @@ Each shot of shots.tsx reaches helper declarations (the same reach as the shot h
   cast   UPPER_CASE looks (adult(…), elder(…), or objects with hair/skin/top… keys) reached by shots
   sets   PascalCase components named …Set, with a night variant when a shot that uses the set says night or dark
   props  other components drawn by ≥ 2 shots and by at most 60 % of them (helpers every shot uses are tools, not props)
+         that look like an object: a place (x and y, or a hand h) and a size (s or r), and no children, text, people or
+         camera (wrappers, captions, scenes, shadows and veils are not props)
   faces  the expression names (rig Expr) written in the shots that reach a character
 A suggestion is a starting point: Claude checks and edits episode/design.tsx before `design build`."""
 import json
@@ -20,6 +22,10 @@ ALIAS = re.compile(r"^(?:export\s+)?const\s+\w+\s*(?::\s*\w+\s*)?=\s*([A-Z][A-Z0
 TOKEN = re.compile(r"[\w$]+")
 COMPONENT = re.compile(r"React\.FC|=>\s*\(\s*<|return\s*\(\s*<|<g\b|<svg\b")
 NIGHT = re.compile(r"\b(night|dark|NIGHT)\b")
+FC_OPEN = re.compile(r"React\.FC<\s*\{")
+PROP_KEY = re.compile(r"(\w+)\??\s*:\s*([\w.]+)?")
+NOT_OBJECT = {"children", "txt", "text", "lines", "people", "set", "id", "len"}
+CAMERA_TYPES = {"Cam", "Camera"}
 PROP_MAX_SHARE = 0.6
 PROP_CAP = 24
 
@@ -41,6 +47,27 @@ def _decls(doc: dict) -> dict:
         for name, text in decls:
             out.setdefault(name, {"file": f.stem, "text": text, "exported": text.lstrip().startswith("export")})
     return out
+
+
+def objectlike(text: str) -> bool:
+    """A component drawn as an object: placed and sized, not a wrapper, caption, scene or overlay."""
+    m = FC_OPEN.search(text[:800])
+    if not m:
+        return False
+    depth, i, top = 1, m.end(), []
+    while i < len(text) and depth:                 # the top level of the props type only (h: { x; y } stays one key)
+        ch = text[i]
+        depth += ch == "{"
+        depth -= ch == "}"
+        if depth == 1 and ch != "}":
+            top.append(ch)
+        i += 1
+    pairs = PROP_KEY.findall("".join(top))
+    if any(t in CAMERA_TYPES for _, t in pairs):
+        return False
+    keys = {k for k, _ in pairs}
+    placed = {"x", "y"} <= keys or "h" in keys
+    return placed and bool(keys & {"s", "r"}) and not keys & NOT_OBJECT
 
 
 def find(d: Path) -> dict:
@@ -82,7 +109,8 @@ def find(d: Path) -> dict:
         elif PASCAL.match(n) and n.endswith("Set"):
             night = any(NIGHT.search(text[s]) for s in us)
             sets.append({"item": n, "file": info["file"], "uses": us, "variants": ["day", "night"] if night else ["day"]})
-        elif PASCAL.match(n) and COMPONENT.search(info["text"]) and 2 <= len(us) <= max(2, PROP_MAX_SHARE * len(shots)):
+        elif PASCAL.match(n) and COMPONENT.search(info["text"]) and objectlike(info["text"]) \
+                and 2 <= len(us) <= max(2, PROP_MAX_SHARE * len(shots)):
             props.append({"item": n, "file": info["file"], "uses": us})
     key = lambda r: (-len(r["uses"]), r["item"])  # noqa: E731
     return {"cast": sorted(cast, key=key), "sets": sorted(sets, key=key), "props": sorted(props, key=key)[:PROP_CAP],

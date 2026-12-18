@@ -113,6 +113,9 @@ def run_remotion(d: Path) -> dict:
     if not (d / "public" / "voice.wav").is_file():
         issues.append(_issue("asr_mismatch", "voice", 0.0, "no public/voice.wav", "the voice",
                              fix="sh bin/studio remotion wi <film> voice"))
+    if isinstance(words, list) and words and not any(isinstance(w, dict) and "b" in w for w in words):
+        from filmcheck import rmfilm               # a long episode joins its chapters' words without beats (specs/049):
+        words = rmfilm._beats_by_count(words, script)   # the same split narration.json uses
     by = {}
     for w in words if isinstance(words, list) else []:
         if isinstance(w, dict) and "b" in w:

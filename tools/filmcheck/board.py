@@ -99,28 +99,52 @@ def items_of(doc: dict) -> dict:
     return boardcheck.base_items("remotion" if doc.get("engine") == "remotion" else "ae")
 
 
+def settled(sig: tuple) -> bool:
+    """Every (…, size, mtime_ns) of sig is older than 2 s: a file written twice within the clock's step keeps its time,
+    so a newer one is hashed every time (as git does with racy entries)."""
+    edge = time.time_ns() - 2_000_000_000
+    return all(x[-1] < edge for x in sig if isinstance(x, tuple))
+
+
+_RM_KEYS: dict = {}           # the episode files' (name, size, mtime_ns) → key: asked once per shot, read once
+
+
 def _rm_key(d: Path) -> str:
     """What the sigs depend on: every file of episode/ that is code or the timeline (cheap to read)."""
-    h = hashlib.sha256()
     ep = Path(d) / "episode"
-    for f in sorted(ep.glob("*")):
-        if f.suffix in (".tsx", ".ts", ".json") and f.is_file():
-            h.update(f.name.encode() + b"\0" + f.read_bytes() + b"\0")
-    return h.hexdigest()[:16]
+    fs = [f for f in sorted(ep.glob("*")) if f.suffix in (".tsx", ".ts", ".json") and f.is_file()]
+    try:
+        sig = (str(ep),) + tuple((f.name, st.st_size, st.st_mtime_ns) for f in fs for st in (f.stat(),))
+    except OSError:
+        sig = None
+    if sig is not None and sig in _RM_KEYS:
+        return _RM_KEYS[sig]
+    h = hashlib.sha256()
+    for f in fs:
+        h.update(f.name.encode() + b"\0" + f.read_bytes() + b"\0")
+    out = h.hexdigest()[:16]
+    if sig is not None and settled(sig):
+        if len(_RM_KEYS) > 200:
+            _RM_KEYS.clear()
+        _RM_KEYS[sig] = out
+    return out
 
 
 def rm_sigs(doc: dict) -> dict:
     """Self-check sigs of a Remotion film; computing them reads and parses every shot, so they are kept in
     board/.sigs.json keyed by the episode files."""
     d = Path(doc["dir"])
+    if doc.get("_sigs_once") and "_sigs" in doc:   # one loaded film, many shots asked: the folder is read for the first only
+        return doc["_sigs"]
     key = _rm_key(d)
     if doc.get("_sigs_key") == key:
+        doc["_sigs_once"] = True
         return doc["_sigs"]
     cache = bdir(d) / ".sigs.json"
     try:
         c = json.loads(cache.read_text(encoding="utf-8"))
         if c.get("key") == key:
-            doc["_sigs_key"], doc["_sigs"] = key, c["sigs"]
+            doc["_sigs_key"], doc["_sigs"], doc["_sigs_once"] = key, c["sigs"], True
             return c["sigs"]
     except (OSError, ValueError):
         pass
@@ -128,7 +152,7 @@ def rm_sigs(doc: dict) -> dict:
     sg = SC.sigs(doc["rm"])
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps({"key": key, "sigs": sg}) + "\n", encoding="utf-8")
-    doc["_sigs_key"], doc["_sigs"] = key, sg
+    doc["_sigs_key"], doc["_sigs"], doc["_sigs_once"] = key, sg, True
     return sg
 
 

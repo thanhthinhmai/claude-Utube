@@ -984,6 +984,9 @@ main.wide-film #film-player .sh-strip-tools .sh-filters button { padding: 2px 10
 .design-sheet .pin, .video-wrap .pin { position: absolute; transform: translate(-50%, -50%); width: 20px; height: 20px; border-radius: 50%; background: var(--warn); color: var(--panel); font: 700 11px/20px system-ui, sans-serif; text-align: center; box-shadow: 0 0 0 2px var(--panel); pointer-events: none; z-index: 1; }
 .design-sheet .pin.new, .video-wrap .pin.new { background: var(--accent); }
 .design-sheet img { cursor: crosshair; display: block; }
+/* the sheet and the part's video keep to the panel: the strip below them scrolls, it never widens the page */
+#design-box, #video-box { max-width: 960px; min-width: 0; }
+#design-box .design-sheet, #video-box .video-wrap { max-width: 100%; margin: 0; }
 .wf-steps { list-style: none; padding: 0; margin: 0 0 10px; gap: 6px; flex-wrap: wrap; }
 .wf-steps li { padding: 3px 9px; border-radius: 12px; border: 1px solid var(--line); font-size: 13px; }
 .wf-steps li.on { border-color: var(--accent); font-weight: 600; }
@@ -994,3 +997,21 @@ main.wide-film #film-player .sh-strip-tools .sh-filters button { padding: 2px 10
 .pic-chip img { vertical-align: middle; border-radius: 3px; }
 .pin-form textarea { width: 100%; min-height: 60px; }
 #done-body .dot-note { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--warn); vertical-align: middle; }
+/* "Done so far" never grows past its column: a long strip of shots or sheets scrolls inside it (specs/076) */
+.panel.done { grid-template-columns: minmax(0, 1fr); }
+#done-body { min-width: 0; }
+.rm-chapters { padding-left: 0; list-style: none; margin: 10px 0; display: grid; gap: 8px; max-width: 960px; }
+.rm-chapters li { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; background: var(--panel); }
+.rm-chapters li p { margin: 6px 0 0; }
+.flip-view { margin: 6px 0 8px; }
+.flip-view canvas { width: 100%; height: auto; display: block; border-radius: 8px; background: #18181c; cursor: pointer; }
+.flip-view .flip-ctl { gap: 6px; margin-top: 6px; align-items: center; flex-wrap: wrap; }
+.flip-view #flip-btns { gap: 4px; }
+.flip-view .flip-stage { position: relative; }
+.flip-view .flip-pins { position: absolute; inset: 0; pointer-events: none; }
+.flip-view .flip-pins .pin { position: absolute; transform: translate(-50%, -50%); }
+.flip-view .nav-arrow { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 44px; height: 64px; border: 0; border-radius: 8px; background: rgba(20, 18, 28, .45); color: #fff; font: 700 34px/1 system-ui, sans-serif; cursor: pointer; }
+.flip-view .nav-arrow:hover { background: rgba(20, 18, 28, .7); }
+.flip-view .nav-arrow:disabled { opacity: .2; cursor: default; }
+.flip-view .nav-arrow.prev { left: 8px; } .flip-view .nav-arrow.next { right: 8px; }
+.flip-view #flip-btns .has-note { box-shadow: inset 0 -3px 0 var(--accent); }

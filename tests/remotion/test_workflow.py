@@ -63,6 +63,29 @@ class Steps(unittest.TestCase):
             self.assertTrue(workflow.gate(d, "design") == [] or all("Design" not in w for w in workflow.gate(d, "design")))
 
 
+    def test_workflow_rail_has_voice_before_design(self):
+        from filmcheck import steps
+        with tempfile.TemporaryDirectory() as t:
+            names = [s["name"] for s in steps.status(td.wf_film(Path(t)))]
+            self.assertLess(names.index("Voice"), names.index("Design"))
+            self.assertLess(names.index("Design"), names.index("Board"))
+
+
+class Cli(unittest.TestCase):
+    def test_every_subcommand_reaches_its_handler(self):
+        """A sub-option named like the dispatcher's own fields (group, cmd) must not hide the command (`--group`)."""
+        import importlib.util
+        sys.path.insert(0, str(ROOT / "tools" / "filmcheck"))
+        spec = importlib.util.spec_from_file_location("filmcheck_cli", ROOT / "tools" / "filmcheck" / "cli.py")
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        for argv in (["design", "build", "f", "--group", "sets"], ["design", "send", "f", "--group", "cast"],
+                     ["design", "status", "f"], ["design", "suggest", "f"], ["video", "status", "f"],
+                     ["video", "send", "f", "C01"], ["workflow", "status", "f"]):
+            a = cli.parser().parse_args(argv)
+            self.assertIn((a.group, a.cmd), cli.COMMANDS, argv)
+
+
 class Carry(unittest.TestCase):
     def test_matching_pictures_carry_and_different_ones_wait(self):
         with tempfile.TemporaryDirectory() as t:

@@ -43,13 +43,29 @@ def parse_list(text) -> list:
 
 
 # ---------- fingerprints by part (research R2) ----------
+_HASHED: dict = {}            # (rel, size, mtime_ns)… → digest: a page shows every point's state, each re-hashing the
+                              # same files (a master video, 315 shots of code); an unchanged file set is not read again
+
+
 def _hash(d: Path, files: list) -> str:
+    fs = sorted((f for f in files if f.is_file()), key=lambda f: f.relative_to(d).as_posix())
+    try:
+        sig = tuple((str(p), st.st_size, st.st_mtime_ns) for p in fs for st in (p.stat(),))
+    except OSError:
+        sig = None
+    if sig is not None and sig in _HASHED:
+        return _HASHED[sig]
     h = hashlib.sha256()
-    for p in sorted((f for f in files if f.is_file()), key=lambda f: f.relative_to(d).as_posix()):
+    for p in fs:
         h.update(p.relative_to(d).as_posix().encode() + b"\0")
         h.update(p.read_bytes())
         h.update(b"\0")
-    return h.hexdigest()[:16]
+    out = h.hexdigest()[:16]
+    if sig is not None and all(x[2] < time.time_ns() - 2_000_000_000 for x in sig):   # settled files only
+        if len(_HASHED) > 2000:
+            _HASHED.clear()
+        _HASHED[sig] = out
+    return out
 
 
 def fingerprint(film_dir: Path, point: str) -> str:

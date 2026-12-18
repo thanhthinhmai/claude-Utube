@@ -9,7 +9,7 @@ const STATUS = {
 };
 const KIND = { learn: "Learn a style", film: "Make a film", topics: "Score topics" };
 const REVIEW = { "style-1": "Review 1: style draft", "style-2": "Review 2: proof frame", question: "Question from the studio",
-  treatment: "Treatment review", script: "Script review", cast: "Cast review", camera: "Camera review", board: "Board review", voice: "Voice review", animatic: "Animatic review", shots: "Shots review", mix: "Mix review",
+  treatment: "Treatment review", script: "Script review", cast: "Cast review", camera: "Camera review", board: "Board review", design: "Design review", video: "Video review", voice: "Voice review", animatic: "Animatic review", shots: "Shots review", mix: "Mix review",
   publish: "Publish review" };
 // Online mode (specs/007): the same page serves many customers; MODE comes from GET /health
 let MODE = "local";
@@ -506,7 +506,7 @@ function stepHtml(j) {
 }
 /** @type {any} */
 const DONE = { job: null, data: null, tab: null, group: 0, respelled: false, sheet: 1, shotMode: "sheet", shotCount: 24,
-  lines: null, dur: null, labels: null, audio: null, playing: null, drawn: {} };
+  lines: null, dur: null, labels: null, audio: null, playing: null, drawn: {}, flipFrame: 0 };
 const fileUrl = (/** @type {string} */ path) => `${API}/jobs/${encodeURIComponent(DONE.job.id)}/files/${path.split("/").map(encodeURIComponent).join("/")}`;
 const mmss = (/** @type {number} */ s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 const shotFile = (/** @type {string} */ id) => `.check/shots/${id}.jpg`;
@@ -575,7 +575,7 @@ async function editPanel(body) {
   if (pt === "video") { videoBar(body); return; }
   if (pt === "mix" && RAIL.data.sound) { editSound(body); return; }
   const edit = { script: async () => { const sc = body.querySelector(".script"); if (sc) sc.remove(); await editScript(body); },
-    voice: async () => { body.querySelectorAll(".tbl, .done-actions").forEach((x) => x.remove()); await editVoice(body); },
+    voice: async () => { body.querySelectorAll(".tbl, .done-actions").forEach((x) => x.remove()); if (await editVoice(body) === false) approveBar(body, "voice"); },
     mix: async () => editMix(body),
     publish: async () => editPublish(body),
     shots: async () => {
@@ -628,7 +628,26 @@ function doneScript(body, s) {
 }
 
 /** @param {HTMLElement} body @param {any} s */
+/** specs/076: a Remotion film's voice, one track cut by chapter: play each chapter and read its lines. */
+function doneRmVoice(body, /** @type {any} */ s) {
+  const src = `${fileUrl(s.audio)}?v=${esc(s.version || "")}`;
+  const fmt = (/** @type {number} */ x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
+  body.innerHTML = `<p class="muted small">${s.chapters.length > 1 ? `${s.chapters.length} chapters · ` : ""}${fmt(s.seconds || 0)}${s.words ? ` · ${s.words} words` : ""} · ${s.chars} characters${s.model ? ` · ${esc(s.model)}` : ""}${s.engine ? ` · ${esc(s.engine)}` : ""}</p>
+    <audio id="rm-voice" controls preload="metadata" src="${src}" style="width:100%;max-width:960px"></audio>
+    <ol class="rm-chapters">${s.chapters.map((/** @type {any} */ c) => `<li><div class="row spread"><b>${esc(c.id)}${c.title ? ` · ${esc(c.title)}` : ""}</b>
+        <span class="row"><span class="muted small">${fmt(c.s)}–${fmt(c.e)}</span> <button class="btn small" data-from="${c.s}" data-to="${c.e}" aria-label="Play ${esc(c.id)}">▶ Play</button></span></div>
+      <p class="small">${esc(c.text)}</p></li>`).join("")}</ol>
+    <p class="hint muted small">Listen to each chapter. To change a line or a pause, use "Request changes…" with what to change; reading again costs ElevenLabs credit, which Claude asks for first.</p>`;
+  const a = /** @type {HTMLAudioElement} */ (body.querySelector("#rm-voice"));
+  let stopAt = 0;
+  a.ontimeupdate = () => { if (stopAt && a.currentTime >= stopAt) { a.pause(); stopAt = 0; } };
+  body.querySelectorAll("[data-from]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => {
+    const e = /** @type {HTMLElement} */ (el);
+    a.currentTime = Number(e.dataset.from); stopAt = Number(e.dataset.to) || 0; a.play();
+  }; });
+}
 async function doneVoice(body, s) {
+  if (s && s.remotion) { doneRmVoice(body, s); return; }
   if (!DONE.lines || DONE.drawn.linesVersion !== s.version) {
     try {
       DONE.lines = await (await fetch(fileUrl("lines.json"), { credentials: "same-origin" })).json();
@@ -1348,7 +1367,11 @@ async function doneBoard(body, _s) {
     ${partBar}
     ${s ? `<div class="anim-note cam-box" id="board-box" data-shot="${esc(s.id)}">
       <div class="row spread"><b>${esc(s.id)}</b>${rm ? `<span class="muted small">${list.indexOf(s) + 1} / ${list.length} · ← → to move${s.line ? ` · ${esc(s.line)}` : ""}</span>` : `<button class="btn small" id="board-close">Close</button>`}</div>
-      <div class="cam-still board-still" style="position:relative">${s.still ? `<img src="${fileUrl(s.still)}" alt="Board ${esc(s.id)}">` : `<div class="shot-none muted">${esc(s.missing || "no still")}</div>`}${rm ? `<button class="nav-arrow prev" data-step="-1" aria-label="Previous shot"${list.indexOf(s) === 0 ? " disabled" : ""}>‹</button><button class="nav-arrow next" data-step="1" aria-label="Next shot"${list.indexOf(s) === list.length - 1 ? " disabled" : ""}>›</button>` : ""}</div>
+      ${rm && s.still ? `<div class="flip-view"><div class="flip-stage"><canvas id="flip-canvas" aria-label="Frame of ${esc(s.id)}"></canvas><div class="flip-pins"></div>
+        <button class="nav-arrow prev" data-step="-1" aria-label="Previous shot"${list.indexOf(s) === 0 ? " disabled" : ""}>‹</button><button class="nav-arrow next" data-step="1" aria-label="Next shot"${list.indexOf(s) === list.length - 1 ? " disabled" : ""}>›</button></div>
+        <div class="row flip-ctl"><button class="btn small" id="flip-play" aria-label="Play the flipbook">▶ Play</button><span id="flip-btns" class="row"></span>
+        <span class="muted small" id="flip-lab"></span></div></div>` : ""}
+      ${rm && s.still ? "" : `<div class="cam-still board-still" style="position:relative">${s.still ? `<img src="${fileUrl(s.still)}" alt="Board ${esc(s.id)}">` : `<div class="shot-none muted">${esc(s.missing || "no still")}</div>`}${rm ? `<button class="nav-arrow prev" data-step="-1" aria-label="Previous shot"${list.indexOf(s) === 0 ? " disabled" : ""}>‹</button><button class="nav-arrow next" data-step="1" aria-label="Next shot"${list.indexOf(s) === list.length - 1 ? " disabled" : ""}>›</button>` : ""}</div>`}
       ${s.clip ? `<div class="board-clip"><video controls preload="metadata" playsinline src="${fileUrl(s.clip)}" aria-label="Clip of ${esc(s.id)}"></video><span class="muted small">Watch the motion of ${esc(s.id)} (sound included). Pin notes on the frames above.</span></div>` : ""}
       ${pin ? `<div class="pin-form"><textarea id="board-pin-note" rows="2" maxlength="2000" aria-label="Note" placeholder="What should change? Type it, or paste a screenshot with Ctrl+V.">${esc(pin.text || "")}</textarea>
         ${(pin.images || []).length ? `<div class="sh-pending">${pin.images.map((/** @type {string} */ f, /** @type {number} */ i) => `<span class="board-pic"><img src="${fileUrl(`board/note-images/${f}`)}" alt="Picture ${i + 1}"><button class="btn small" data-bpic="${i}" aria-label="Remove picture ${i + 1}">✕</button></span>`).join("")}</div>` : ""}
@@ -1356,7 +1379,7 @@ async function doneBoard(body, _s) {
           <label class="button btn small">Add picture<input type="file" id="board-pin-file" accept="image/png,image/jpeg,image/webp" multiple hidden></label></div>
         <p class="small fail" id="board-pin-msg" role="status"></p></div>` : ""}
       ${rm ? `<div class="strip-wrap"><button class="strip-arrow" data-scroll="-1" aria-label="Scroll shots left">‹</button>${flipList({ shots: list }, badge, s.id, !!DONE.boardGroup, gk)}<button class="strip-arrow" data-scroll="1" aria-label="Scroll shots right">›</button></div>` : ""}
-      <p class="muted small">${can ? "Click the still to pin a note." : "Notes can be added while the Board waits for your review."}</p>
+      <p class="muted small">${can ? (rm && s.still ? "Click the big frame to pin a note on that frame." : "Click the still to pin a note.") : "Notes can be added while the Board waits for your review."}</p>
       ${notes.length ? `<ol class="anim-notes">${notes.filter((/** @type {any} */ n) => !n.done).map(li).join("")}${notes.filter((/** @type {any} */ n) => n.done).map(li).join("")}</ol>` : ""}
       ${rm ? `<div class="board-copy row"><span class="small muted">Fix with Claude: copy, then paste (Ctrl+V) into the chat</span>
         <button class="btn small" id="board-copy-notes" title="The open notes with their shot, pin and picture path, to paste into Claude Code">Copy notes</button>
@@ -1374,6 +1397,7 @@ async function doneBoard(body, _s) {
       : `<div class="how"><strong>How Board works</strong>Before any motion, every shot gets one key frame drawn with the real set, characters and camera.
       Claude looks at each one like a viewer and checks 11 items: six block (perspective, floating things or missing contact shadows, hidden hands or face, continuity, two neighbouring shots alike, our character) and five remind.
       Pin a note on a still and "Send notes to Claude", or approve: the voice and the Animatic wait for the Board.</div></div>`}`;
+  flipView(body, s, camNotes(bb, s ? s.id : "").filter((/** @type {any} */ n) => !n.done), pin);
   const redraw = () => { DONE.drawn = {}; doneRefresh(true); };
   const cpN = /** @type {HTMLButtonElement | null} */ (body.querySelector("#board-copy-notes"));
   const cpP = /** @type {HTMLButtonElement | null} */ (body.querySelector("#board-copy-pic"));
@@ -1616,12 +1640,18 @@ async function doneDesign(body, _s) {
         ${pin ? `<span class="pin new" style="left:${pin.x}%;top:${pin.y}%">+</span>` : ""}
         <figcaption><b>${esc(sh.id)} · ${esc(sh.name)}</b> <span class="muted small">${esc(sh.item || "")}${sh.variant ? ` · ${esc(sh.variant)}` : ""} · used in ${sh.uses} shot${sh.uses === 1 ? "" : "s"}</span></figcaption></figure>
       ${wfPinHtml(pin, notes, "design/note-images")}</div>` : ""}
-    <div class="flip-list strip" aria-label="Sheets">${g.sheets.map((/** @type {any} */ x) => `<figure class="shot flip${sh && x.id === sh.id ? " on" : ""}" data-dsheet="${esc(x.id)}" tabindex="0">
+    <div class="strip-wrap"><button class="strip-arrow" data-scroll="-1" aria-label="Scroll sheets left">‹</button><div class="flip-list strip" aria-label="Sheets">${g.sheets.map((/** @type {any} */ x) => `<figure class="shot flip${sh && x.id === sh.id ? " on" : ""}" data-dsheet="${esc(x.id)}" tabindex="0">
       ${x.small ? `<img src="${fileUrl(x.small)}?v=${esc(g.fingerprint)}" alt="${esc(x.name)}" loading="lazy">` : `<div class="shot-none muted">${esc(x.id)}</div>`}
-      <figcaption><b>${esc(x.id)}</b> <span class="small">${esc(x.name)}</span>${x.open_notes ? ' <span class="dot-note"></span>' : ""}${x.new ? ' <span class="chip">new</span>' : ""}${x.changed ? ' <span class="chip warn">changed</span>' : ""}</figcaption></figure>`).join("")}</div>
+      <figcaption><b>${esc(x.id)}</b> <span class="small">${esc(x.name)}</span>${x.open_notes ? ' <span class="dot-note"></span>' : ""}${x.new ? ' <span class="chip">new</span>' : ""}${x.changed ? ' <span class="chip warn">changed</span>' : ""}</figcaption></figure>`).join("")}</div><button class="strip-arrow" data-scroll="1" aria-label="Scroll sheets right">›</button></div>
     <div class="hint muted small">Click a sheet to open it, click the picture to pin a note (paste pictures into the note), approve each group; "Send notes to Claude" redraws only the sheets with notes.</div>`;
   body.querySelectorAll("[data-dgroup]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => { DONE.designGroup = /** @type {HTMLElement} */ (el).dataset.dgroup; DONE.designSheet = null; DONE.designPin = null; doneDesign(body, _s).then(() => designBar(body)); }; });
   body.querySelectorAll("[data-dsheet]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => { DONE.designSheet = /** @type {HTMLElement} */ (el).dataset.dsheet; DONE.designPin = null; doneDesign(body, _s).then(() => designBar(body)); }; });
+  const dstrip = /** @type {HTMLElement | null} */ (body.querySelector(".flip-list.strip"));
+  if (dstrip) {
+    body.querySelectorAll(".strip-arrow[data-scroll]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => dstrip.scrollBy({ left: Number(/** @type {HTMLElement} */ (el).dataset.scroll) * dstrip.clientWidth * 0.8 }); });
+    const on = /** @type {HTMLElement | null} */ (dstrip.querySelector(".shot.flip.on"));
+    if (on) dstrip.scrollLeft = on.offsetLeft - dstrip.offsetLeft - (dstrip.clientWidth - on.offsetWidth) / 2;   // the open sheet in view, the page stays put
+  }
   const ap = /** @type {HTMLButtonElement | null} */ (body.querySelector("#design-approve"));
   if (ap) ap.onclick = async () => {
     ap.disabled = true;
@@ -1744,14 +1774,68 @@ function flipList(bb, badge, cur, oneGroup = false, gk = "chapter") {
   }
   return `<div class="flip-list strip" aria-label="Shots">${out}</div>`;
 }
+/** A flipbook strip (n frames of 480 px, 4 px apart, a 22 px label row) seen one frame at a time, big, with ▶ to flip.
+ * A click pins a note; pins keep the strip's coordinates (x, y in % of the whole strip), so Claude reads them as before.
+ * @param {HTMLElement} body @param {any} s the open shot @param {any[]} notes open notes @param {any} pin the note being written */
+function flipView(body, s, notes, pin) {
+  const cv = /** @type {HTMLCanvasElement | null} */ (body.querySelector("#flip-canvas"));
+  if (!cv || !s || !s.still) return;
+  const img = new Image();
+  img.src = fileUrl(s.still);
+  img.onload = () => {
+    const W = img.naturalWidth, H = img.naturalHeight, n = Math.max(1, Math.round((W + 4) / 484));
+    const fw = (W - 4 * (n - 1)) / n, fh = n === 1 ? H : H - 22;
+    cv.width = Math.round(fw); cv.height = Math.round(fh);
+    const g = /** @type {CanvasRenderingContext2D} */ (cv.getContext("2d"));
+    const btns = /** @type {HTMLElement} */ (body.querySelector("#flip-btns")), lab = /** @type {HTMLElement} */ (body.querySelector("#flip-lab"));
+    btns.innerHTML = Array.from({ length: n }, (_, i) => `<button class="btn small" data-frame="${i}">${i + 1}</button>`).join("");
+    let at = Math.min(DONE.flipFrame || 0, n - 1), timer = 0;
+    const layer = /** @type {HTMLElement} */ (body.querySelector(".flip-pins"));
+    const frameOf = (/** @type {number} */ x) => Math.min(n - 1, Math.floor((x / 100 * W) / (fw + 4)));
+    const pins = () => { layer.innerHTML = ""; };       // the owner asked for no dots on the picture: the note box is enough
+    const pinFrames = new Set(notes.map((nn) => frameOf(nn.x)));
+    if (pin && pin.shot === s.id) at = frameOf(pin.x);
+    const show = (/** @type {number} */ i) => {
+      at = (i + n) % n; DONE.flipFrame = at;
+      g.drawImage(img, at * (fw + 4), 0, fw, fh, 0, 0, cv.width, cv.height);
+      btns.querySelectorAll("button").forEach((b, k) => b.classList.toggle("has-note", pinFrames.has(k)));
+      pins();
+      btns.querySelectorAll("button").forEach((b, k) => b.classList.toggle("accent", k === at));
+      lab.textContent = `frame ${at + 1} / ${n}`;
+    };
+    const play = /** @type {HTMLButtonElement} */ (body.querySelector("#flip-play"));
+    const stop = () => { if (timer) clearInterval(timer); timer = 0; play.textContent = "▶ Play"; };
+    play.onclick = () => { if (timer) { stop(); return; } play.textContent = "❚❚ Pause"; timer = window.setInterval(() => { if (!cv.isConnected) { stop(); return; } show(at + 1); }, 350); };
+    btns.onclick = (e) => { const b = /** @type {HTMLElement} */ (e.target).closest("[data-frame]"); if (b) { stop(); show(Number(b.getAttribute("data-frame"))); } };
+    cv.onclick = (e) => {
+      stop();
+      if (!canEdit("board")) { show(at + 1); return; }
+      const rc = cv.getBoundingClientRect();
+      const fx = Math.min(1, Math.max(0, (e.clientX - rc.left) / rc.width)), fy = Math.min(1, Math.max(0, (e.clientY - rc.top) / rc.height));
+      const x = (at * (fw + 4) + fx * fw) / W * 100, y = fy * fh / H * 100;
+      const old = /** @type {HTMLTextAreaElement | null} */ (body.querySelector("#board-pin-note"));
+      const was = DONE.boardPin && DONE.boardPin.shot === s.id ? DONE.boardPin.images || [] : [];
+      DONE.boardPin = { shot: s.id, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, text: old ? old.value : "", images: was };
+      DONE.drawn = {}; doneRefresh(true);
+      setTimeout(() => /** @type {HTMLElement | null} */ (document.querySelector("#board-pin-note"))?.focus(), 50);
+    };
+    show(at);
+  };
+}
 /** The approve bar of the Board: a blocking item, an unchecked shot or an open note blocks it. @param {HTMLElement} body */
 function boardBar(body) {
   const bb = RAIL.data && RAIL.data.board;
   if (!bb || !bb.shots.length) return;
   const nNotes = bb.shots.reduce((/** @type {number} */ k, /** @type {any} */ s) => k + (s.open_notes || 0), 0);
   const other = (bb.problems || []).filter((/** @type {string} */ p) => !p.includes("open Board note"));
-  const blocked = other.length ? other[0] : nNotes ? "Open notes: send them to Claude first." : "";
+  // specs/076: a film on the full workflow approves its Board part by part; the review closes once the parts sent are approved
+  const wfParts = RAIL.data && RAIL.data.workflow && (bb.parts || []).length ? bb.parts : null;
+  const waiting = wfParts ? wfParts.filter((/** @type {any} */ p) => p.state === "waiting").map((/** @type {any} */ p) => p.id) : [];
+  const blocked = wfParts ? (waiting.length ? `Approve ${waiting.join(", ")} first (Approve on each part).`
+      : !wfParts.some((/** @type {any} */ p) => p.state === "approved") ? "Approve a part first." : nNotes ? "Open notes: send them to Claude first." : "")
+    : other.length ? other[0] : nNotes ? "Open notes: send them to Claude first." : "";
   approveBar(body, "board", blocked);
+  if (wfParts) { const ap = /** @type {HTMLElement | null} */ (body.querySelector(".approve-bar #approve")); if (ap) ap.textContent = "Approve board parts · go to Video"; }
   const bar = body.querySelector(".approve-bar"), r = pendingFor("board");
   const ask = bar && /** @type {HTMLElement | null} */ (bar.querySelector("#ask-changes"));
   if (r && ask) {
@@ -2589,6 +2673,7 @@ async function editVoice(body) {
   /** @type {any[]} */ let rows = [];
   /** @type {any} */ let checks = {};
   try { rows = await (await fetch(fileUrl("lines.json"), { cache: "no-store" })).json(); } catch { rows = []; }
+  if (!Array.isArray(rows) || !rows.length) return false;   // specs/076: a Remotion film has no lines.json (its voice is per chapter)
   try { checks = await (await fetch(fileUrl("checks.json"), { cache: "no-store" })).json(); } catch { checks = {}; }
   const issues = (((checks.tiers || {}).voice || {}).issues) || [];
   const first = v.narrator_voice || rows.find((r) => r && r.id) || {};   // FR-041: the narrator as the summary shows it
@@ -2790,7 +2875,7 @@ async function pageJob(id) {
       <div class="md">${open.summary_html}</div>
       <textarea id="answer" maxlength="4000" placeholder="Your answer"></textarea>
       <div class="row" style="margin-top:8px"><button class="primary" id="send-answer">Send</button></div><p id="answer-msg" class="muted" role="status"></p></div>`
-    : open && TAB_POINT[open.kind] ? `<p class="notice">This film is waiting for your ${esc(REVIEW[open.kind].toLowerCase())}: change what you want below, then approve.</p>`
+    : open && TAB_POINT[open.kind] ? `<p class="notice">This film is waiting for your ${esc((REVIEW[open.kind] || `${open.kind} review`).toLowerCase())}: change what you want below, then approve.</p>`
     : open ? `<p class="notice">This job is waiting for your review: <a href="#/reviews/${esc(open.id)}">${open.kind === "treatment" ? "review the treatment" : "open the review"}</a>.</p>` : ""}
     ${j.status === "queued" ? `<p class="notice">${j.step === "Waiting for a Claude account" ? "Waiting for a Claude account: the studio owner needs to sign one in on AI accounts." : `In the queue${j.queue_position ? `: number ${j.queue_position}` : ""}. It starts by itself when the studio is free.`}</p>` : ""}
     ${MODE === "online" && j.status === "done" && j.links.film ? `<p><a class="button primary" href="${API}/films/${encodeURIComponent(j.links.film)}/download">Download the film</a>

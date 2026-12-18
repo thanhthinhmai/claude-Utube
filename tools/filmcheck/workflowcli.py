@@ -59,7 +59,7 @@ def cmd_design(a) -> int:
                 print(f"✓ wrote episode/design.tsx and design/plan.json: check every sheet, then sh bin/studio design build {d.name}")
             return 0
         if a.cmd == "build":
-            r = design.build(d, _list(a.sheets), a.group, force=a.force)
+            r = design.build(d, _list(a.sheets), a.sheet_group, force=a.force)
             for s in r["unchanged"]:
                 print(f"= {s} unchanged")
             print(f"✓ Design: {len(r['built'])} sheet(s) drawn in {r['seconds']} s → design/")
@@ -82,7 +82,7 @@ def cmd_design(a) -> int:
                           + (f" · {sh['open_notes']} note(s)" if sh["open_notes"] else ""))
             return 0
         if a.cmd == "send":
-            sent = design.send(d, _list(a.group) and [g.lower() for g in _list(a.group)])
+            sent = design.send(d, _list(a.sheet_group) and [g.lower() for g in _list(a.sheet_group)])
             print("✓ sent: " + (", ".join(f"{g} (round {n})" for g, n in sent.items()) or "nothing changed"))
             return 0
         if a.cmd == "note":
@@ -185,10 +185,10 @@ def add_parser(sub) -> None:
     s = de.add_parser("suggest", help="cast, sets and props found in the film's code; --write writes episode/design.tsx")
     s.add_argument("film"); s.add_argument("--write", action="store_true"); s.add_argument("--force", action="store_true")
     s = de.add_parser("build", help="draw the named sheets, or every sheet whose code changed (GPU)")
-    s.add_argument("film"); s.add_argument("sheets", nargs="?"); s.add_argument("--group", choices=("cast", "sets", "props"))
+    s.add_argument("film"); s.add_argument("sheets", nargs="?"); s.add_argument("--group", dest="sheet_group", choices=("cast", "sets", "props"))
     s.add_argument("--force", action="store_true")
     s = de.add_parser("status"); s.add_argument("film"); s.add_argument("--json", action="store_true")
-    s = de.add_parser("send", help="a new round for the groups with changes"); s.add_argument("film"); s.add_argument("--group")
+    s = de.add_parser("send", help="a new round for the groups with changes"); s.add_argument("film"); s.add_argument("--group", dest="sheet_group")
     no = de.add_parser("note", help="notes pinned on the sheets").add_subparsers(dest="ncmd", required=True)
     s = no.add_parser("add"); s.add_argument("film"); s.add_argument("sheet"); s.add_argument("text")
     s.add_argument("--at"); s.add_argument("--base"); s.add_argument("--image", action="append"); s.add_argument("--json", action="store_true")

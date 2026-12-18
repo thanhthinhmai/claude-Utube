@@ -20,6 +20,15 @@ AE_LABEL = {"Mix": "Sound", "Render": "Final render"}
 AE_GRAPH = {**GRAPH, "Mix": ["Render", "Self-check"]}   # AE films: the Sound comes before the final render (specs/037)
 
 
+WORKFLOW_ORDER = ["Treatment", "Script", "Voice", "Design", "Board", "Video", "Look", "Picture", "Shots", "Mix", "Render",
+                  "Self-check", "Publish"]   # specs/076: the full workflow's order (voice before the pictures)
+
+
+def order(film_dir) -> list:
+    """The steps in this film's order: a Remotion film on the full workflow has Voice before Design and Board."""
+    return WORKFLOW_ORDER if film_dir is not None and points.is_workflow(Path(film_dir)) else STEPS
+
+
 def hidden(film_dir) -> tuple:
     """The steps this film does not have: an AE film shows the Board only when its board point is on (What If films,
     or old ones turned on, specs/045 R13)."""
@@ -48,7 +57,7 @@ def after(step: str, film_dir=None) -> list:
             seen.add(s)
             todo += g.get(s, [])
     if film_dir is not None:
-        return [s for s in STEPS if s in seen and s not in hide]
+        return [s for s in order(film_dir) if s in seen and s not in hide]
     return [s for s in STEPS if s in seen and s not in WORKFLOW]     # specs/076 steps belong to workflow films only
 
 
@@ -239,7 +248,7 @@ def status(film_dir: Path, job_step: str = None, pending: set = frozenset(), bus
     out = []
     ae = points.is_ae(d)
     hide = hidden(d)
-    for name in STEPS:
+    for name in order(d):
         if name in hide:
             continue                     # each kind of film shows only its own steps (specs/034, 035)
         state, note = base[name]

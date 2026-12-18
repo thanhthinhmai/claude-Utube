@@ -166,6 +166,18 @@ def animatic_summary(job: dict) -> str:
     return _anim_notes(lambda an, d: an.notes_summary(d), job) or ""
 
 
+def _parts_round(d) -> None:
+    """The Board review of a film in parts closes once the parts sent in this round are approved (each with its own
+    "Approve <part>"): the job then goes on to those parts' videos, and the other parts come in later rounds."""
+    from filmcheck import boardparts
+    sm = boardparts.summary(d)
+    waiting = [p["id"] for p in sm if p["state"] == "waiting"]
+    if not any(p["state"] == "approved" for p in sm):
+        raise StudioError("checks_not_passed", "approve a part first (Approve <part> on the Board)", 422)
+    if waiting:
+        raise StudioError("checks_not_passed", f"approve the parts sent for review first: {', '.join(waiting)}", 422)
+
+
 def point_decision(r: dict, value: str, note: str, source: str, base, by, anyway: bool = False) -> None:
     """A review point (specs/026 R3): approve records the approval in the film's checks.json, on the content shown
     (base) and only when the point's checks pass; revise records the rejection. Raises StudioError otherwise."""
@@ -175,6 +187,9 @@ def point_decision(r: dict, value: str, note: str, source: str, base, by, anyway
         raise StudioError("not_found", "the film folder of this job is gone", 404)
     if value == "revise":
         points.reject(d, r["kind"], note, by or r.get("owner") or "local")
+        return
+    if r["kind"] == "board" and points.is_workflow(d):
+        _parts_round(d)                             # specs/076: a Board in parts is approved part by part
         return
     code, why = points.approve(d, r["kind"], base, "api" if source == "api" else source, by or r.get("owner") or "local", r["id"],
                                anyway=anyway and source == "ui")

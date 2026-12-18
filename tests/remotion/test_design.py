@@ -156,15 +156,18 @@ class Suggest(unittest.TestCase):
             d = fake_film(Path(t))
             k = d / "episode" / "k01.tsx"
             k.write_text(k.read_text() + "export const KidRoomSet: React.FC<{t: number}> = ({ t }) => <g><Bed t={t} /></g>;\n"
-                         "export const KID = inkLook({ jacket: '#fff', hair: '#000' });\nconst inkLook = (x: any) => x;\n")
+                         "export const KID = inkLook({ jacket: '#fff', hair: '#000' });\nconst inkLook = (x: any) => x;\n"
+                         "export const Lamp: React.FC<{ x: number; y: number; s: number; c?: string }> = ({ x, y, s }) => <circle cx={x} cy={y} r={s} />;\n"
+                         "export const Mic: React.FC<{ h: { x: number; y: number }; s: number }> = ({ h, s }) => <circle cx={h.x} cy={h.y} r={s} />;\n"
+                         "export const Frame: React.FC<{ x: number; y: number; s: number; children: any }> = ({ children }) => <g>{children}</g>;\n")
             s = d / "episode" / "shots.tsx"
-            s.write_text(s.read_text().replace("import { Bed } from './k01';", "import { Bed, Sofa, KidRoomSet, KID } from './k01';")
-                         .replace("<g><rect x={t} /></g>", "<g><KidRoomSet t={t} /><Sofa t={t} /><Who look={KID} /></g>")
-                         .replace("<g><circle r={t} /></g>", "<g><Sofa t={t} /></g>"))
+            s.write_text(s.read_text().replace("import { Bed } from './k01';", "import { Bed, Sofa, KidRoomSet, KID, Lamp, Mic, Frame } from './k01';")
+                         .replace("<g><rect x={t} /></g>", "<g><KidRoomSet t={t} /><Lamp x={1} y={2} s={3} /><Mic h={{x: 1, y: 2}} s={1} /><Frame x={0} y={0} s={1}><Sofa t={t} /></Frame><Who look={KID} /></g>")
+                         .replace("<g><circle r={t} /></g>", "<g><Lamp x={1} y={2} s={3} /><Mic h={{x: 1, y: 2}} s={1} /><Frame x={0} y={0} s={1}><Sofa t={t} /></Frame></g>"))
             f = designsuggest.suggest(d, write=True)
             self.assertEqual([r["item"] for r in f["sets"]], ["KidRoomSet"])
             self.assertEqual([r["item"] for r in f["cast"]], ["KID"])
-            self.assertEqual([r["item"] for r in f["props"]], ["Sofa"])     # Bed: 3 of 4 shots, a tool, not a prop
+            self.assertEqual([r["item"] for r in f["props"]], ["Lamp", "Mic"])   # Frame wraps, Sofa has no place or size
             self.assertTrue(design.exists(d))
             self.assertEqual({s["group"] for s in design.sheets(d)}, {"cast", "sets", "props"})
             with self.assertRaises(design.DesignError):

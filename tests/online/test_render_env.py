@@ -62,6 +62,11 @@ class LocalRunnerForwards(unittest.TestCase):
             got = dict(line.split("=", 1) for line in (work / "envdump").read_text().splitlines() if "=" in line)
             for k in ("STUDIO_RENDER_MODE", "PLAYWRIGHT_CHROME", "DISPLAY", "LD_LIBRARY_PATH", "GALLIUM_DRIVER"):
                 self.assertEqual(got.get(k), os.environ[k], k)
+            self.assertEqual(got.get("RUNNER"), "local")          # engine.software_allowed() stays False
+            # HOME moves to the job: the owner's Playwright browsers stay reachable (a GPU Board in an app job)
+            pw = Path(os.path.expanduser("~/.cache/ms-playwright"))
+            if pw.is_dir() and "PLAYWRIGHT_BROWSERS_PATH" not in os.environ:
+                self.assertEqual(got.get("PLAYWRIGHT_BROWSERS_PATH"), str(pw))
         finally:
             for k, v in old.items():
                 if v is None:

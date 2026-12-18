@@ -113,11 +113,41 @@ def _doc(d: Path) -> dict:
         raise DesignError(e.message) from None
 
 
+_SHAS: dict = {}               # (film, episode key, kit files' size and time) → src_shas: a page asks ~14 times
+
+
 def src_shas(d: Path, doc: dict = None) -> dict:
     """{sheet: hash of its entry + every declaration it reaches (film helpers and design.tsx's own) + the kit}."""
     if not exists(d):
         return {}
     F = _rm()
+    from filmcheck import board
+    try:
+        key = (str(Path(d).resolve()), board._rm_key(Path(d)),
+               tuple((str(f), st.st_size, st.st_mtime_ns) for f in sorted(F.KIT.rglob("*.ts*")) for st in (f.stat(),)))
+    except OSError:
+        key = None
+    if key is not None and key in _SHAS:
+        return dict(_SHAS[key])
+    out = _src_shas(d, doc, F)
+    if key is not None and board.settled(key[2]) and str(key[1]) in board._RM_KEYS.values():   # settled episode and kit
+        if len(_SHAS) > 50:
+            _SHAS.clear()
+        _SHAS[key] = dict(out)
+    return out
+
+
+def _uses(F, text: str, names) -> set:
+    """Names a block of design.tsx uses. A shot id ("S5") there is data (the keys and timeline of the film the sheets
+    were carried from), not the film's own S5, unless the block draws it: <S5, S5(, createElement(S5. Without this,
+    fixing S5 made every Cast and Sets sheet stale (coin-flip, 2026-12-18)."""
+    got = F._words(text, names)
+    ids = {n for n in got if F._SHOT_ID.fullmatch(n)}
+    drawn = {n for n in ids if re.search(rf"<{n}\b|(?<![\w$\"']){n}\s*\(|createElement\(\s*{n}\b", text)}
+    return got - ids | drawn
+
+
+def _src_shas(d: Path, doc, F) -> dict:
     doc = doc or _doc(d)
     h = F.helpers(doc)
     src = tsx(d).read_text(encoding="utf-8")
@@ -131,12 +161,20 @@ def src_shas(d: Path, doc: dict = None) -> dict:
     names = set(decls)
     for name, text in own:
         if name != "DESIGN":
-            deps[name] = F._words(text, names) - {name}
+            deps[name] = _uses(F, text, names) - {name}
     hh = {"decls": decls, "deps": deps}
     kit = F.hashes(doc)["kit_hash"] + F._hash_files([F.DESIGN_KIT])
     out = {}
     for sid, text in _entries(src):
-        dep = "".join(f"|{n}:{decls[n]}" for n in F._reach(text, hh))
+        top = _uses(F, text, names)
+        seen = set(top)
+        todo = list(top)
+        while todo:                                    # F._reach, from the names this sheet really uses
+            for m in hh["deps"].get(todo.pop(), ()):
+                if m not in seen:
+                    seen.add(m)
+                    todo.append(m)
+        dep = "".join(f"|{n}:{decls[n]}" for n in sorted(seen))
         out[sid] = hashlib.sha256((text + dep + kit).encode()).hexdigest()[:12]
     return out
 
