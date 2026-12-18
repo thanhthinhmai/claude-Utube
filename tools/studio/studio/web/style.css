@@ -980,3 +980,17 @@ main.wide-film #film-player .sh-strip-tools .sh-filters button { padding: 2px 10
 .board-pic button { position: absolute; top: 2px; right: 2px; padding: 0 5px; line-height: 1.4; }
 .board-clip { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .board-clip video { width: 100%; max-width: 960px; border-radius: 8px; background: #000; }
+/* specs/076: Design and Video per part of a Remotion film on the full workflow */
+.design-sheet .pin, .video-wrap .pin { position: absolute; transform: translate(-50%, -50%); width: 20px; height: 20px; border-radius: 50%; background: var(--warn); color: var(--panel); font: 700 11px/20px system-ui, sans-serif; text-align: center; box-shadow: 0 0 0 2px var(--panel); pointer-events: none; z-index: 1; }
+.design-sheet .pin.new, .video-wrap .pin.new { background: var(--accent); }
+.design-sheet img { cursor: crosshair; display: block; }
+.wf-steps { list-style: none; padding: 0; margin: 0 0 10px; gap: 6px; flex-wrap: wrap; }
+.wf-steps li { padding: 3px 9px; border-radius: 12px; border: 1px solid var(--line); font-size: 13px; }
+.wf-steps li.on { border-color: var(--accent); font-weight: 600; }
+.wf-steps li.wf-approved { color: var(--ok); }
+.wf-steps li.wf-soon { opacity: .55; }
+.note-list li { margin: 4px 0; }
+.note-list img { vertical-align: middle; margin-left: 4px; border-radius: 3px; }
+.pic-chip img { vertical-align: middle; border-radius: 3px; }
+.pin-form textarea { width: 100%; min-height: 60px; }
+#done-body .dot-note { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--warn); vertical-align: middle; }

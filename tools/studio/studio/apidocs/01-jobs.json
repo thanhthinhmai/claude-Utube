@@ -32,6 +32,11 @@
       "description": "Stores one picture (PNG, JPEG or WebP, up to 10 MB, multipart field `file`) for a note being pinned on the Board, in the film's `board/note-images/`. Answers the server-made `file` name to pass in `images` of the `board-note-add` action (up to 4 per note). 404 when the job has no film folder, 413 too large, 415 not a picture.",
       "access": "member"
     },
+    "POST /api/v1/jobs/{job_id}/{step}/notes/images": {
+      "summary": "Add a picture to a Design or Video note",
+      "description": "For a Remotion film on the full workflow (specs/076): `step` is `design` or `video`. Stores one picture (PNG, JPEG or WebP, up to 10 MB, multipart field `file`) in the film's `design/note-images/` or `out/parts/note-images/` and answers the server-made `file` name to pass in `images` of the `design-note-add` or `video-note-add` action. 404 for another step or a job without a film folder, 413 too large, 415 not a picture.",
+      "access": "member"
+    },
     "GET /api/v1/jobs/{job_id}/camera-ref/{path}": {
       "summary": "Get a camera option's reference frame",
       "description": "Serves a reference frame shown with a camera option at the Camera review point. Only files inside the style's or reference set's camera library are served; anything else, or a job without a film folder, answers 404.",

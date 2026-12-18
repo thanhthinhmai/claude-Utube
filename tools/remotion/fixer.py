@@ -314,3 +314,134 @@ def fix(doc: dict, wanted: list, log=print) -> dict:
                 "prev": str(raw.parent / ".prev" / raw.name)})
     F.write_record(doc, rec)
     return rec
+
+
+# ---------------------------------------------------------------- specs/076: video per part, master from parts
+PARTS_DIR = "parts"          # out/parts/<part>.mp4 (with sound), .prev copy, .video/<part>.mp4 (picture only)
+
+
+def parts_dir(doc: dict) -> Path:
+    return F.out_dir(doc) / PARTS_DIR
+
+
+def _range_plan(doc: dict, f0: int, f1: int, size: int = engine.PART) -> list:
+    """parts() of the frames f0..f1 (inclusive): groups of whole shots, key frames at every shot start."""
+    out, cur = [], None
+    for s in doc["timeline"]["segments"]:
+        if s["a"] < f0 or s["a"] > f1:
+            continue
+        if cur is None or cur[1] - cur[0] >= size:
+            cur = [s["a"], s["b"], []]
+            out.append(cur)
+        else:
+            cur[2].append(s["a"] - cur[0])
+            cur[1] = s["b"]
+    return [tuple(p) for p in out]
+
+
+def part_sound(doc: dict, f0: int, f1: int, out: Path) -> None:
+    """The voice (and the music bed, when the timeline has one) over frames f0..f1: cut from the files, no render
+    and no paid service. Silence when the film has no voice yet."""
+    tl = doc["timeline"]
+    fps = tl.get("fps") or doc.get("fps") or 30
+    t0, dur = f0 / fps, (f1 + 1 - f0) / fps
+    a = tl.get("audio") or {}
+    pre = doc["slug"] + "/"
+    srcs = []
+    for k, vol in (("voice", a.get("voiceVol", 1)), ("music", a.get("musicVol", 0.25))):
+        rel = a.get(k)
+        if isinstance(rel, str) and rel.startswith(pre) and (doc["dir"] / "public" / rel[len(pre):]).is_file():
+            srcs.append((doc["dir"] / "public" / rel[len(pre):], vol if vol is not None else 1))
+    if not srcs:
+        v = doc["dir"] / "public" / "voice.wav"
+        if v.is_file():
+            srcs.append((v, 1))
+    if not srcs:
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", f"{dur:.6f}",
+                        "-c:a", "aac", "-b:a", "192k", str(out)], check=True)
+        return
+    cmd = ["ffmpeg", "-y", "-v", "error"]
+    for p, _ in srcs:
+        cmd += ["-ss", f"{t0:.6f}", "-t", f"{dur:.6f}", "-i", str(p)]
+    chains = "".join(f"[{i}:a]volume={vol},aresample=48000,apad=whole_dur={dur:.6f}[a{i}];" for i, (_, vol) in enumerate(srcs))
+    mix = "".join(f"[a{i}]" for i in range(len(srcs))) + f"amix=inputs={len(srcs)}:normalize=0:duration=longest[o]"
+    cmd += ["-filter_complex", chains + mix, "-map", "[o]", "-t", f"{dur:.6f}", "-ac", "2", "-c:a", "aac", "-b:a", "192k", str(out)]
+    subprocess.run(cmd, check=True)
+
+
+def render_part(doc: dict, pid: str, shots: list, log=print) -> dict:
+    """Draw only the frames of one part (GPU, software refused) into out/parts/<pid>.mp4 with its voice; the previous
+    copy is kept as <pid>.prev.mp4. Returns {from, to, frames, renderer, seconds}."""
+    rows = F.ranges(doc, shots)
+    f0, f1 = rows[0][1], rows[-1][2] - 1
+    br = engine.browser()
+    if br["renderer"] == "software":
+        raise F.RmError("software", "no GPU for the part video: stop and ask the owner")
+    pd = parts_dir(doc)
+    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in pid)
+    work = pd / f".work-{safe}"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    plan = _range_plan(doc, f0, f1)
+    t0 = time.time()
+    log(f"part {pid}: frames {f0}–{f1} ({f1 - f0 + 1}), {len(plan)} piece(s), renderer {br['renderer']}")
+    for i, (a, b, k) in enumerate(plan):
+        engine.run(doc, [{"kind": "video", "from": a, "to": b - 1, "out": str(work / f"p{i:04d}.mp4"), "muted": True,
+                          "keys": k}], br)
+        log(f"  piece {i + 1}/{len(plan)} frames {a}–{b - 1} ({time.time() - t0:.0f} s)")
+    video = work / "video.mp4"
+    _concat([work / f"p{i:04d}.mp4" for i in range(len(plan))], video)
+    check_frames(video, f1 - f0 + 1)
+    snd = work / "sound.aac"
+    part_sound(doc, f0, f1, snd)
+    new = work / "part.mp4"
+    mux(video, snd, new)
+    check_frames(new, f1 - f0 + 1)
+    (pd / ".video").mkdir(parents=True, exist_ok=True)
+    out, prev = pd / f"{safe}.mp4", pd / f"{safe}.prev.mp4"
+    if out.is_file():
+        shutil.move(str(out), str(prev))
+    shutil.move(str(new), str(out))
+    shutil.move(str(video), str(pd / ".video" / f"{safe}.mp4"))
+    shutil.rmtree(work, ignore_errors=True)
+    return {"from": f0, "to": f1, "frames": f1 - f0 + 1, "video": str(out.relative_to(doc["dir"])),
+            "prev": str(prev.relative_to(doc["dir"])) if prev.is_file() else None,
+            "renderer": "gpu", "seconds": round(time.time() - t0, 1)}
+
+
+def master_from_parts(doc: dict, order: list, log=print) -> dict:
+    """Join the part videos (picture only, frame exact) into the raw video, as if the film was rendered whole: the
+    sound is made as for a render and the build record written, so later render and fix reuse it."""
+    tl, raw = doc["timeline"], F.raw(doc)
+    pd = parts_dir(doc)
+    files = []
+    for pid in order:
+        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in pid)
+        p = pd / ".video" / f"{safe}.mp4"
+        if not p.is_file():
+            raise F.RmError("check", f"no video of part {pid} (sh bin/studio remotion part {doc['dir'].name} {pid})")
+        files.append(p)
+    work = F.out_dir(doc) / ".join"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir()
+    video = work / "video.mp4"
+    _concat(files, video)
+    check_frames(video, tl["total"])
+    br = engine.browser()
+    snd, state, akey = sound(doc, br, work / "sound.aac", log=log)
+    new = work / "raw.mp4"
+    mux(video, snd, new)
+    check_frames(new, tl["total"])
+    keep_prev(raw)
+    shutil.move(str(new), str(raw))
+    shutil.rmtree(work, ignore_errors=True)
+    old_gen = F.build_record(doc).get("frames_gen") or 0
+    rec = {"kind": "render", "at": time.strftime("%Y-%m-%dT%H:%M:%S"), **F.hashes(doc), "total": tl["total"], "shots": [],
+           "renderer": "gpu", "frames_ok": True, "black": black_frames(raw), "shot_hashes": F.shot_hashes(doc),
+           "kit_files": F.kit_hashes(doc), "reuse_key": F.reuse_key(doc), "segments_key": F.segments_key(doc), "scale": 1,
+           "audio_key": akey, "sound": state, "reused": 0, "drawn": "parts", "why_full": None, "from_parts": list(order),
+           "frames_gen": old_gen + 1,
+           "prev": str(raw.parent / ".prev" / raw.name) if (raw.parent / ".prev" / raw.name).is_file() else None}
+    F.write_record(doc, rec)
+    log(f"master from parts: {len(order)} part(s) joined, {tl['total']} frames, sound {state}")
+    return rec

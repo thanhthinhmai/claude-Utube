@@ -72,6 +72,9 @@ def build(film: Path, slug: str) -> Path:
     name = episode_export(ep)
     idx = rm / "src" / "episodes" / "index.ts"
     text = f"import {{ {name} }} from './{slug}';\nexport const EPISODES = [{name}];\n"
+    if (ep / "design.tsx").is_file():                          # specs/076: the Design step's model sheets
+        text = (f"import {{ {name} }} from './{slug}';\nimport {{ DESIGN }} from './{slug}/design';\n"
+                f"import {{ withDesign }} from '../engine/design';\nexport const EPISODES = [withDesign({name}, DESIGN)];\n")
     if not idx.is_file() or idx.read_text() != text:
         idx.write_text(text)
     for base in (rm / "src" / "episodes", rm / "public", rm / "out"):

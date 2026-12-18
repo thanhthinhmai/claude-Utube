@@ -356,6 +356,57 @@ def board_block(d: Path, pending: bool = False):
     return out
 
 
+def workflow_block(d: Path, pending: set = frozenset()):
+    """specs/076: the step bar of a Remotion film on the full workflow; None for other films."""
+    from filmcheck import workflow
+    try:
+        if not workflow.is_workflow(d):
+            return None
+        return {"steps": workflow.steps(d, pending), "next": workflow.next_step(d, pending)}
+    except Exception as e:                        # noqa: BLE001 — a broken file: the bar says why
+        return {"steps": [], "next": None, "error": str(getattr(e, "message", e))[:300]}
+
+
+def design_block(d: Path, pending: bool = False):
+    """specs/076 US1: the Design panel (groups, sheets, notes); None unless the film is on the full workflow."""
+    from filmcheck import design, workflow
+    try:
+        if not workflow.is_workflow(d):
+            return None
+    except Exception:                             # noqa: BLE001
+        return None
+    out = {"groups": {}, "state": "not_reached", "notes": None, "notes_base": None, "summary": "", "error": None,
+           "plan": None}
+    try:
+        out.update(design.summary(d, pending))
+        out["notes"], out["notes_base"], out["summary"] = design.notes_load(d), design.notes_base(d), design.notes_summary(d)
+        if out["state"] in ("waiting", "ready"):
+            out["state"] = "waiting"
+        elif out["state"] == "stale":
+            out["state"] = "must_run_again"
+    except Exception as e:                        # noqa: BLE001
+        out["error"] = str(getattr(e, "message", e))[:300]
+    return out
+
+
+def video_block(d: Path, pending: bool = False):
+    """specs/076 US2: the Video panel (one row per part: video, previous copy, notes at a second)."""
+    from filmcheck import partvideo, workflow
+    try:
+        if not workflow.is_workflow(d):
+            return None
+    except Exception:                             # noqa: BLE001
+        return None
+    out = {"parts": [], "state": "not_reached", "notes": None, "notes_base": None, "summary": "", "error": None}
+    try:
+        out.update(partvideo.summary(d, pending))
+        out["notes"], out["notes_base"], out["summary"] = partvideo.notes_load(d), partvideo.notes_base(d), partvideo.notes_summary(d)
+        out["state"] = {"ready": "waiting", "stale": "must_run_again"}.get(out["state"], out["state"])
+    except Exception as e:                        # noqa: BLE001
+        out["error"] = str(getattr(e, "message", e))[:300]
+    return out
+
+
 def sound_block(d: Path, scope: str = "all"):
     """The Sound panel of an AE film (specs/037 contracts/api.md); None for a page film. Shots with their sounds (each with
     its name, credit and up to 7 other choices), silences, the sound switch, notes and the bases the edits send."""
@@ -468,7 +519,8 @@ def view(j: dict) -> dict:
             "catalog": cat, "voices": voices() + [v["id"] for v in el_voices()], "voice_rows": voice_rows(),
             "voice_cost": voice_cost(d), "speakers": speaker_rows(d), "emotions": emotions(d), "narrator_voice": narrator_now(d), "mix_ranges": mix_ranges(d), "review": rv, "cast": cast_block(d),
             "animatic": animatic_block(d, j), "sound": sound_block(d, sound_scope(j)), "camera": camera_block(d, "camera" in pending),
-            "board": board_block(d, "board" in pending)}
+            "board": board_block(d, "board" in pending), "workflow": workflow_block(d, pending),
+            "design": design_block(d, "design" in pending), "video": video_block(d, "video" in pending)}
 
 
 def etag(v: dict) -> str:

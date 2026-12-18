@@ -101,6 +101,15 @@ def cmd_board(a) -> int:
             for sid, r in rows.items():
                 _print_shot(sid, r)
             return 0
+        if a.cmd == "parts" and getattr(a, "propose", False):   # specs/076 R6: the default parts
+            from filmcheck import boardparts
+            prop = boardparts.propose(d)
+            for pid, v in prop.items():
+                print(f"  {pid:<6} {v['shots']:<10} {v['count']:>3} shots {v['seconds']:>6} s" + (f" · {v['title']}" if v["title"] else ""))
+            if a.write:
+                boardparts.write_parts(d, prop, a.force)
+                print(f"✓ {len(prop)} parts written to episode.json → board.parts")
+            return 0
         if a.cmd == "parts":                                # specs/075: the parts and their review state
             from filmcheck import boardparts
             rows = boardparts.summary(d)
@@ -201,8 +210,9 @@ def add_parser(sub) -> None:
     s.add_argument("--part", help="only one part of a film in parts (specs/075)")
     s = bo.add_parser("send", help="mark the Board ready for review (refused while a blocking item fails)")
     s.add_argument("film"); s.add_argument("--part", help="send one part of a film in parts (specs/075)")
-    s = bo.add_parser("parts", help="the parts of a film in parts and their review state (specs/075)")
+    s = bo.add_parser("parts", help="the parts of a film in parts and their review state (specs/075); --propose: by chapter (076)")
     s.add_argument("film"); s.add_argument("--json", action="store_true")
+    s.add_argument("--propose", action="store_true"); s.add_argument("--write", action="store_true"); s.add_argument("--force", action="store_true")
     no = bo.add_parser("note", help="Board notes (pins)").add_subparsers(dest="ncmd", required=True)
     s = no.add_parser("add"); s.add_argument("film"); s.add_argument("shot"); s.add_argument("text")
     s.add_argument("--at"); s.add_argument("--base"); s.add_argument("--json", action="store_true")

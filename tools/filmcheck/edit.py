@@ -1141,6 +1141,107 @@ def board_note_remove(d: Path, a: dict) -> dict:
     return {"ok": True, "ref": a["note"], "files": ["board/notes.json"], "no_stale": True}
 
 
+# ---------- Design and Video per part (specs/076) ----------
+def _design_base(d: Path) -> str:
+    from filmcheck import design
+    return design.notes_base(d)
+
+
+def _video_base(d: Path) -> str:
+    from filmcheck import partvideo
+    return partvideo.notes_base(d)
+
+
+def _wf_call(fn, *args, **kw):
+    from filmcheck import design, partvideo
+    try:
+        return fn(*args, **kw)
+    except (design.DesignError, partvideo.PartError) as e:
+        raise EditError(e.message) from None
+
+
+def _images(a: dict, op: str) -> list:
+    imgs = a.get("images") or []
+    if isinstance(imgs, str):
+        imgs = [x.strip() for x in imgs.split(",") if x.strip()]
+    if not isinstance(imgs, list) or not all(isinstance(i, str) for i in imgs):
+        raise EditError(f"{op}: images must be a list of picture names")
+    return imgs
+
+
+@op("design-approve", "design", _design_base)
+def design_approve(d: Path, a: dict) -> dict:
+    """The owner approves one Design group (cast, sets, props); group_base = the group's fingerprint shown."""
+    from filmcheck import design
+    g = str(a.get("group") or "").strip().lower()
+    if g not in design.GROUPS:
+        raise EditError("design-approve: group=cast|sets|props")
+    code, why = _wf_call(design.approve, d, g, a.get("group_base") or None, "ui", a.get("by") or "owner")
+    if code:
+        return {"ok": False, "ref": g, "error": "; ".join(why[:3]), "files": [], "no_stale": True}
+    return {"ok": True, "ref": g, "new": "approved", "files": ["checks.json"], "no_stale": True}
+
+
+@op("design-note-add", "design", _design_base)
+def design_note_add(d: Path, a: dict) -> dict:
+    """A pin on one sheet: sheet, x, y (%), text, images."""
+    from filmcheck import design
+    imgs = _images(a, "design-note-add")
+    text = _note_text(a)
+    if text is None and imgs:
+        text = ""
+    n = _wf_call(design.note_add, d, str(a.get("sheet") or ""), text, _num(a, "x"), _num(a, "y"),
+                 by=a.get("by") or "owner", images=imgs)
+    return {"ok": True, "ref": n["id"], "new": n["text"], "files": ["design/notes.json"], "no_stale": True}
+
+
+@op("design-note-remove", "design", _design_base)
+def design_note_remove(d: Path, a: dict) -> dict:
+    from filmcheck import design
+    if not a.get("note"):
+        raise EditError("design-note-remove: note=<id>")
+    _wf_call(design.note_remove, d, a["note"])
+    return {"ok": True, "ref": a["note"], "files": ["design/notes.json"], "no_stale": True}
+
+
+@op("video-approve", "video", _video_base)
+def video_approve(d: Path, a: dict) -> dict:
+    """The owner approves one part's video; part_base = the part's fingerprint shown."""
+    from filmcheck import partvideo
+    pid = str(a.get("part") or "").strip()
+    if not pid:
+        raise EditError("video-approve: part=<id>")
+    code, why = _wf_call(partvideo.approve, d, pid, a.get("part_base") or None, "ui", a.get("by") or "owner")
+    if code:
+        return {"ok": False, "ref": pid, "error": "; ".join(why[:3]), "files": [], "no_stale": True}
+    return {"ok": True, "ref": pid, "new": "approved", "files": ["checks.json"], "no_stale": True}
+
+
+@op("video-note-add", "video", _video_base)
+def video_note_add(d: Path, a: dict) -> dict:
+    """A note at a second of one part's video: part, t (s), x, y (%), text, images."""
+    from filmcheck import partvideo
+    imgs = _images(a, "video-note-add")
+    text = _note_text(a)
+    if text is None and imgs:
+        text = ""
+    t = _num(a, "t")
+    if t is None:
+        raise EditError("video-note-add: t=<seconds into the part>")
+    n = _wf_call(partvideo.note_add, d, str(a.get("part") or ""), t, text, _num(a, "x"), _num(a, "y"),
+                 by=a.get("by") or "owner", images=imgs)
+    return {"ok": True, "ref": n["id"], "new": n["text"], "files": ["out/parts/notes.json"], "no_stale": True}
+
+
+@op("video-note-remove", "video", _video_base)
+def video_note_remove(d: Path, a: dict) -> dict:
+    from filmcheck import partvideo
+    if not a.get("note"):
+        raise EditError("video-note-remove: note=<id>")
+    _wf_call(partvideo.note_remove, d, a["note"])
+    return {"ok": True, "ref": a["note"], "files": ["out/parts/notes.json"], "no_stale": True}
+
+
 # ---------- publish (US5) ----------
 @op("publish", "publish")
 def publish_edit(d: Path, a: dict) -> dict:

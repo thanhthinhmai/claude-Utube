@@ -70,7 +70,7 @@ def bundle_key(doc: dict, h: dict) -> str:
     """The bundle cache key. specs/065: for films with the 3D camera the root (which registers <Id>Cam and
     <Id>CamData) counts too, so a root change rebundles them; old films keep their key."""
     key = h["kit_hash"] + h["film_hash"]
-    if F.uses_cam(doc):
+    if F.uses_cam(doc) or F.has_design(doc) is True:  # specs/076: <Id>Design is registered by the root
         key += F._hash_files(sorted((HERE / "root").glob("*.ts*")))[:8]
     return key
 

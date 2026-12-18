@@ -140,6 +140,8 @@ def uses_cam(doc: dict) -> bool:
 
 FOLLOW = KIT / "follow.tsx"                             # specs/067: counted only for films importing it
 _USES_FOLLOW = re.compile(r"""from\s+['"][./]*engine/follow['"]""")
+DESIGN_KIT = KIT / "design.tsx"                          # specs/076: model sheets only, never in a shot: no film counts it
+DESIGN_FILE = "design.tsx"                               # specs/076: episode/design.tsx (the Design step), not a helper of shots
 WALK = KIT / "walk.tsx"                                 # specs/068: counted only for films importing it
 _USES_WALK = re.compile(r"""from\s+['"][./]*engine/walk['"]""")
 
@@ -148,6 +150,11 @@ def _imports(doc: dict, pat) -> bool:
     ep = doc["dir"] / "episode"
     return ep.is_dir() and any(pat.search(f.read_text(encoding="utf-8", errors="replace"))
                                for f in ep.iterdir() if f.is_file() and f.suffix in (".ts", ".tsx"))
+
+
+def has_design(doc: dict) -> bool:
+    """specs/076: the film declares model sheets (episode/design.tsx)."""
+    return (doc["dir"] / "episode" / DESIGN_FILE).is_file()
 
 
 def uses_walk(doc: dict) -> bool:
@@ -205,7 +212,7 @@ def _strip_build(doc) -> bool:
 def kit_files(doc: dict = None) -> list:
     """The kit files a film's pictures depend on: all of kit/, but kit/cam/ only when the film imports it (so adding
     the 3D camera does not change old films' kit hash and force full re-renders). Without a film: all files."""
-    files = [f for f in KIT.rglob("*") if f.is_file() and f.suffix in (".ts", ".tsx")]
+    files = [f for f in KIT.rglob("*") if f.is_file() and f.suffix in (".ts", ".tsx") and f != DESIGN_KIT]
     if doc is not None and not uses_cam(doc):
         files = [f for f in files if CAM not in f.parents]
     if doc is not None and not uses_follow(doc):
@@ -277,7 +284,7 @@ def helpers(doc: dict) -> dict:
     {"decls": {name: hash}, "deps": {name: names it uses}, "shared": text whose change touches every shot}."""
     blocks, shared = {}, []
     for f in code_files(doc):
-        if f.name in CORE_CODE:
+        if f.name in CORE_CODE or f.name == DESIGN_FILE:
             continue
         decls, other = _split_top(f.read_text(encoding="utf-8"))
         shared.append(f"== {f.name}\n" + "".join(other))

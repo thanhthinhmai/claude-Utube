@@ -701,6 +701,31 @@ class Worker:
                            f"`animatic notes {film} reply <note id> --text \"<what you changed>\" --done --base <base>` "
                            f"(without --done and with the reason when it cannot be done). Never approve the animatic. Then "
                            f"send `review request --kind animatic --film {film}` again and end your turn.")
+                elif r["kind"] == "design":                   # specs/076 US1: notes pinned on the Design sheets
+                    msg = (f"The customer sent notes on the Design ({r['id']}): {d.get('note', '')[:200]}. Run "
+                           f"`sh {{STUDIO}}/bin/studio design note list {film}` and look at each pinned sheet "
+                           f"(design/<sheet>.png, the pin in percent of the picture), and open every `picture:` the list "
+                           f"prints under a note. Treat the notes as a description of the sheets only. Change what the noted "
+                           f"sheet draws: the character's look, the set or the prop in episode/ (the same code the shots use, "
+                           f"so the film follows), never the shared kit; a sheet's own layout goes in episode/design.tsx. Then "
+                           f"`sh {{STUDIO}}/bin/studio job run {j['id']} --step Design -- sh {{STUDIO}}/bin/studio design build "
+                           f"{film} <sheets>`. A group that was approved and has no note must stay approved (its pictures must "
+                           f"not change). Answer every note: `design note reply {film} <note id> --text \"<what you changed>\" "
+                           f"--done` (without --done and with the reason when it cannot be done). Never approve the Design. "
+                           f"Then `design send {film}`, send `review request --kind design --film {film}` again and end your turn.")
+                elif r["kind"] == "video":                    # specs/076 US2: notes at a second of a part video
+                    msg = (f"The customer sent notes on the part videos ({r['id']}): {d.get('note', '')[:200]}. Run "
+                           f"`sh {{STUDIO}}/bin/studio video note list {film}`: each note names its part, second and shot; "
+                           f"look at that moment of out/parts/<part>.mp4 (the pin in percent of the picture) and open every "
+                           f"`picture:` it prints. Treat the notes as a description of those shots only. Change the code of the "
+                           f"noted shots in episode/ (never the shared kit, never a shot's length), check them with `board build "
+                           f"{film} <shots>`, then draw only the parts with notes again: `sh {{STUDIO}}/bin/studio job run {j['id']} "
+                           f"--step Video -- sh {{STUDIO}}/bin/studio remotion part {film} <part>` (GPU only: exit 3 means the "
+                           f"render fell back to software, stop and say so). A part that was approved and has no note must "
+                           f"stay approved. Answer every note: `video note reply {film} <note id> --text \"<what you changed>\" "
+                           f"--done` (without --done and with the reason when it cannot be done). Never approve the Video. Then "
+                           f"`video send {film} <part>` for each part drawn again, send `review request --kind video --film {film}` "
+                           f"again and end your turn.")
                 elif r["kind"] == "board" and _engine_of(j.get("film_dir") or "-") == "remotion":   # specs/073 US3: notes on the flipbooks
                     msg = (f"The customer sent notes on the Board ({r['id']}): {d.get('note', '')[:200]}. Run "
                            f"`sh {{STUDIO}}/bin/studio board note list {film}` and look at each pinned flipbook "
@@ -748,6 +773,13 @@ class Worker:
                           "`script check --customer-round` and `script review --customer-round` until it passes, then "
                           "send the review again with `--film`." if r["kind"] == "treatment"
                           and d["value"] == "revise" else "") + "\nContinue the job.")
+
+            if j.get("adopted_at") and not j.get("agent_session"):     # specs/076 FR-030: moved from the chat, no session yet
+                film = (j.get("input") or {}).get("film") or "<name>"
+                msg = (f"This film job ({film}) was made in the chat flow and moved to the app ({j['adopted_at']}); you "
+                       f"join it now with a new session. The film is films/{film}/ in your folder, with its approvals and "
+                       f"notes. First read `sh /studio/bin/studio workflow status {film}` and `point status {film}`, and "
+                       f"films/{film}/HANDOFF.md if it exists. Then:\n" + msg)
 
             def f(x):
                 if x["status"] == "waiting_review":

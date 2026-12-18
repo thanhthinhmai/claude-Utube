@@ -17,7 +17,9 @@ ALLOWED = re.compile(r"^(SCRIPT\.md|SOURCES\.md|lines\.json|checks\.json|CHECKS\
                      r"|scenes\.json|mix\.json|publish/pack\.json|publish/thumbnail-[123]\.(png|jpg)"
                      r"|cast/sheets/[a-z0-9-]{1,32}(\.prev)?/([a-z0-9-]{1,40}\.jpg|walk\.mp4|sheet\.json)"
                      r"|cast/voices/[a-z0-9-]{1,32}/[123]\.wav"
-                     r"|animatic/(draft(\.prev)?\.mp4|clips/S\d{1,4}\.mp4|frames/S\d{1,4}\.jpg)|camera/stills/S\d{1,4}-o[1-9]\.jpg|board/S\d{1,4}\.jpg|board/clips/S\d{1,4}\.mp4|board/note-images/img-[0-9a-f]{12}\.(png|jpg|webp))$")   # 039: camera stills   # 035: the animatic   # 036: voice samples of a character   # 034: cast sheets       # 026: scene table, mix settings, publish pack
+                     r"|animatic/(draft(\.prev)?\.mp4|clips/S\d{1,4}\.mp4|frames/S\d{1,4}\.jpg)|camera/stills/S\d{1,4}-o[1-9]\.jpg|board/S\d{1,4}\.jpg|board/clips/S\d{1,4}\.mp4|board/note-images/img-[0-9a-f]{12}\.(png|jpg|webp)"
+                     r"|design/D\d{1,3}\.png|design/small/D\d{1,3}\.jpg|design/note-images/img-[0-9a-f]{12}\.(png|jpg|webp)"
+                     r"|out/parts/[A-Za-z0-9_-]{1,24}(\.prev)?\.mp4|out/parts/note-images/img-[0-9a-f]{12}\.(png|jpg|webp))$")   # 076: Design sheets, part videos   # 039: camera stills   # 035: the animatic   # 036: voice samples of a character   # 034: cast sheets       # 026: scene table, mix settings, publish pack
 # Never listed nor served, even if the allow list grows (specs/029 contracts/files.md): shot notes' pictures, the
 # small-picture cache, the previous video and its shot marks
 EXCLUDED = re.compile(r"^(shot-notes/|\.shots/|shots\.prev\.json$|[^/]*\.prev\.mp4$)")
@@ -304,6 +306,36 @@ def summary(job: dict) -> dict:
             order.insert(at, ("board", "Board"))
             sections["board"] = {"version": h.hexdigest()[:16], "shots": len(bs["shots"])}
     except Exception:                              # noqa: BLE001 — a broken checks.json shows on the Board panel
+        pass
+    try:                                           # specs/076: a Remotion film on the full workflow: Design, Video
+        from filmcheck import workflow
+        if workflow.is_workflow(d):
+            import hashlib
+            from filmcheck import design, partvideo
+            if design.exists(d):
+                h = hashlib.sha256()
+                for f in ("design.json", "notes.json"):
+                    h.update((d / "design" / f).read_bytes() if (d / "design" / f).is_file() else b"-")
+                h.update(design.fingerprint(d).encode())
+                ov = design.overall(d)
+                st["design"] = "running" if "Design" in running_steps else "done" if ov == "approved" else "waiting"
+                keys = [k for k, _ in order]
+                at = keys.index("board") if "board" in keys else keys.index("voice") + 1 if "voice" in keys else len(keys)
+                order.insert(at, ("design", "Design"))
+                sections["design"] = {"version": h.hexdigest()[:16], "sheets": len(design.sheets(d))}
+            pv = d / partvideo.DIR
+            if (pv / "parts.json").is_file():
+                h = hashlib.sha256()
+                for f in ("parts.json", "notes.json"):
+                    h.update((pv / f).read_bytes() if (pv / f).is_file() else b"-")
+                h.update(partvideo.fingerprint(d).encode())
+                ov = partvideo.overall(d)
+                st["video"] = "running" if "Video" in running_steps else "done" if ov == "approved" else "waiting"
+                keys = [k for k, _ in order]
+                at = keys.index("board") + 1 if "board" in keys else keys.index("render") if "render" in keys else len(keys)
+                order.insert(at, ("video", "Video"))
+                sections["video"] = {"version": h.hexdigest()[:16], "parts": len(partvideo.load(d)["parts"])}
+    except Exception:                              # noqa: BLE001 — a broken file shows on its panel
         pass
     steps = []
     for key, label in order:

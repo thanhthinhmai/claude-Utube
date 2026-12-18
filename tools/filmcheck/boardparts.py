@@ -17,13 +17,11 @@ A change that reaches a part's shots without changing their pictures (a comment 
 the approval (FR-011): approving stores a small grey copy of every still of the part in board/.approved/<id>.json; when
 the fingerprint later differs but every still is drawn again from the current source, its checks and open notes are as
 approved, and each picture matches its copy, the approval moves to the new fingerprint."""
-import base64
 import hashlib
 import json
-import subprocess
 from pathlib import Path
 
-from filmcheck import board, shotnotes
+from filmcheck import board, picapprove, shotnotes
 
 KEY = "board@{}"
 
@@ -136,79 +134,31 @@ def _aux(d: Path, shots: list, b: dict) -> str:
     return h.hexdigest()[:16]
 
 
-SCALE = 12          # a grey copy at 1/12 of the still: JPEG noise averages out, a moved or removed object does not
-TOL_MAX, TOL_MEAN = 12, 1.0
-
-
-def _thumb(p: Path):
-    """The still at 1/SCALE in grey (raw bytes, one per pixel), or None."""
-    if not p.is_file():
-        return None
-    vf = f"scale=trunc(iw/{SCALE}/2)*2:trunc(ih/{SCALE}/2)*2:flags=area,format=gray"
-    try:
-        r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(p), "-vf", vf, "-f", "rawvideo", "-"],
-                           capture_output=True, timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if r.returncode or not r.stdout:
-        return None
-    return r.stdout
-
-
-def same_picture(a: bytes, b: bytes) -> bool:
-    if not a or not b or len(a) != len(b):
-        return False
-    diff = [abs(x - y) for x, y in zip(a, b)]
-    return max(diff) <= TOL_MAX and sum(diff) / len(diff) <= TOL_MEAN
+SCALE, TOL_MAX, TOL_MEAN = picapprove.SCALE, picapprove.TOL_MAX, picapprove.TOL_MEAN
+_thumb, same_picture = picapprove.thumb, picapprove.same_picture      # specs/076 R5: moved to picapprove
 
 
 def _pics_path(d: Path, pid: str) -> Path:
-    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in pid)
-    return board.bdir(d) / ".approved" / f"{safe}.json"
+    return board.bdir(d) / ".approved" / f"{picapprove.safe(pid)}.json"
+
+
+def _pics(d: Path, shots: list, b: dict, doc: dict = None) -> dict:
+    """{shot: still path}; with doc, None for a still not drawn from the current source."""
+    out = {}
+    for s in shots:
+        row = b["shots"].get(s) or {}
+        ok = row.get("still") and (doc is None or row.get("src_sha") == board.src_sha(d, doc, s))
+        out[s] = Path(d) / row["still"] if ok else None
+    return out
 
 
 def _snapshot(d: Path, pid: str, shots: list, b: dict) -> None:
-    pics = {}
-    for s in shots:
-        rel = (b["shots"].get(s) or {}).get("still")
-        t = _thumb(Path(d) / rel) if rel else None
-        if t:
-            pics[s] = base64.b64encode(t).decode()
-    p = _pics_path(d, pid)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps({"aux": _aux(d, shots, b), "pictures": pics}) + "\n", encoding="utf-8")
+    picapprove.snapshot(_pics_path(d, pid), {s: p for s, p in _pics(d, shots, b).items() if p}, _aux(d, shots, b))
 
 
 def _carry(d: Path, pid: str, shots: list, doc: dict, b: dict, fp: str) -> bool:
     """True when the approved part still looks the same (FR-011): the approval then moves to fingerprint fp."""
-    p = _pics_path(d, pid)
-    try:
-        snap = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
-    if snap.get("no") == fp or snap.get("aux") != _aux(d, shots, b):
-        return False
-    ok = True
-    for s in shots:
-        row = b["shots"].get(s) or {}
-        old = snap.get("pictures", {}).get(s)
-        if not row.get("still") or not old or row.get("src_sha") != board.src_sha(d, doc, s) \
-                or not same_picture(base64.b64decode(old), _thumb(Path(d) / row["still"]) or b""):
-            ok = False
-            break
-    if not ok:
-        snap["no"] = fp                                   # remember: this fingerprint was compared and differs
-        p.write_text(json.dumps(snap) + "\n", encoding="utf-8")
-        return False
-    from filmcheck import points
-    key = KEY.format(pid)
-
-    def f(rv):
-        a = rv["approved"].get(key)
-        if a:
-            a["fingerprint"], a["carried_at"] = fp, points.now()
-    points._save(d, f)
-    return True
+    return picapprove.carry(d, KEY.format(pid), _pics_path(d, pid), _pics(d, shots, b, doc), _aux(d, shots, b), fp)
 
 
 def problems(d: Path, pid: str, pp: dict = None, allw: list = None) -> list:
@@ -351,3 +301,95 @@ def summary(d: Path) -> list:
                     "problems": len(problems(d, pid, pp, allw)),
                     "approved_at": a.get("at"), "round": ((b.get("parts") or {}).get(pid) or {}).get("round", 0)})
     return out
+
+
+# ---------- specs/076 R6: the default parts of a film ----------
+SPLIT_S, SPLIT_SHOTS = 120, 35         # a chapter over 2 min, or well over ~30 shots (C01 of coin-flip: 31 stays whole), is split
+RUN_MIN, RUN_MAX = 45, 90              # a film without chapters: runs of 45–90 s
+
+
+def _set_of(d: Path, doc: dict) -> dict:
+    """{shot: its set}: the first …Set component the shot reaches (the same reach as the shot hashes), or ""."""
+    F, _ = board._rm()
+    rm = doc["rm"]
+    h = F.helpers(rm)
+    p = rm["dir"] / "episode" / "shots.tsx"
+    src = p.read_text(encoding="utf-8") if p.is_file() else ""
+    import re
+    hits = list(re.finditer(r"^export const (S[0-9]{1,3}[a-z]?)\b", src, re.M))
+    out = {}
+    for i, m in enumerate(hits):
+        block = src[m.start():hits[i + 1].start() if i + 1 < len(hits) else len(src)]
+        names = [n for n in F._reach(block, h) if n.endswith("Set") and n[:1].isupper()]
+        out[m.group(1)] = names[0] if len(names) == 1 else ",".join(sorted(names))
+    return out
+
+
+def _split(run: list, secs: dict, sets: dict, max_s: float, max_n: int) -> list:
+    """Split a run of shots at the set change nearest its middle until every piece fits."""
+    total = sum(secs[s] for s in run)
+    if total <= max_s and len(run) <= max_n or len(run) < 2:
+        return [run]
+    mid, acc, best = total / 2, 0.0, None
+    for i in range(1, len(run)):
+        acc += secs[run[i - 1]]
+        score = abs(acc - mid) + (0 if sets.get(run[i]) != sets.get(run[i - 1]) else total)   # set changes first
+        if best is None or score < best[0]:
+            best = (score, i)
+    i = best[1]
+    return _split(run[:i], secs, sets, max_s, max_n) + _split(run[i:], secs, sets, max_s, max_n)
+
+
+def propose(d: Path) -> dict:
+    """{part id: {"title", "shots": "S1-S31", "seconds", "count"}} by the owner's sizes (2026-12-18): chapters, a chapter
+    over 2 min or 30 shots split at the set change nearest its middle; no chapters → runs of 45–90 s at set changes."""
+    d = Path(d)
+    doc = board.film(d)
+    F, _ = board._rm()
+    rows = F.ranges(doc["rm"], doc["shots"])
+    fps = doc["fps"]
+    secs = {s: (b - a) / fps for s, a, b in rows}
+    sets = _set_of(d, doc)
+    ch = board.chapters(doc)
+    runs = []
+    if ch:
+        try:
+            titles = {r["id"]: r.get("title", "") for r in json.loads((d / "episode" / "chapters.json").read_text(encoding="utf-8"))}
+        except (OSError, ValueError, KeyError, TypeError):
+            titles = {}
+        cur = None
+        for s in doc["shots"]:
+            c = ch.get(s) or (cur[0] if cur else "C00")
+            if not cur or cur[0] != c:
+                cur = [c, []]
+                runs.append(cur)
+            cur[1].append(s)
+        out = {}
+        for c, shots in runs:
+            pieces = _split(shots, secs, sets, SPLIT_S, SPLIT_SHOTS)
+            for i, p in enumerate(pieces):
+                pid = c if len(pieces) == 1 else f"{c}{'abcdefghij'[i]}"
+                out[pid] = {"title": titles.get(c, ""), "shots": p}
+    else:
+        pieces = _split(list(doc["shots"]), secs, sets, RUN_MAX, SPLIT_SHOTS)
+        out, merged = {}, []
+        for p in pieces:                     # a piece shorter than RUN_MIN joins the one before it when that still fits
+            if merged and sum(secs[s] for s in p) < RUN_MIN and sum(secs[s] for s in merged[-1] + p) <= RUN_MAX:
+                merged[-1] = merged[-1] + p
+            else:
+                merged.append(p)
+        out = {f"P{i + 1}": {"title": "", "shots": p} for i, p in enumerate(merged)}
+    return {pid: {"title": v["title"], "shots": f"{v['shots'][0]}-{v['shots'][-1]}", "count": len(v["shots"]),
+                  "seconds": round(sum(secs[s] for s in v["shots"]), 1)} for pid, v in out.items()}
+
+
+def write_parts(d: Path, prop: dict, force: bool = False) -> None:
+    """Store a proposal in episode.json → board.parts; refused while a part is approved (unless force)."""
+    d = Path(d)
+    if not force and any(k.startswith("board@") for k in _approved(d)):
+        raise board.BoardError("a part is approved: changing the parts would drop its approval (add --force)", code="parts")
+    p = d / "episode" / "episode.json"
+    ep = json.loads(p.read_text(encoding="utf-8"))
+    ep.setdefault("board", {})["parts"] = {pid: ({"shots": v["shots"], "title": v["title"]} if v.get("title") else v["shots"])
+                                           for pid, v in prop.items()}
+    p.write_text(json.dumps(ep, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")

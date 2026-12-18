@@ -204,6 +204,16 @@ Khi người dùng muốn phim Remotion "dựng theo video mẫu" (máy quay, nh
 ## Người lớn và kiểu áo (specs/074)
 Người lớn trong phim Remotion không vẽ bằng rig trẻ phóng to. Dùng `adult(look, 'sweater'|'cardigan'|'dress'|'hoodie')`, `elder(look, 'cardigan')` (hói, tóc bạc hai bên) của `'../../engine/build'`. Vẽ ở khoảng 1,4 lần tỉ lệ của trẻ. Cast mới: vẽ bảng mẫu (xếp hàng chiều cao, 4 góc, biểu cảm, tư thế) và duyệt trên Board trước khi làm shot.
 
+## Quy trình đầy đủ trên app (specs/076)
+Phim Remotion mà chủ xưởng muốn tự làm trên app (duyệt từng bước, không cần phim nháp riêng): `sh bin/studio remotion workflow on <phim>` (ghi `film.json → "workflow": "full"`, `"board": true`, đề xuất phần theo chương). Theo dõi bằng `sh bin/studio workflow status <phim>`.
+1. **Script, Voice**: như thường.
+2. **Design** (sau Voice, trước Board): `design suggest <phim> --write` tìm nhân vật (cả bí danh), bối cảnh (kèm bản đêm), đạo cụ lặp lại rồi viết `episode/design.tsx` và `design/plan.json`; sửa bảng mẫu cho đúng (mỗi bảng vẽ bằng đúng mã shot dùng, kit `'../../engine/design'`: `CastLineup`, `CastTurn`, `ExprRow`, `SetPlate`, `PropSheet`) → `design build <phim>` (GPU; mã 3 = software: dừng hỏi) → xem từng ảnh `design/D#.png` → `design send <phim>` → `review request --kind design`. Ghi chú: `design note list <phim>` → sửa mã nhân vật/bối cảnh/đạo cụ trong `episode/` (không sửa kit) → `design build <phim> D3` → `design note reply <phim> <mã> --text "…" [--done]` → gửi lại. Không tự duyệt; nhóm đã duyệt mà hình không đổi thì giữ.
+3. **Board theo phần**: như specs/075, phần mặc định theo chương (`board parts <phim> --propose --write`). Board chờ Design.
+4. **Video theo phần**: phần có Board đã duyệt → `remotion part <phim> <phần>` (GPU, giữ bản trước, ra `out/parts/<phần>.mp4` có tiếng) → `video send <phim> <phần>` → `review request --kind video`. Ghi chú theo giây: `video note list <phim>` (có shot), sửa shot, `board build`, `remotion part` lại đúng phần đó, `video note reply`.
+5. **Master**: khi mọi phần Video đã duyệt: `remotion master <phim> --from-parts` (ghép theo khung, không dựng lại hình), rồi Mix, Publish như thường.
+- Đã duyệt nhân vật/bối cảnh ở phim nháp riêng: `remotion workflow on <phim> --from <phim nháp> --map Characters=cast,Sets=sets` (giữ duyệt khi hình khớp, khác thì chủ xưởng duyệt lại).
+- Việc chat chuyển sang app: `job adopt <việc>` in kế hoạch; chỉ thêm `--yes` khi chủ xưởng đồng ý. Sau đó `review wait` của chat dừng (mã 5): worker của app nhận "Send notes to Claude".
+
 ## Dáng đi nhìn thẳng (specs/068)
 Người đi trong phim Remotion (đi về phía máy, đi ngang mà mặt vẫn nhìn ra máy) dùng `frontWalk(t, {facing, speed, period, amp, stance})` của `'../../engine/walk'`: một chân bật ra thành chữ A, chân kia thẳng, rồi đổi bên; chân không bao giờ bắt chéo, không nhấc gối, khoảng 10 khung một bước, thân lắc nhẹ về chân trụ, tay giữ hành động riêng (không vung theo chân). Cộng `x` trả về vào vị trí người đi; dừng thì hạ `speed` về 0. Không tự viết bước chân bằng cách cộng cùng một góc vào cả hai chân (ra chữ X). `feetCrossed(pose)` kiểm từng khung. Đi nghiêng hẳn (`walkPose`, quay ngang) giữ như cũ. Dáng đứng: bọc chỗ vẽ người của phim bằng `standFront(pose)` (cùng tệp): chân thẳng, hai bàn chân cách nhau, mũi giày xoè ra, không khép chân hay chồng giày.
 

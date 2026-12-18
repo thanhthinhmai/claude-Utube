@@ -7,14 +7,15 @@ from pathlib import Path
 
 from filmcheck import report, tiers
 
-POINTS = ("script", "cast", "camera", "board", "voice", "animatic", "shots", "mix", "publish")
+POINTS = ("script", "cast", "camera", "design", "board", "voice", "animatic", "shots", "video", "mix", "publish")
 DEFAULT_ON = ["script", "shots"]
 AE_ON = ("cast", "camera", "animatic")  # on by default for After Effects films unless turned off (specs/034, 035, 039)
-STEP = {"script": "Script", "cast": "Cast", "camera": "Camera", "board": "Board", "voice": "Voice", "animatic": "Animatic", "shots": "Shots", "mix": "Mix",
+STEP = {"script": "Script", "cast": "Cast", "camera": "Camera", "design": "Design", "video": "Video", "board": "Board", "voice": "Voice", "animatic": "Animatic", "shots": "Shots", "mix": "Mix",
         "publish": "Publish"}
 AE_ONLY = ("cast", "camera", "board", "animatic")  # skipped for web page films
 WHATIF_ON = ("board",)                  # specs/045: on by default only for AE films made the What If way (film.json method)
 WEB_ONLY = ("shots",)                   # skipped for AE films: they review the animatic (specs/035 R10)
+WORKFLOW_ONLY = ("design", "video")      # specs/076: only Remotion films in the full workflow (film.json "workflow")
 LOCKED = {"approved", "waiting"}            # a point in these states cannot be turned on or off (data-model)
 
 
@@ -71,6 +72,12 @@ def fingerprint(film_dir: Path, point: str) -> str:
     if point == "board":                            # specs/045
         from filmcheck import board
         return board.fingerprint(d)
+    if point == "design":                           # specs/076: every group's sheets and open notes
+        from filmcheck import design
+        return design.fingerprint(d) if is_workflow(d) else ""
+    if point == "video":                            # specs/076: every part video
+        from filmcheck import partvideo
+        return partvideo.fingerprint(d) if is_workflow(d) else ""
     files = {"script": ["SCRIPT.md", "SOURCES.md"], "mix": ["mix.json", "out/mix.wav"],
              "publish": ["publish/pack.json"]}[point]
     if point == "mix" and is_ae(d):                 # specs/037: the sound plan and its notes are part of the mix point
@@ -186,6 +193,12 @@ def remotion_board(film_dir: Path) -> bool:
         return False
 
 
+def is_workflow(film_dir: Path) -> bool:
+    """specs/076: a Remotion film in the full workflow on the app (film.json "workflow": "full")."""
+    from filmcheck import workflow
+    return workflow.is_workflow(Path(film_dir))
+
+
 def whatif(film_dir: Path) -> bool:
     """specs/045 R13: an AE film made after the What If method came (film.json "method": "whatif"); older films keep
     the points they had, so they build and gate exactly as before (FR-017)."""
@@ -197,6 +210,9 @@ def whatif(film_dir: Path) -> bool:
 
 def _with_ae(film_dir: Path, on: list, off: list) -> list:
     """AE films have the cast point on unless it was turned off for the film (FR-002)."""
+    if is_workflow(film_dir):                   # specs/076: every step of the full workflow is a review point
+        from filmcheck import workflow
+        on = on + [p for p in workflow.ON if p not in on and p not in off]
     if is_remotion(film_dir) and remotion_board(film_dir) and "board" not in on and "board" not in off:
         on = on + ["board"]                     # specs/073 FR-012: new Remotion films (film.json "board": true)
     if is_ae(film_dir):
@@ -281,7 +297,19 @@ def reached(film_dir: Path, point: str) -> bool:
             "cast": _cast_reached(d),
             "camera": point == "camera" and (d / "camera" / "options.json").is_file() and not camera_missing(d),
             "board": point == "board" and _board_reached(d),
+            "design": point == "design" and _design_reached(d),
+            "video": point == "video" and _video_reached(d),
             "animatic": point == "animatic" and _animatic_reached(d)}[point]
+
+
+def _design_reached(d: Path) -> bool:
+    from filmcheck import design
+    return design.exists(d) and bool(design.load(d)["sheets"])
+
+
+def _video_reached(d: Path) -> bool:
+    from filmcheck import partvideo
+    return bool(partvideo.load(d)["parts"])
 
 
 def _board_reached(d: Path) -> bool:
@@ -310,6 +338,10 @@ def skip_reason(film_dir: Path, point: str):
         return cast_skip_reason(film_dir)
     if point == "camera":
         return camera_skip_reason(Path(film_dir))
+    if point in WORKFLOW_ONLY and not is_workflow(film_dir):
+        return "not a film in the full Remotion workflow"
+    if point == "shots" and is_workflow(film_dir):
+        return "the Board and Video per part replace the Shots review"
     if point == "board" and not is_ae(film_dir) and not is_remotion(film_dir):
         return "not an After Effects or Remotion film"
     if point == "animatic" and not is_ae(film_dir):
@@ -347,6 +379,12 @@ def state(film_dir: Path, point: str, pending: bool = False) -> str:
         from filmcheck import boardparts
         if boardparts.declared(d):
             return boardparts.overall(d, pending)
+    if point == "design":                             # specs/076: approved group by group
+        from filmcheck import design
+        return design.overall(d, pending)
+    if point == "video":                              # specs/076: approved part by part
+        from filmcheck import partvideo
+        return partvideo.overall(d, pending)
     if point == "cast" and not pending and reached(d, point):
         from filmcheck import cast
         try:
@@ -442,6 +480,8 @@ def checks_pass(film_dir: Path, point: str) -> list:
     if point == "animatic":
         from filmcheck import animatic
         return animatic.problems(d)
+    if point in WORKFLOW_ONLY:                      # specs/076: each group or part is checked when it is approved
+        return []
     if point == "board":                            # specs/045 FR-004: no blocking item failing, every shot checked
         from filmcheck import board
         return board.problems(d)
@@ -495,6 +535,10 @@ def approve(film_dir: Path, point: str, base: str = None, source: str = "chat", 
             except Exception as e:               # noqa: BLE001 (BoardError: a bad board.parts)
                 return 1, [getattr(e, "message", str(e))]
             return (1, why) if why else (0, [])
+    if point in WORKFLOW_ONLY:                        # specs/076: approving the step approves every clean group or part
+        from filmcheck import design, partvideo
+        done, why = (design if point == "design" else partvideo).approve_clean(d, source, by)
+        return (1, why) if why else (0, [])
     why = checks_pass(d, point)
     if why:
         return 1, why
@@ -552,6 +596,12 @@ def gate(film_dir: Path, point: str) -> list:
         from filmcheck import boardparts
         if boardparts.declared(d):
             return boardparts.gate(d, None)
+    if point == "design" and point in load(d)["on"] and is_workflow(d):   # specs/076: every group approved
+        from filmcheck import design
+        return design.gate(d)
+    if point == "video" and point in load(d)["on"] and is_workflow(d):    # specs/076: every part video approved
+        from filmcheck import partvideo
+        return partvideo.gate(d)
     st = state(d, point)
     if point == "board" and st == "not_reached":                 # specs/045 FR-006: the Board is on but not drawn yet
         return [f"no Board yet (sh bin/studio board build {d.name}, then board check)"]

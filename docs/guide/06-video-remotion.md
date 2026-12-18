@@ -115,6 +115,27 @@ Tập What If đi theo template 8 bước. Tri thức nằm ở `tools/remotion/
 
 Tập dài hơn 60 giây là **một phim nhiều chương**. Bài [Quy trình một tập dài như thousand-days](07-quy-trinh-thousand-days.md) đi qua từng bước với số liệu thật.
 
+## Quy trình đầy đủ trên app (specs/076)
+
+Phim Remotion bật quy trình đầy đủ thì đi hết các bước ngay trên trang việc của app, trong chính phim đó. Không cần dựng phim nháp riêng như `coin-flip-sheet`. Bước nào cũng có cùng một cách làm: xem, ghim ghi chú (dán được ảnh chụp bằng Ctrl+V), bấm "Send notes to Claude" hoặc duyệt. Bước sau chỉ mở khi bước trước đã duyệt.
+
+1. **Script**, 2. **Voice**: như mọi phim.
+3. **Design**: ba nhóm bảng mẫu. **Characters** là các nhân vật đứng cạnh nhau, có góc chính diện, ¾, nghiêng, sau lưng và các biểu cảm. **Sets** là mỗi bối cảnh một ảnh, có cả bản đêm nếu phim dùng. **Props** là các đạo cụ lặp lại. Mỗi nhóm có nút duyệt riêng. Bảng mẫu vẽ bằng chính mã mà các shot dùng, nên sửa một nhân vật ở đây thì cả phim đổi theo. Nhóm đã duyệt mà hình không đổi thì không phải duyệt lại.
+4. **Animatic**, 5. **Camera**, 6. **Actions**: đợt 2, hiện ghi "soon" và chưa chặn.
+7. **Board theo phần**: mặc định mỗi chương một phần, 45–90 giây, khoảng 30 shot. Chương dài hơn 2 phút thì tách ở chỗ đổi bối cảnh.
+8. **Video theo phần**: mỗi phần dựng riêng một video có tiếng. Bạn xem, bấm "Note at this moment" để ghi chú ngay giây đó (app tự biết là shot nào), hoặc bật "Watch the previous version" để so với bản trước. Mỗi phần có nút duyệt riêng.
+9. **Sound → Master → Publish**: master được ghép từ video các phần đã duyệt, khớp từng khung, không dựng lại hình.
+
+Lệnh:
+
+- Bật quy trình: `sh bin/studio remotion workflow on <phim>`. Lệnh này cũng đề xuất cách chia phần.
+- Xem trạng thái: `sh bin/studio workflow status <phim>`.
+- Bước Design: `sh bin/studio design suggest <phim> --write` (tự tìm nhân vật, bối cảnh, đạo cụ), `design build <phim>`, `design status <phim>`.
+- Bước Video: `sh bin/studio remotion part <phim> <phần>` (chỉ chạy trên GPU), rồi `video status <phim>`.
+- Ghép master: `sh bin/studio remotion master <phim> --from-parts`.
+- Phim đã duyệt nhân vật và bối cảnh ở một phim nháp riêng thì thêm `--from <phim nháp> --map Characters=cast,Sets=sets` khi bật. Nhóm nào có hình khớp với phần đã duyệt thì được giữ duyệt; nhóm khác hình thì chờ bạn duyệt lại.
+- Việc đang làm bằng chat muốn chuyển sang app (để worker của app trả lời "Send notes to Claude"): `sh bin/studio job adopt <mã việc>`. Lệnh in kế hoạch rồi dừng; chỉ làm thật khi thêm `--yes`, và chỉ khi chủ xưởng đồng ý.
+
 ## Đọc tiếp
 
 - [Làm một video](05-lam-mot-video.md)

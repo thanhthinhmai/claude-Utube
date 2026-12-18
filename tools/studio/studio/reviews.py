@@ -11,8 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))     # tools/: filmc
 # job log text is English (005); question and treatment are for online film jobs (007 FR-014)
 KINDS = {"style-1": "review 1", "style-2": "review 2", "question": "question", "treatment": "treatment review",
          "script": "script review", "cast": "cast review", "camera": "camera review", "board": "board review", "voice": "voice review", "animatic": "animatic review", "shots": "shots review", "mix": "mix review",
-         "publish": "publish review"}
-POINT_KINDS = ("script", "cast", "camera", "board", "voice", "animatic", "shots", "mix", "publish")   # review points (specs/026, 034, 035, 039)
+         "publish": "publish review", "design": "design review", "video": "video review"}
+POINT_KINDS = ("script", "cast", "camera", "design", "board", "voice", "animatic", "shots", "video", "mix",
+               "publish")   # review points (specs/026, 034, 035, 039, 076)
 VALUES = {"approve", "revise", "accept_anyway", "stop"}
 LABEL = {"approve": "Approve", "revise": "Request changes", "accept_anyway": "Accept anyway", "stop": "Stop"}   # = DECISION in web/app.js
 SOURCES = {"ui", "chat", "api"}
@@ -131,6 +132,18 @@ def _board_notes(fn, job: dict):
         return None
 
 
+def _wf_notes(kind: str, fn, job: dict):
+    """Run fn(module, film folder) for a Remotion film's Design or Video notes (specs/076); never blocks the review."""
+    d = film_folder(job)
+    if d is None:
+        return None
+    try:
+        from filmcheck import design, partvideo
+        return fn(design if kind == "design" else partvideo, d)
+    except Exception:                                # noqa: BLE001
+        return None
+
+
 def _cam_notes(fn, job: dict):
     """Run fn(camnotes, film folder) for an AE film's Camera notes (specs/039); never blocks the review itself."""
     d = film_folder(job)
@@ -202,6 +215,8 @@ def decide(rid: str, value: str, note: str = None, source: str = "ui", base: str
         note = _cam_notes(lambda cn, d: cn.summary(d), jobs.load(r["job_id"])) or ""
     if r["kind"] == "board" and value == "revise" and not note:    # "Send notes to Claude" on the Board (045)
         note = _board_notes(lambda bn, d: bn.notes_summary(d), jobs.load(r["job_id"])) or ""
+    if r["kind"] in ("design", "video") and value == "revise" and not note:   # "Send notes to Claude" (076)
+        note = _wf_notes(r["kind"], lambda m, d: m.notes_summary(d), jobs.load(r["job_id"])) or ""
     if value == "revise" and len(note) < 3:
         raise StudioError("note_required", "hãy ghi góp ý (ít nhất 3 ký tự) khi yêu cầu sửa", 422)
     if len(note) > 4000:
