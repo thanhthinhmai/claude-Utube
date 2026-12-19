@@ -63,3 +63,18 @@ Exit codes follow the studio:
 - Only for `source: "chat"` film jobs while the app runs. Without `--yes` it prints the plan and exits 1.
 - With `--yes` it runs `film pull`, then `film push`, then flips the job to the app and marks the open review `moved_to_app`.
 - Exit 4 when the app has unpulled edits and the pull did not take them.
+
+## Wave 2: Camera (R10, R14)
+
+- `sh bin/studio remotion camera scenes <film> [--write]`: propose the scenes (3D: by camPath; 2D: by set, chapter,
+  ≤ 12 shots); `--write` adds the missing ones to `episode/camera-plan.json` with empty words. Exit 1 when shots are
+  missing from or doubled in the plan.
+- `sh bin/studio remotion camera measure <film> [K03,K04]`: measure the scenes (3D probes, 2D clips) into
+  `camera/measure.json`, print the words and the mismatches; exit 1 on a mismatch or a missing plan.
+- `sh bin/studio remotion camera status <film> [--json]`: per scene: plan, measure, mismatches, camcheck, state.
+- `sh bin/studio remotion camera send <film>`: a new round for the scenes with changes (refused while a scene has no
+  plan or has a mismatch).
+- `sh bin/studio remotion camera note list|add|reply|remove <film> …`: notes per scene (`pins.Book`).
+- Approving: `camera@K03` through the app's "Approve K03" (op `rmcam-approve`), the owner only; the Camera review
+  closes when every scene sent is approved.
+- `sh bin/studio camera-book list|show <id>|find "<words>"|index`: read the book; pages are written only by an approval.

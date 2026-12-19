@@ -290,6 +290,11 @@ def summary(d: Path) -> list:
     ap = _approved(d)
     allw = board.problems(d)
     out = []
+    try:                                           # specs/076 FR-021: shots whose shared action is not approved yet
+        from filmcheck import rmactions
+        waiting = rmactions.unapproved_shots(d, [x for p in pp.values() for x in p["shots"]])
+    except Exception:                              # noqa: BLE001 - a broken actions list shows on the Actions step
+        waiting = {}
     for pid, p in pp.items():
         rows = [s["shots"].get(x) or {} for x in p["shots"]]
         a = ap.get(KEY.format(pid)) or {}
@@ -299,7 +304,8 @@ def summary(d: Path) -> list:
                     "remind": sum(1 for r in rows if not r.get("block") and r.get("remind")),
                     "open_notes": sum(s["open_notes"].get(x, 0) for x in p["shots"]),
                     "problems": len(problems(d, pid, pp, allw)),
-                    "approved_at": a.get("at"), "round": ((b.get("parts") or {}).get(pid) or {}).get("round", 0)})
+                    "approved_at": a.get("at"), "round": ((b.get("parts") or {}).get(pid) or {}).get("round", 0),
+                    "actions_waiting": {x: waiting[x] for x in p["shots"] if x in waiting}})
     return out
 
 

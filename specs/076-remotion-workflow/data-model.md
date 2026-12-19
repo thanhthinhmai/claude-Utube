@@ -108,6 +108,33 @@ A part video is stale when any shot hash differs from the current code. Master f
 
 ## Wave 2 (designed, not built in wave 1)
 
-- `episode.json → actions.<name>`: `{sample, shots[], how}`. The approval key is `actions@<name>`.
-- `camera@<scene>`: a scene is a run of shots on one `camPath` (3D), or a chapter (2D).
+- `episode/actions.json → actions.<name>`: `{label, sample, shots[], how[]}` (`how`: helper names and `act:<name>`); `actions/<name>.jpg|mp4`, `actions/drawn.json`, `actions/notes.json`, `actions/rounds.json`. The approval key is `actions@<name>`.
+- `camera@<scene>`: a scene is a run of shots on one `camPath` (3D), or shots in a row on one set (2D); see below.
 - `animatic/animatic.mp4`, `animatic/notes.json`. Notes are mapped to shots by second.
+
+## Camera plan (`episode/camera-plan.json`, wave 2, R10)
+
+```json
+{"scenes": {"K01": {"shots": ["S1", "S2", "S3"], "kind": "kitchen table, 3 people, Mom talks",
+  "plan": "Take A: the camera starts low behind the sink, rails left along the counter at eye height, pushes in to Mom on her line; the cut to S3 hides behind the fridge door.",
+  "why": "the line belongs to Mom; the rail keeps the kids in the frame while she talks",
+  "book": ["coin-flip-K04"], "book_none": "",
+  "shots_plan": {"S1": {"move": "rail", "dir": "left", "height": "eye", "look": "mom", "cut": "hard"}}}}}
+```
+
+- `shots` of a scene (a list): consecutive, every shot of the film in exactly one scene (`camera plan check` refuses gaps, overlaps).
+- `move` ∈ still, push, pull, pan, tilt, track, rail, orbit, crane · `dir` ∈ left, right, up, down, in, out, "" ·
+  `height` ∈ low, eye, high · `cut` (how the shot is entered) ∈ hard, hidden, bridge, wipe.
+- Words: `kind` ≤ 120 chars, `plan` 40–800 chars, `why` ≥ 10 chars.
+
+## Camera measure (`camera/measure.json`, written by `remotion camera measure`)
+
+`{"film_hash", "scenes": {"K01": {"words": "…", "shots": {"S1": {"move", "dir", "height", "look", "zoom_pct", "travel_m",
+"dy_m", "drift_px", "words"}}, "mismatch": [{"shot", "field", "plan", "measured"}]}}}` — 2D shots leave height and look null.
+
+## Camera notes (`camera/rmnotes.json`, `pins.Book` keyed by scene)
+
+## Camera book page (`camera-book/<film>-<K>.json` + `.jpg`, R14)
+
+`{id, kind, plan, why, shots: [{move, dir, height, look, cut, len}], measured, film, scene, approved_at, by}`;
+`camera-book/INDEX.md` lists every page (kind · plan's first sentence · id).

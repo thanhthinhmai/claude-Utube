@@ -21,6 +21,8 @@
 - Q: Giao cả 9 bước một lần hay theo đợt? → A: 2 đợt, mỗi đợt một PR. Đợt 1: cổng bước, Design (US1), Board và Video theo phần (US2), chuyển coin-flip (FR-028). Đợt 2: Animatic (US3), Camera (US4), Actions (US5), New film → Remotion (US6).
 - Q: Reel camera mẫu (facebook.com/reel/2271768853722810) có phải demo "Cây tre trăm đốt" của specs/065 không? → A: Cùng demo đó; bước Camera dùng nguyên luật CC-01–CC-34 của 065, không học thêm.
 - Q: Master làm bằng cách nào khi mọi phần đã có video được duyệt? → A: Ghép video các phần đã duyệt theo từng khung, rồi trộn tiếng và chuẩn âm lượng; không dựng lại hình.
+- Q: Mô tả máy ở bước Camera (như video Facebook mẫu) do ai viết? → A: Claude viết kế hoạch máy bằng lời trước khi dựng (take, máy đi từ đâu tới đâu, cao/thấp, nhìn ai, cắt ẩn, cầu nối, vì sao); xưởng đo máy thật trong phim và in thành lời bên cạnh; lời và máy thật lệch nhau thì báo.
+- Q: Bài học đặt máy từ các cảnh đã duyệt lưu ở đâu? → A: Chung cả xưởng, vào git: thư mục `camera-book/` ở gốc dự án (như `people/`); phim trên app duyệt xong cũng ghi vào đây. Claude đọc sổ này trước khi đặt máy cho phim sau.
 - Q: Ở lần thử trên coin-flip, ai sửa theo ghi chú khi bấm "Send notes to Claude"? → A: Worker của app. coin-flip được chuyển thành việc của app (film pull/push, khi chủ xưởng duyệt) để thử đúng đường người dùng tự làm.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -77,9 +79,9 @@ Sau Design, người dùng xem **Animatic**: mỗi shot một ảnh khung chính
 
 ### User Story 4 - Camera theo cảnh (Priority: P2)
 
-Sau Animatic, người dùng duyệt **Camera** theo cảnh. Với phim dùng máy 3D: mỗi cảnh một đường máy liền mạch (shot là các đoạn liên tiếp, cắt ẩn sau tiền cảnh, nối bằng cầu), xem bảng 4 ô dạng video (sơ đồ từ trên có vệt đường máy, bố cục 3D, khung phim, đường cao độ) và kết quả kiểm máy. Với phim máy 2D: mỗi shot một dòng (đẩy, kéo, trôi, độ zoom) kèm ảnh đầu và cuối. Người dùng ghim ghi chú, Claude sửa, duyệt từng cảnh.
+Sau Animatic, người dùng duyệt **Camera** theo cảnh. Mỗi cảnh mở đầu bằng **mô tả máy** như video mẫu: Claude viết kế hoạch bằng lời (take nào, máy bắt đầu ở đâu, đi đường nào, cao hay thấp, đẩy hay lùi, nhìn vào ai, cắt ẩn và cầu nối ở đâu, và vì sao đặt như vậy); ngay cạnh là mô tả xưởng đo từ máy thật (đi bao nhiêu mét, hạ bao nhiêu, zoom bao nhiêu phần trăm, nhìn vào ai) và chỗ hai bên lệch nhau. Với phim dùng máy 3D: mỗi cảnh một đường máy liền mạch (shot là các đoạn liên tiếp, cắt ẩn sau tiền cảnh, nối bằng cầu), xem bảng 4 ô dạng video (sơ đồ từ trên có vệt đường máy, bố cục 3D, khung phim, đường cao độ) và kết quả kiểm máy. Với phim máy 2D: mỗi shot một dòng (đẩy, kéo, trôi, độ zoom) kèm ảnh đầu và cuối. Người dùng ghim ghi chú, Claude sửa, duyệt từng cảnh. Mỗi cảnh được duyệt thành một trang của **sổ máy quay** chung của xưởng (loại cảnh → cách đặt máy → vì sao, kèm số đo và ảnh); trước khi đặt máy cho phim sau, Claude đọc sổ này và ghi trong kế hoạch trang nào nó dựa vào.
 
-**Why this priority**: máy quay quyết định cảm giác chuyển động của cả phim; chủ xưởng đã yêu cầu bước này (specs/065) nhưng nó chưa có chỗ trên app.
+**Why this priority**: máy quay quyết định cảm giác chuyển động của cả phim; chủ xưởng đã yêu cầu bước này (specs/065) nhưng nó chưa có chỗ trên app. Mục tiêu lâu dài: xưởng học được cách đặt máy từ chính những cảnh chủ xưởng đã duyệt.
 
 **Independent Test**: một cảnh 6 shot dùng máy 3D: bảng 4 ô chạy hết cảnh, camcheck 0 lỗi, một ghi chú trên sơ đồ được Claude sửa và chỉ cảnh đó dựng lại.
 
@@ -88,6 +90,8 @@ Sau Animatic, người dùng duyệt **Camera** theo cảnh. Với phim dùng m�
 1. **Given** phim dùng máy 3D, **When** bước Camera mở, **Then** mỗi cảnh có video bảng 4 ô và danh sách lỗi kiểm máy.
 2. **Given** phim không dùng máy 3D, **When** bước Camera mở, **Then** mỗi shot có cách đi máy và ảnh đầu/cuối.
 3. **Given** một cảnh có lỗi kiểm máy chặn, **When** người dùng bấm duyệt cảnh đó, **Then** nút bị khoá và nêu lỗi.
+4. **Given** một cảnh có kế hoạch máy bằng lời, **When** bước Camera mở, **Then** cảnh đó hiện lời của Claude, lời xưởng đo từ máy thật, và mọi chỗ lệch (vd. lời nói "đẩy vào" mà máy thật lùi ra).
+5. **Given** chủ xưởng duyệt một cảnh, **When** duyệt xong, **Then** sổ máy quay có thêm một trang cho cảnh đó; phim sau đặt máy cho một cảnh cùng loại thì kế hoạch nêu trang đã dựa vào.
 
 ---
 
@@ -166,6 +170,10 @@ Người dùng bấm **New film → Remotion** trên app, chọn template (hoặ
 - **FR-016**: Phim dùng máy 3D PHẢI có ở bước Camera, cho mỗi cảnh: video bảng 4 ô (specs/065) và kết quả kiểm máy; lỗi chặn khoá nút duyệt cảnh đó.
 - **FR-017**: Phim máy 2D PHẢI có ở bước Camera, cho mỗi shot: cách đi máy (đẩy, kéo, trôi, zoom) và ảnh khung đầu, khung cuối.
 - **FR-018**: Camera PHẢI duyệt theo cảnh; sửa một cảnh chỉ làm cảnh đó "phải duyệt lại".
+- **FR-018a**: Mỗi cảnh PHẢI có kế hoạch máy bằng lời do Claude viết trước khi dựng (take, điểm đầu, đường đi, độ cao, đẩy/lùi, nhìn vào ai, cắt ẩn, cầu nối, vì sao). Thiếu kế hoạch thì cảnh không gửi duyệt được.
+- **FR-018b**: Xưởng PHẢI đo máy thật của mỗi cảnh (3D: đường máy theo mét, độ cao, góc, người trong khung; 2D: đẩy/kéo, zoom %, trôi) và in thành lời cạnh kế hoạch; chỗ lời và máy thật lệch nhau (chiều đi, đẩy/lùi, cao/thấp, nhìn vào ai, số take, cắt ẩn) PHẢI hiện rõ và khoá nút duyệt cảnh đó cho tới khi Claude sửa máy hoặc sửa lời.
+- **FR-018c**: Duyệt một cảnh PHẢI ghi một trang vào sổ máy quay chung của xưởng (`camera-book/`, vào git): loại cảnh, kế hoạch, vì sao, số đo, ảnh nhỏ, phim và cảnh gốc. Duyệt lại cùng cảnh thì thay trang cũ, không thêm trang trùng.
+- **FR-018d**: Trước khi viết kế hoạch máy, Claude PHẢI đọc sổ máy quay và ghi trong kế hoạch các trang đã dựa vào (hoặc "không có trang nào hợp").
 
 **Actions**
 
@@ -196,7 +204,8 @@ Người dùng bấm **New film → Remotion** trên app, chọn template (hoặ
 - **Workflow của phim**: phim có bật quy trình mới hay không, và trạng thái của từng bước.
 - **Mục duyệt**: một thứ người dùng duyệt (nhóm Design, một bối cảnh, một cảnh máy, một động tác, một phần); có hình, dấu hình lúc duyệt, ghi chú, lượt gửi.
 - **Nhóm Design**: Cast, Sets, Props; mỗi nhóm gồm các mục (một nhân vật, một bối cảnh, một đạo cụ) với số shot dùng.
-- **Cảnh máy**: một dải shot liền nhau dùng một đường máy (3D) hay danh sách cách đi máy (2D).
+- **Cảnh máy**: một dải shot liền nhau dùng một đường máy (3D) hay danh sách cách đi máy (2D); có kế hoạch bằng lời của Claude, mô tả đo được và danh sách lệch.
+- **Trang sổ máy quay**: loại cảnh (vd. "bữa ăn trong bếp, 3 người, 1 người nói"), kế hoạch, vì sao, số đo, ảnh nhỏ, phim và cảnh gốc, ngày duyệt.
 - **Động tác**: tên, shot mẫu, các shot dùng, trạng thái.
 - **Phần**: dải shot liền nhau; có Board và Video, mỗi thứ một trạng thái; video có bản trước.
 
@@ -208,6 +217,7 @@ Người dùng bấm **New film → Remotion** trên app, chọn template (hoặ
 - **SC-002**: Với coin-flip, các lần duyệt Characters và Sets đã có được chuyển vào bước Design mà người dùng không phải duyệt lại mục nào có hình không đổi.
 - **SC-003**: Không còn cần phim nháp riêng: duyệt Design, Actions cho coin-flip diễn ra trong chính coin-flip (0 tệp chép qua lại giữa các phim).
 - **SC-004**: Một ghi chú trên một mục chỉ làm vẽ lại mục đó và các shot dùng nó; các mục khác đã duyệt giữ nguyên trạng thái (đo trên coin-flip: sửa một bối cảnh không đổi trạng thái của Cast, Props, các bối cảnh khác).
+- **SC-009**: Mỗi cảnh ở bước Camera có kế hoạch bằng lời và mô tả đo được; một lệch cố ý giữa lời và máy (thử trên một cảnh) luôn được báo. Sau khi duyệt N cảnh, sổ máy quay có đúng N trang.
 - **SC-005**: Animatic cả phim coin-flip (16 phút) có trên app trong vòng 15 phút kể từ khi Design được duyệt.
 - **SC-006**: Mỗi phần của coin-flip được xem trọn (Board hoặc Video) trong 15 phút hay ít hơn.
 - **SC-008**: Từ lúc phần cuối cùng của coin-flip được duyệt video tới khi có master: dưới 30 phút (không dựng lại hình).

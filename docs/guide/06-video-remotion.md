@@ -121,7 +121,11 @@ Phim Remotion bật quy trình đầy đủ thì đi hết các bước ngay tr�
 
 1. **Script**, 2. **Voice**: như mọi phim.
 3. **Design**: ba nhóm bảng mẫu. **Characters** là các nhân vật đứng cạnh nhau, có góc chính diện, ¾, nghiêng, sau lưng và các biểu cảm. **Sets** là mỗi bối cảnh một ảnh, có cả bản đêm nếu phim dùng. **Props** là các đạo cụ lặp lại. Mỗi nhóm có nút duyệt riêng. Bảng mẫu vẽ bằng chính mã mà các shot dùng, nên sửa một nhân vật ở đây thì cả phim đổi theo. Nhóm đã duyệt mà hình không đổi thì không phải duyệt lại.
-4. **Animatic**, 5. **Camera**, 6. **Actions**: đợt 2, hiện ghi "soon" và chưa chặn.
+4. **Animatic**: cả phim, mỗi shot một khung chính đứng yên đúng độ dài của shot, có giọng và nhạc tạm. Xem để bắt lỗi nhịp, shot quá dài hay quá ngắn. Bấm "Note at this moment" để ghi chú ngay giây đó.
+5. **Camera**: theo cảnh, mỗi lần các cảnh của phần sắp dựng. Claude viết máy quay bằng lời ("máy giữ ngang mắt cả nhà rồi đẩy chậm vào mẹ khi mẹ giơ đồng xu"), xưởng đo máy thật của phim và viết bằng lời bên cạnh. Hai bên lệch thì nút duyệt bị khoá. Phim 2D có bảng bố cục 2D vẽ khung máy di chuyển; phim máy 3D có bảng máy 4 ô (đường máy nhìn từ trên, bố cục 3D, phim, độ cao theo thời gian). Cảnh đã duyệt được ghi vào sổ máy `camera-book/` để các phim sau học cách đặt máy.
+6. **Actions**: mỗi động tác lặp lại (tung xu, ngồi xuống, đi, cầm đồ) là một ảnh lật 5 khung lấy từ một shot mẫu của chính phim. Duyệt một lần là duyệt cách làm động tác đó cho mọi shot có nó. Claude sửa cách làm thì động tác phải duyệt lại, và Board báo các shot dùng động tác chưa duyệt.
+
+Bước 4–6 mở ở phim mở bằng New film → Remotion trên app (ô "Make it step by step on this page"), hoặc `sh bin/studio remotion workflow on <phim> --v2`. Phim đã bật quy trình trước đó vẫn ghi "soon" ở ba bước này.
 7. **Board theo phần**: mặc định mỗi chương một phần, 45–90 giây, khoảng 30 shot. Chương dài hơn 2 phút thì tách ở chỗ đổi bối cảnh.
 8. **Video theo phần**: mỗi phần dựng riêng một video có tiếng. Bạn xem, bấm "Note at this moment" để ghi chú ngay giây đó (app tự biết là shot nào), hoặc bật "Watch the previous version" để so với bản trước. Mỗi phần có nút duyệt riêng.
 9. **Sound → Master → Publish**: master được ghép từ video các phần đã duyệt, khớp từng khung, không dựng lại hình.
@@ -131,6 +135,7 @@ Lệnh:
 - Bật quy trình: `sh bin/studio remotion workflow on <phim>`. Lệnh này cũng đề xuất cách chia phần.
 - Xem trạng thái: `sh bin/studio workflow status <phim>`.
 - Bước Design: `sh bin/studio design suggest <phim> --write` (tự tìm nhân vật, bối cảnh, đạo cụ), `design build <phim>`, `design status <phim>`.
+- Bước Animatic, Camera, Actions: `sh bin/studio remotion animatic build <phim>`, `remotion camera measure <phim> K01`, `remotion actions suggest|build <phim>`.
 - Bước Video: `sh bin/studio remotion part <phim> <phần>` (chỉ chạy trên GPU), rồi `video status <phim>`.
 - Ghép master: `sh bin/studio remotion master <phim> --from-parts`.
 - Phim đã duyệt nhân vật và bối cảnh ở một phim nháp riêng thì thêm `--from <phim nháp> --map Characters=cast,Sets=sets` khi bật. Nhóm nào có hình khớp với phần đã duyệt thì được giữ duyệt; nhóm khác hình thì chờ bạn duyệt lại.
