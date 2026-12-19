@@ -62,22 +62,39 @@ def items(d: Path, sid: str) -> list:
     return []
 
 
+PER_PART = {"camera", "board", "video"}      # approved part by part: the film goes on once the parts so far are done
+
+
+def _passed(sid: str, st: str, its: list) -> bool:
+    """A step lets the next one open when it is approved, or, for a step approved part by part (Camera scenes, Board
+    and Video parts), when what was done so far is approved: some item approved and none sent, stale or drawn and not
+    yet approved. The next part's items then come round again (the part's own gates still hold: gate_shots, Board)."""
+    if st in PASSED:
+        return True
+    if sid not in PER_PART or not its:
+        return False
+    states = {i.get("state") for i in its}
+    return "approved" in states and not states & {"waiting", "stale", "ready"}
+
+
 def steps(d: Path, pending=frozenset()) -> list:
-    """[{id, label, state, open, items}] in film order; open = every step before it passed."""
+    """[{id, label, state, open, passed, items}] in film order; open = every step before it passed."""
     from filmcheck import points
     d = Path(d)
     out, opened, soon = [], True, wave2(d)
     for sid, label in STEPS:
         st = "soon" if sid in soon else points.state(d, sid, sid in pending)
-        out.append({"id": sid, "label": label, "state": st, "open": opened, "items": items(d, sid)})
-        if st not in PASSED:
+        its = items(d, sid)
+        ok = _passed(sid, st, its)
+        out.append({"id": sid, "label": label, "state": st, "open": opened, "passed": ok, "items": its})
+        if not ok:
             opened = False
     return out
 
 
 def next_step(d: Path, pending=frozenset()):
     for s in steps(d, pending):
-        if s["state"] not in PASSED:
+        if not s["passed"]:
             return s["id"]
     return None
 
@@ -99,6 +116,6 @@ def gate(d: Path, sid: str) -> list:
         if s in soon:
             continue
         st = points.state(Path(d), s)
-        if st not in PASSED:
+        if not _passed(s, st, items(Path(d), s)):
             why.append(f"the {label} step is {st.replace('_', ' ')} (approve it on the job page)")
     return why

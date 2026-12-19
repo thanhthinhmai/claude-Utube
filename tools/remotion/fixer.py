@@ -14,6 +14,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -367,6 +368,25 @@ def part_sound(doc: dict, f0: int, f1: int, out: Path) -> None:
     mix = "".join(f"[a{i}]" for i in range(len(srcs))) + f"amix=inputs={len(srcs)}:normalize=0:duration=longest[o]"
     cmd += ["-filter_complex", chains + mix, "-map", "[o]", "-t", f"{dur:.6f}", "-ac", "2", "-c:a", "aac", "-b:a", "192k", str(out)]
     subprocess.run(cmd, check=True)
+
+
+def render_clip(doc: dict, shot: str, out: Path, scale: float = 0.5) -> Path:
+    """One shot as a short clip with its voice and music (GPU, software refused), for a step that shows a shot without
+    a film video yet (specs/076 R11: the sample shot of an action). Nothing of the film's renders is touched."""
+    (_, a, b), = F.ranges(doc, [shot])
+    br = engine.browser()
+    if br["renderer"] == "software":
+        raise F.RmError("software", "no GPU for the clip: stop and ask the owner")
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        v, snd = Path(tmp) / "v.mp4", Path(tmp) / "s.aac"
+        engine.run(doc, [{"kind": "video", "from": a, "to": b - 1, "out": str(v), "muted": True, "keys": [],
+                          "scale": scale}], br)
+        part_sound(doc, a, b - 1, snd)
+        mux(v, snd, Path(tmp) / "c.mp4")
+        shutil.move(str(Path(tmp) / "c.mp4"), str(out))
+    return out
 
 
 def render_part(doc: dict, pid: str, shots: list, log=print) -> dict:

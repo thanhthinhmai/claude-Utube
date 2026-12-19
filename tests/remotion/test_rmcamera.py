@@ -172,6 +172,18 @@ class Version(unittest.TestCase):
             write_plan(d)
             self.assertEqual(points.state(d, "camera"), "ready")
 
+    def test_part_by_part_steps_let_the_film_go_on(self):            # workflow._passed: Camera K01 done, K02… later
+        with tempfile.TemporaryDirectory() as t:
+            d = v2_film(Path(t))
+            P = workflow._passed
+            self.assertTrue(P("camera", "ready", [{"state": "approved"}, {"state": "not_reached"}]))
+            self.assertFalse(P("camera", "ready", [{"state": "approved"}, {"state": "waiting"}]))
+            self.assertFalse(P("camera", "ready", [{"state": "approved"}, {"state": "stale"}]))
+            self.assertFalse(P("camera", "ready", [{"state": "not_reached"}]))
+            self.assertFalse(P("actions", "ready", [{"state": "approved"}, {"state": "not_reached"}]))   # not per part
+            self.assertTrue(P("script", "approved", []))
+            self.assertIn("passed", workflow.steps(d)[0])
+
 
 if __name__ == "__main__":
     unittest.main()

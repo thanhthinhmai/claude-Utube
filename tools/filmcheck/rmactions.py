@@ -337,18 +337,25 @@ def _draw(d: Path, rows: list, out: Path) -> None:
 
 
 def _clip(d: Path, s: str, out: Path) -> bool:
-    """A short clip of the sample shot cut from the film's latest video when that video has the shot's current code."""
+    """A clip of the sample shot with its voice: cut from the film's latest video when that video has the shot's current
+    code, otherwise drawn on the GPU (half size). Software refused (exit 3)."""
     from filmcheck import board
     try:
         r = board.cut_clips(Path(d), [s], say=lambda *_: None)
-    except Exception:          # noqa: BLE001 - no video yet: the flipbook alone
-        return False
+    except Exception:          # noqa: BLE001 - no video yet: drawn below
+        r = {}
     src = Path(d) / board.CLIP_DIR / f"{s}.mp4"
     if s in r.get("cut", []) and src.is_file():
         import shutil
         shutil.copyfile(src, out)
         return True
-    return False
+    F, doc = _rm(d)
+    import fixer
+    try:
+        fixer.render_clip(doc, s, out)
+    except F.RmError as e:
+        raise ActionError(f"the clip of {s} could not be drawn: {e.message}", "render", 3 if e.code == "software" else 1)
+    return True
 
 
 def build(d: Path, names=None, draw=None, clip=None, say=print) -> dict:
