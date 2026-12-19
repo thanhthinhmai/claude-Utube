@@ -5,7 +5,7 @@ approved voice (public/voice.wav) and the temp music the film already has (publi
 It is cheap (one picture per shot), so pacing and length are fixed before any motion is made. Key frames are drawn on
 the GPU through `remotion frames` and kept per shot while the shot's code is the same.
 
-Files: animatic/stills/S#.jpg, animatic/animatic.mp4, animatic/rm.json (sigs of the stills, fingerprint of the video),
+Files: animatic/stills/S#.jpg, animatic/animatic.mp4, animatic/rm.json (sigs of the stills, fingerprint of the pacing, build key of the video),
 animatic/rmnotes.json (notes at a second, each mapped to the shot playing then)."""
 import hashlib
 import json
@@ -78,16 +78,24 @@ def _audio_files(d: Path) -> list:
     return [p for p in (pub / "voice.wav", pub / "music.wav") if p.is_file()]
 
 
-def fingerprint(d: Path) -> str:
-    """What the animatic shows: every shot's code and place in time, the voice and the temp music."""
-    d = Path(d)
+def _pace(d: Path, sigs=None) -> str:
     tl = timeline(d)
-    sigs = _sigs(d)
-    h = hashlib.sha256(json.dumps({"tl": tl, "sigs": sigs}, sort_keys=True).encode())
+    h = hashlib.sha256(json.dumps({"tl": tl, **({"sigs": sigs} if sigs is not None else {})}, sort_keys=True).encode())
     for f in _audio_files(d):
         st = f.stat()
         h.update(f"{f.name}:{st.st_size}:{st.st_mtime_ns}".encode())
     return h.hexdigest()[:16]
+
+
+def fingerprint(d: Path) -> str:
+    """What the owner approves on the Animatic: the pacing (every shot's place and length, the voice and the temp
+    music). A shot's drawing changing later (Camera, Actions, Board) does not ask for the pacing again."""
+    return _pace(Path(d))
+
+
+def build_key(d: Path) -> str:
+    """What the video shows: the pacing and every shot's code (a changed shot redraws its key frame)."""
+    return _pace(Path(d), _sigs(Path(d)))
 
 
 def _draw(d: Path, rows: list, out: Path) -> None:
@@ -164,7 +172,7 @@ def build(d: Path, draw=None, encode=None, say=print) -> dict:
     tmp_out = out.with_suffix(".tmp.mp4")
     (encode or _encode)(d, tl, tmp_out)
     tmp_out.replace(out)
-    meta.update(stills={s["id"]: have.get(s["id"]) for s in tl["shots"]}, fingerprint=fingerprint(d),
+    meta.update(stills={s["id"]: have.get(s["id"]) for s in tl["shots"]}, fingerprint=fingerprint(d), build_key=build_key(d),
                 built_at=_now(), seconds=round(tl["total"] / tl["fps"], 2))
     _write_meta(d, meta)
     say(f"✓ {VIDEO} ({len(tl['shots'])} shots, {meta['seconds']} s, {len(want)} key frames drawn)")
@@ -178,7 +186,7 @@ def _now() -> str:
 
 def fresh(d: Path) -> bool:
     d = Path(d)
-    return (d / VIDEO).is_file() and _meta(d).get("fingerprint") == fingerprint(d)
+    return (d / VIDEO).is_file() and _meta(d).get("build_key") == build_key(d)
 
 
 def voice_seconds(d: Path):

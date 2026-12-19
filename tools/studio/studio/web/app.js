@@ -506,7 +506,7 @@ function stepHtml(j) {
 }
 /** @type {any} */
 const DONE = { job: null, data: null, tab: null, group: 0, respelled: false, sheet: 1, shotMode: "sheet", shotCount: 24,
-  lines: null, dur: null, labels: null, audio: null, playing: null, drawn: {}, flipFrame: 0, rmcScene: null, rmcPin: null, rmaPin: null, rmxAct: null, rmxPin: null };
+  lines: null, dur: null, labels: null, audio: null, playing: null, drawn: {}, flipFrame: 0, rmcScene: null, rmcPin: null, rmaPin: null, rmxAct: null, rmxPin: null, rmxFrame: 0, rmxPlay: false, rmxTimer: 0 };
 const fileUrl = (/** @type {string} */ path) => `${API}/jobs/${encodeURIComponent(DONE.job.id)}/files/${path.split("/").map(encodeURIComponent).join("/")}`;
 const mmss = (/** @type {number} */ s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 const shotFile = (/** @type {string} */ id) => `.check/shots/${id}.jpg`;
@@ -1618,7 +1618,7 @@ function wfStepBar(body) {
   if (!wf || !wf.steps || !wf.steps.length) return;
   const el = document.createElement("ol"); el.className = "wf-steps row"; el.setAttribute("aria-label", "Steps of the film");
   el.innerHTML = wf.steps.map((/** @type {any} */ s, i) => `<li class="wf-${esc(s.state)}${s.id === wf.next ? " on" : ""}" title="${esc(s.state)}">
-    ${i + 1}. ${esc(s.label)} ${s.state === "approved" ? "✓" : s.state === "soon" ? '<span class="muted small">soon</span>' : s.open ? "" : '<span class="muted small">locked</span>'}</li>`).join("");
+    ${i + 1}. ${esc(s.label)} ${s.state === "approved" ? "✓" : s.passed ? '✓ <span class="muted small">so far</span>' : s.state === "soon" ? '<span class="muted small">soon</span>' : s.open ? "" : '<span class="muted small">locked</span>'}</li>`).join("");
   body.prepend(el);
 }
 async function doneDesign(body, _s) {
@@ -1904,6 +1904,7 @@ async function doneRmActions(body, _s) {
   const a = xb.actions.find((/** @type {any} */ x) => x.id === DONE.rmxAct) || xb.actions.find((/** @type {any} */ x) => x.state !== "approved") || xb.actions[0];
   DONE.rmxAct = a.id;
   const pin = DONE.rmxPin && DONE.rmxPin.action === a.id ? DONE.rmxPin : null;
+  const fi = pin ? pin.frame : Math.min(xb.frames - 1, Math.max(0, DONE.rmxFrame || 0));
   const notes = wfNotes(xb, "actions", a.id);
   body.innerHTML = `<div class="board-groups row" role="tablist" aria-label="Actions">${xb.actions.map((/** @type {any} */ x) =>
       `<button class="chipbtn${x.id === a.id ? " on" : ""}" data-rmxact="${esc(x.id)}" role="tab" aria-selected="${x.id === a.id}">${esc(x.label)} <span class="muted small">${x.shots.length}</span>${x.state === "approved" ? " ✓" : x.state === "stale" ? " ↻" : ""}${x.open_notes ? ' <span class="dot-note"></span>' : ""}</button>`).join("")}</div>
@@ -1911,18 +1912,42 @@ async function doneRmActions(body, _s) {
       ${can && a.state !== "approved" && a.flip ? `<button class="btn" id="rmx-approve" data-action="${esc(a.id)}" data-base="${esc(a.fingerprint)}" ${(a.problems || []).length ? `disabled title="${esc(a.problems.join("; "))}"` : ""}>Approve ${esc(a.label)}</button>` : ""}</div>
     <p class="small"><b>How:</b> ${a.how.map((/** @type {string} */ h) => `<code>${esc(h)}</code>`).join(" ")} <span class="muted">· approving it approves how it is done in every shot that has it</span></p>
     ${(a.problems || []).length ? `<ul class="fail small">${a.problems.map((/** @type {string} */ p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
-    <div id="rmx-box">${a.flip ? `<figure class="board-still"><img id="rmx-flip" src="${fileUrl(a.flip)}?v=${esc(a.fingerprint)}" alt="${esc(a.label)}: ${xb.frames} frames of ${esc(a.sample)}" style="width:100%;cursor:crosshair">
-        <figcaption class="small muted">${xb.frames} frames of ${esc(a.sample)}, left to right · click a frame to write a note on it</figcaption></figure>` : '<p class="muted">Not drawn yet.</p>'}
-      ${a.clip ? `<video controls loop preload="metadata" src="${fileUrl(a.clip)}?v=${esc(a.fingerprint)}" style="width:60%"></video>` : ""}
+    <div id="rmx-box">${a.flip ? `<div class="rmx-view">
+        <figure class="rmx-big"><div id="rmx-frame" role="img" aria-label="${esc(a.label)}: frame ${fi + 1} of ${xb.frames}" style="background-image:url('${fileUrl(a.flip)}?v=${esc(a.fingerprint)}');background-size:${(100 * (xb.frames * 388 - 4) / 384).toFixed(3)}% 100%;background-position:${(100 * fi / (xb.frames - 1)).toFixed(3)}% 0"></div>
+          <figcaption class="row spread small"><span><button class="btn small" id="rmx-prev" aria-label="Previous frame">←</button>
+            <b>Frame ${fi + 1} / ${xb.frames}</b> of ${esc(a.sample)}
+            <button class="btn small" id="rmx-next" aria-label="Next frame">→</button>
+            <button class="btn small" id="rmx-play">${DONE.rmxPlay ? "Stop" : "Flip"}</button></span>
+            <span class="muted">${can ? "Click the picture to write a note on this frame" : ""}</span></figcaption></figure>
+        ${a.clip ? `<figure class="rmx-clip"><video controls loop preload="metadata" src="${fileUrl(a.clip)}?v=${esc(a.fingerprint)}"></video>
+          <figcaption class="small muted">${esc(a.sample)} as it plays, with its voice</figcaption></figure>` : '<p class="muted small rmx-clip">No clip yet: Claude draws it with the flipbook.</p>'}</div>
+      <div class="rmx-thumbs" role="tablist" aria-label="Frames">${Array.from({ length: xb.frames }, (_, i) =>
+        `<button class="rmx-thumb${i === fi ? " on" : ""}" data-rmxf="${i}" role="tab" aria-selected="${i === fi}" aria-label="Frame ${i + 1}" style="background-image:url('${fileUrl(a.flip)}?v=${esc(a.fingerprint)}');background-size:${(100 * (xb.frames * 388 - 4) / 384).toFixed(3)}% 100%;background-position:${(100 * i / (xb.frames - 1)).toFixed(3)}% 0"></button>`).join("")}</div>` : '<p class="muted">Not drawn yet.</p>'}
       <p class="small"><b>Shots:</b> ${a.shots.map((/** @type {string} */ x) => esc(x)).join(", ")}</p>
       ${wfPinHtml(pin, notes, "design/note-images", pin ? ` · frame ${pin.frame + 1}` : "")}</div>`;
   const redrawHere = () => doneRmActions(body, _s).then(() => rmactBar(body));
   body.querySelectorAll("[data-rmxact]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => { DONE.rmxAct = /** @type {HTMLElement} */ (el).dataset.rmxact; DONE.rmxPin = null; redrawHere(); }; });
-  const img = /** @type {HTMLElement | null} */ (body.querySelector("#rmx-flip"));
-  if (img && can) img.onclick = (e) => { const rc = img.getBoundingClientRect(); const fx = (e.clientX - rc.left) / rc.width;
-    const frame = Math.min(xb.frames - 1, Math.max(0, Math.floor(fx * xb.frames)));
-    const x = Math.round(((fx * xb.frames) - frame) * 1000) / 10, y = Math.round((e.clientY - rc.top) / rc.height * 1000) / 10;
-    DONE.rmxPin = { action: a.id, frame, x, y, text: (DONE.rmxPin && DONE.rmxPin.text) || "", images: (DONE.rmxPin && DONE.rmxPin.images) || [] };
+  const frameEl = /** @type {HTMLElement | null} */ (body.querySelector("#rmx-frame"));
+  const go = (/** @type {number} */ i) => { DONE.rmxFrame = (i + xb.frames) % xb.frames; if (DONE.rmxPin) DONE.rmxPin = null; redrawHere(); };
+  body.querySelectorAll("[data-rmxf]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => go(Number(/** @type {HTMLElement} */ (el).dataset.rmxf)); });
+  const prevB = body.querySelector("#rmx-prev"), nextB = body.querySelector("#rmx-next"), playB = body.querySelector("#rmx-play");
+  if (prevB) /** @type {HTMLElement} */ (prevB).onclick = () => go(fi - 1);
+  if (nextB) /** @type {HTMLElement} */ (nextB).onclick = () => go(fi + 1);
+  clearInterval(DONE.rmxTimer);
+  if (playB) /** @type {HTMLElement} */ (playB).onclick = () => { DONE.rmxPlay = !DONE.rmxPlay; redrawHere(); };
+  if (DONE.rmxPlay && frameEl && !pin) {          // flip through the frames like a flipbook, on this element only
+    let i = fi;
+    DONE.rmxTimer = setInterval(() => {
+      if (!document.body.contains(frameEl)) { clearInterval(DONE.rmxTimer); return; }
+      i = (i + 1) % xb.frames; DONE.rmxFrame = i;
+      frameEl.style.backgroundPosition = `${(100 * i / (xb.frames - 1)).toFixed(3)}% 0`;
+      body.querySelectorAll("[data-rmxf]").forEach((el, k) => el.classList.toggle("on", k === i));
+    }, 450);
+  }
+  if (frameEl && can) frameEl.onclick = (e) => { const rc = frameEl.getBoundingClientRect();
+    const x = Math.round((e.clientX - rc.left) / rc.width * 1000) / 10, y = Math.round((e.clientY - rc.top) / rc.height * 1000) / 10;
+    DONE.rmxPlay = false;
+    DONE.rmxPin = { action: a.id, frame: DONE.rmxFrame || fi, x, y, text: (DONE.rmxPin && DONE.rmxPin.text) || "", images: (DONE.rmxPin && DONE.rmxPin.images) || [] };
     redrawHere().then(() => /** @type {HTMLElement | null} */ (body.querySelector("#wf-pin-note"))?.focus()); };
   const ap = /** @type {HTMLButtonElement | null} */ (body.querySelector("#rmx-approve"));
   if (ap) ap.onclick = async () => {

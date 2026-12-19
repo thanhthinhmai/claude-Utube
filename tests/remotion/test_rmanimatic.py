@@ -85,6 +85,17 @@ class Point(unittest.TestCase):
             code, why = points.approve(d, "animatic", None, "chat", "owner")
             self.assertEqual((code, why), (0, []))
             self.assertEqual({s["id"]: s["state"] for s in workflow.steps(d)}["animatic"], "approved")
+            # a shot's drawing changes later (Camera, Actions): the pacing stays approved, the video is drawn again
+            sh = d / "episode" / "shots.tsx"
+            sh.write_text(sh.read_text().replace("<rect x={t} />", "<rect x={t * 2} />"))
+            self.assertFalse(rmanimatic.fresh(d))
+            self.assertEqual(points.state(d, "animatic"), "approved")
+            # the pacing changes: asked again
+            p = d / "episode" / "timeline.json"
+            tl = json.loads(p.read_text())
+            tl["segments"][0]["b"], tl["segments"][1]["a"] = 50, 50
+            p.write_text(json.dumps(tl))
+            self.assertEqual(points.state(d, "animatic"), "stale")
 
     def test_v1_film_keeps_soon(self):
         with tempfile.TemporaryDirectory() as t:

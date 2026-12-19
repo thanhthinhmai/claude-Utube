@@ -11,6 +11,11 @@ def _list(text):
     return [s.strip().upper() for s in str(text).split(",") if s.strip()] if text else None
 
 
+def _names(text):
+    """Action names as written (lowercase; _list is for shot and scene ids)."""
+    return [s.strip() for s in str(text).split(",") if s.strip()] if text else None
+
+
 def _at(text):
     if not text:
         return None, None
@@ -329,7 +334,7 @@ def cmd_rmact(a) -> int:
             print("write the actions you keep in episode/actions.json: {\"actions\": {name: {label, sample, shots, how}}}")
             return 0
         if a.cmd == "build":
-            RA.build(d, _list(a.names))
+            RA.build(d, _names(a.names))
             return 0
         if a.cmd == "status":
             s = RA.summary(d)
@@ -347,7 +352,7 @@ def cmd_rmact(a) -> int:
                 print(f"  ! {w}")
             return 1 if why else 0
         if a.cmd == "send":
-            sent = RA.send(d, _list(a.names))
+            sent = RA.send(d, _names(a.names))
             print(f"✓ sent: {', '.join(f'{k} (round {n})' for k, n in sent.items()) or 'nothing new'}")
             return 0
         if a.cmd == "note":
