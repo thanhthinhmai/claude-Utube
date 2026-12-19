@@ -11,8 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))     # tools/: filmc
 # job log text is English (005); question and treatment are for online film jobs (007 FR-014)
 KINDS = {"style-1": "review 1", "style-2": "review 2", "question": "question", "treatment": "treatment review",
          "script": "script review", "cast": "cast review", "camera": "camera review", "board": "board review", "voice": "voice review", "animatic": "animatic review", "shots": "shots review", "mix": "mix review",
-         "publish": "publish review", "design": "design review", "video": "video review"}
-POINT_KINDS = ("script", "cast", "camera", "design", "board", "voice", "animatic", "shots", "video", "mix",
+         "publish": "publish review", "design": "design review", "video": "video review",
+         "actions": "actions review"}
+POINT_KINDS = ("script", "cast", "camera", "design", "board", "voice", "animatic", "actions", "shots", "video", "mix",
                "publish")   # review points (specs/026, 034, 035, 039, 076)
 VALUES = {"approve", "revise", "accept_anyway", "stop"}
 LABEL = {"approve": "Approve", "revise": "Request changes", "accept_anyway": "Accept anyway", "stop": "Stop"}   # = DECISION in web/app.js
@@ -144,6 +145,21 @@ def _wf_notes(kind: str, fn, job: dict):
         return None
 
 
+def _rm2_notes(kind: str, job: dict):
+    """The open notes of a workflow v2 film's Camera, Animatic or Actions (specs/076 wave 2), or None for other films."""
+    d = film_folder(job)
+    if d is None:
+        return None
+    try:
+        from filmcheck import points
+        if not points.rm_camera(d):
+            return None
+        from filmcheck import rmactions, rmanimatic, rmcamera
+        return {"camera": rmcamera, "animatic": rmanimatic, "actions": rmactions}[kind].notes_summary(d)
+    except Exception:                                # noqa: BLE001
+        return None
+
+
 def _cam_notes(fn, job: dict):
     """Run fn(camnotes, film folder) for an AE film's Camera notes (specs/039); never blocks the review itself."""
     d = film_folder(job)
@@ -178,6 +194,18 @@ def _parts_round(d) -> None:
         raise StudioError("checks_not_passed", f"approve the parts sent for review first: {', '.join(waiting)}", 422)
 
 
+def _scenes_round(d) -> None:
+    """specs/076 R10: the Camera review of a workflow v2 film closes once the scenes sent in this round are approved
+    (each with "Approve K03"); the job then draws those scenes' Board, and the other scenes come in later rounds."""
+    from filmcheck import rmcamera
+    its = rmcamera.items(d)
+    waiting = [i["id"] for i in its if i["state"] == "waiting"]
+    if not any(i["state"] == "approved" for i in its):
+        raise StudioError("checks_not_passed", "approve a scene first (Approve <scene> on the Camera)", 422)
+    if waiting:
+        raise StudioError("checks_not_passed", f"approve the scenes sent for review first: {', '.join(waiting[:10])}", 422)
+
+
 def point_decision(r: dict, value: str, note: str, source: str, base, by, anyway: bool = False) -> None:
     """A review point (specs/026 R3): approve records the approval in the film's checks.json, on the content shown
     (base) and only when the point's checks pass; revise records the rejection. Raises StudioError otherwise."""
@@ -190,6 +218,18 @@ def point_decision(r: dict, value: str, note: str, source: str, base, by, anyway
         return
     if r["kind"] == "board" and points.is_workflow(d):
         _parts_round(d)                             # specs/076: a Board in parts is approved part by part
+        return
+    if r["kind"] == "camera" and points.rm_camera(d):
+        _scenes_round(d)                            # specs/076 R10: Camera scene by scene, in rounds
+        return
+    if r["kind"] == "actions" and points.rm_camera(d):
+        from filmcheck import rmactions             # specs/076 R11: action by action, in rounds
+        its = rmactions.items(d)
+        waiting = [i["id"] for i in its if i["state"] == "waiting"]
+        if not any(i["state"] == "approved" for i in its):
+            raise StudioError("checks_not_passed", "approve an action first (Approve <action> on Actions)", 422)
+        if waiting:
+            raise StudioError("checks_not_passed", f"approve the actions sent for review first: {', '.join(waiting[:10])}", 422)
         return
     code, why = points.approve(d, r["kind"], base, "api" if source == "api" else source, by or r.get("owner") or "local", r["id"],
                                anyway=anyway and source == "ui")
@@ -222,6 +262,8 @@ def decide(rid: str, value: str, note: str = None, source: str = "ui", base: str
         raise StudioError("note_required", "hãy ghi câu trả lời", 422)
     if r["kind"] == "cast" and value == "revise" and not note:     # "Send notes to Claude" (specs/034 FR-011)
         note = _cast_notes(lambda cn, d: cn.summary(d), jobs.load(r["job_id"])) or ""
+    if r["kind"] in ("camera", "animatic", "actions") and value == "revise" and not note:   # 076 wave 2
+        note = _rm2_notes(r["kind"], jobs.load(r["job_id"])) or ""
     if r["kind"] == "animatic" and value == "revise" and not note:  # "Send notes to Claude" (specs/035 FR-019)
         note = animatic_summary(jobs.load(r["job_id"]))
     if r["kind"] == "mix" and value == "revise" and not note:      # "Send notes to Claude" on the Sound panel (037)

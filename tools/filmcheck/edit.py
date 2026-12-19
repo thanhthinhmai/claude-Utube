@@ -1204,6 +1204,137 @@ def design_note_remove(d: Path, a: dict) -> dict:
     return {"ok": True, "ref": a["note"], "files": ["design/notes.json"], "no_stale": True}
 
 
+def _rmcam_base(d: Path) -> str:
+    from filmcheck import rmcamera
+    return rmcamera.notes_base(d)
+
+
+def _rmcam_call(fn, *args, **kw):
+    from filmcheck import rmcamera
+    try:
+        return fn(*args, **kw)
+    except rmcamera.CamError as e:
+        raise EditError(e.message, 2 if e.code in ("bad_scene", "bad_image", "no_note") else 1) from None
+
+
+def _rmact_base(d: Path) -> str:
+    from filmcheck import rmactions
+    return rmactions.notes_base(d)
+
+
+def _rmact_call(fn, *args, **kw):
+    from filmcheck import rmactions
+    try:
+        return fn(*args, **kw)
+    except rmactions.ActionError as e:
+        raise EditError(e.message, 2 if e.code in ("bad", "bad_image", "no_note") else 1) from None
+
+
+@op("rmact-approve", "actions", _rmact_base)
+def rmact_approve(d: Path, a: dict) -> dict:
+    """specs/076 R11: the owner approves one action (how it is done for every shot that has it)."""
+    from filmcheck import rmactions
+    k = str(a.get("action") or "").strip()
+    if not k:
+        raise EditError("rmact-approve: action=<name>")
+    code, why = _rmact_call(rmactions.approve, d, k, a.get("action_base") or None, "ui", a.get("by") or "owner")
+    if code:
+        return {"ok": False, "ref": k, "error": "; ".join(why[:3]), "files": [], "no_stale": True}
+    return {"ok": True, "ref": k, "new": "approved", "files": ["checks.json"], "no_stale": True}
+
+
+@op("rmact-note-add", "actions", _rmact_base)
+def rmact_note_add(d: Path, a: dict) -> dict:
+    from filmcheck import rmactions
+    imgs = _images(a, "rmact-note-add")
+    text = _note_text(a)
+    if text is None and imgs:
+        text = ""
+    n = _rmact_call(rmactions.note_add, d, str(a.get("action") or ""), text, _num(a, "x"), _num(a, "y"),
+                    frame=_num(a, "frame", int), by=a.get("by") or "owner", images=imgs)
+    return {"ok": True, "ref": n["id"], "new": n["text"], "files": ["actions/notes.json"], "no_stale": True}
+
+
+@op("rmact-note-remove", "actions", _rmact_base)
+def rmact_note_remove(d: Path, a: dict) -> dict:
+    from filmcheck import rmactions
+    if not a.get("note"):
+        raise EditError("rmact-note-remove: note=<id>")
+    _rmact_call(rmactions.note_remove, d, a["note"])
+    return {"ok": True, "ref": a["note"], "files": ["actions/notes.json"], "no_stale": True}
+
+
+def _rmanim_base(d: Path) -> str:
+    from filmcheck import rmanimatic
+    return rmanimatic.notes_base(d)
+
+
+def _rmanim_call(fn, *args, **kw):
+    from filmcheck import rmanimatic
+    try:
+        return fn(*args, **kw)
+    except rmanimatic.AnimaticError as e:
+        raise EditError(e.message, 2 if e.code in ("bad", "bad_image", "no_note") else 1) from None
+
+
+@op("rmanim-note-add", "animatic", _rmanim_base)
+def rmanim_note_add(d: Path, a: dict) -> dict:
+    """specs/076 R9: a note at a second of the Remotion animatic (mapped to the shot playing then): t, x, y, text, images."""
+    from filmcheck import rmanimatic
+    imgs = _images(a, "rmanim-note-add")
+    text = _note_text(a)
+    if text is None and imgs:
+        text = ""
+    n = _rmanim_call(rmanimatic.note_add, d, _num(a, "t"), text, _num(a, "x"), _num(a, "y"), by=a.get("by") or "owner",
+                     images=imgs)
+    return {"ok": True, "ref": n["id"], "new": n["text"], "files": ["animatic/rmnotes.json"], "no_stale": True}
+
+
+@op("rmanim-note-remove", "animatic", _rmanim_base)
+def rmanim_note_remove(d: Path, a: dict) -> dict:
+    from filmcheck import rmanimatic
+    if not a.get("note"):
+        raise EditError("rmanim-note-remove: note=<id>")
+    _rmanim_call(rmanimatic.note_remove, d, a["note"])
+    return {"ok": True, "ref": a["note"], "files": ["animatic/rmnotes.json"], "no_stale": True}
+
+
+@op("rmcam-approve", "camera", _rmcam_base)
+def rmcam_approve(d: Path, a: dict) -> dict:
+    """specs/076 R10: the owner approves one camera scene; scene_base = the scene's fingerprint shown. Writes its
+    camera-book page."""
+    from filmcheck import rmcamera
+    k = str(a.get("scene") or "").strip().upper()
+    if not k:
+        raise EditError("rmcam-approve: scene=<K01>")
+    code, why = _rmcam_call(rmcamera.approve, d, k, a.get("scene_base") or None, "ui", a.get("by") or "owner")
+    if code:
+        return {"ok": False, "ref": k, "error": "; ".join(why[:3]), "files": [], "no_stale": True}
+    return {"ok": True, "ref": k, "new": "approved", "files": ["checks.json"], "no_stale": True}
+
+
+@op("rmcam-note-add", "camera", _rmcam_base)
+def rmcam_note_add(d: Path, a: dict) -> dict:
+    """A note on one camera scene: scene, shot (optional), x, y (%), text, images."""
+    from filmcheck import rmcamera
+    imgs = _images(a, "rmcam-note-add")
+    text = _note_text(a)
+    if text is None and imgs:
+        text = ""
+    n = _rmcam_call(rmcamera.note_add, d, str(a.get("scene") or ""), text, _num(a, "x"), _num(a, "y"),
+                  shot=str(a.get("shot") or "") or None, by=a.get("by") or "owner", images=imgs)
+    return {"ok": True, "ref": n["id"], "new": n["text"], "files": ["camera/rmnotes.json"], "no_stale": True}
+
+
+@op("rmcam-note-remove", "camera", _rmcam_base)
+def rmcam_note_remove(d: Path, a: dict) -> dict:
+    from filmcheck import rmcamera
+    if not a.get("note"):
+        raise EditError("rmcam-note-remove: note=<id>")
+    _rmcam_call(rmcamera.note_remove, d, a["note"])
+    return {"ok": True, "ref": a["note"], "files": ["camera/rmnotes.json"], "no_stale": True}
+
+
 @op("video-approve", "video", _video_base)
 def video_approve(d: Path, a: dict) -> dict:
     """The owner approves one part's video; part_base = the part's fingerprint shown."""

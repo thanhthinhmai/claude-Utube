@@ -128,6 +128,26 @@ class Thrift(unittest.TestCase):
         self.assertIn("lines.json", p)
         self.assertIn("CHANNEL_BRIEF.md names another language", agent.rules())
 
+    def test_remotion_full_workflow_prompt(self):                    # specs/076 T041
+        import agent
+        inp = {"style": "whatif-classic", "seconds": 60, "film": "f", "idea": "i", "engine": "remotion"}
+        p = agent.film_prompt(inp)
+        self.assertIn("--template whatif-classic", p)
+        self.assertNotIn("--v2", p)
+        p = agent.film_prompt({**inp, "workflow": "full", "language": "vi"})
+        self.assertIn("remotion workflow on f --v2", p)
+        self.assertIn("Actions", p)
+        self.assertIn("Language of the film: `vi`", p)
+
+    def test_full_workflow_only_for_remotion(self):                   # specs/076 T041
+        from pydantic import ValidationError
+        sys.path.insert(0, str(REPO / "tools" / "studio"))
+        from studio import api_online
+        j = api_online.JobIn(kind="film", style="s", idea="abc", seconds=30, engine="remotion", workflow="full", language="vi")
+        self.assertEqual((j.workflow, j.language), ("full", "vi"))
+        with self.assertRaises(ValidationError):
+            api_online.JobIn(kind="film", style="s", idea="abc", seconds=30, language="Vietnamese")
+
     def test_agent_stats_from_a_transcript(self):
         import tempfile
         from pathlib import Path

@@ -181,27 +181,31 @@ description: "Tasks for spec 076: full Remotion workflow on the app"
 
 ## Phase 7: Wave 2 (separate PR, after wave 1 is merged)
 
-- [ ] T038 [US3] Animatic for Remotion (research R9):
+- [X] T038 [US3] Animatic for Remotion (research R9):
   - `remotion animatic <film>`: Board key-frame stills held per shot, voice and temp bed → `animatic/animatic.mp4`;
   - notes by second mapped to a shot;
   - an app panel;
   - a worker prompt;
   - `skip_reason` lets `animatic` through for workflow films;
   - tests.
-- [ ] T039 [US4] Camera step (research R10):
-  - scenes from `camPath` groups;
-  - a camboard video per scene and camcheck lock;
-  - a 2D table with first and last stills for non-cam films;
-  - `camera@<scene>` approvals;
-  - a panel, a prompt and tests.
-- [ ] T040 [US5] Actions step (research R11):
-  - `episode.json → actions`;
+- [X] T039 [US4] Camera step (research R10, R14), split:
+  - [X] T039a `tools/filmcheck/rmcamplan.py`: `camera-plan.json` load/check (FR-018a: words limits, enums, every shot in exactly one scene), `scenes()` proposal (3D by camPath from out/camera.json, 2D by set + chapter + ≤ 12 shots), `write_missing`.
+  - [X] T039b `tools/filmcheck/rmcammeasure.py`: 3D measure from camera.json probes; 2D measure with `camtrack` on board clips (cut them when missing); words in Vietnamese; `mismatch()` per FR-018b; `camera/measure.json`.
+  - [X] T039c `tools/filmcheck/rmcamera.py`: state per scene (not_reached/ready/waiting/approved/stale), fingerprint (plan entry + shot hashes), `approve(scene)` with picture/plan snapshot, `approve_clean`, `gate`, `overall`, notes (`pins.Book` → `camera/rmnotes.json`), `send`, `notes_summary`; points.py delegates the `camera` point of a workflow-v2 film to it.
+  - [X] T039d `tools/filmcheck/camerabook.py`: pages under `camera-book/` (R14), written on approval (replace on re-approval), `INDEX.md`, `find` by token overlap; CLI `camera-book list|show|find|index`.
+  - [X] T039e CLI `remotion camera scenes|measure|status|send|note` (cmd_rmcam in tools/filmcheck/workflowcli.py, wired in remotion cli.py and bin/studio dispatch); also `remotion part` waits for the part's camera scenes (`rmcamera.gate_shots`).
+  - [X] T039f App: `filmsteps`/`donesofar` camera block for workflow films (scenes, plan words, measured words, mismatches, camcheck rows, first/last stills or camboard clip), panel in app.js (scene list, Claude's plan beside the measure, mismatches in red, notes, "Approve K03"), op `rmcam-approve` / `rmcam-note-add|remove` in edit.py, review close rule like the Board parts.
+  - [X] T039g Worker prompts: on the Camera step read `camera-book/INDEX.md` (+ `camera-book find`) before writing plans; after notes, fix camera or words, measure, send; approve message moves on to Actions/Board.
+  - [X] T039h Tests: plan check, scenes split, 3D/2D measure on fixtures, mismatch, approve → book page (replace), stale only on own scene, app API block, UI smoke.
+- [X] T043 R15: `workflow_v: 2` gate in `workflow.py` (WAVE2 "soon" unless v2), `remotion workflow on <film> --v2`, New film sets v2. Tests.
+- [X] T040 [US5] Actions step (research R11):
+  - `episode/actions.json` (its own file, so declaring actions never makes Voice or Shots stale);
   - `actions suggest`;
   - a flipbook and clip per action;
   - `actions@<name>`;
   - the Board part lists shots with unapproved actions;
   - a panel, a prompt and tests.
-- [ ] T041 [US6] New film → Remotion on the app (research R12): the form (template or blank, topic, seconds, language), the job starts with `workflow: "full"`, and the agent follows the steps. Tests.
+- [X] T041 [US6] New film → Remotion on the app (research R12): the form (template or blank, topic, seconds, language), the job starts with `workflow: "full"`, and the agent follows the steps. Tests.
 - [ ] T042 Remove `soon` from `workflow.WAVE2`, update the docs, run all suites, and run the coin-flip animatic, camera and actions on the app.
 
 ---

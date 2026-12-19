@@ -32,7 +32,7 @@ def _err(e) -> int:
 
 def _print_notes(book: dict, key_name: str) -> None:
     for key, ns in (book.get(key_name) or {}).items():
-        for n in ns:
+        for n in (ns.get("notes") or [] if isinstance(ns, dict) else ns):
             if n.get("done"):
                 continue
             where = f" @ {n['t']}s ({n.get('shot')})" if "t" in n else ""
@@ -171,12 +171,217 @@ def cmd_workflow(a) -> int:
         print(json.dumps({"steps": st, "next": workflow.next_step(d)}, ensure_ascii=False))
         return 0
     for s in st:
-        items = " · ".join(f"{i['id']} {i['state']}" for i in s["items"]) if s["items"] else ""
+        its = s["items"] or []
+        if len(its) > 20:                         # 78 camera scenes: counts by state, then the ones not approved yet
+            from collections import Counter
+            c = Counter(i["state"] for i in its)
+            items = " · ".join(f"{n} {k}" for k, n in c.most_common())
+        else:
+            items = " · ".join(f"{i['id']} {i['state']}" for i in its)
         print(f"{MARK.get(s['state'], '?')} {s['label']:<9} {s['state']:<11}{'' if s['open'] else ' (waits)'}"
               + (f"  [{items}]" if items else ""))
     nx = workflow.next_step(d)
     print(f"next: {nx}" if nx else "✓ every step approved")
     return 0
+
+
+def cmd_rmcam(a) -> int:
+    """specs/076 wave 2 R10: `remotion camera scenes|measure|status|send|note <film>` (forwarded as `rmcam …`)."""
+    from filmcheck import rmcamera, rmcammeasure, rmcamplan
+    from filmcheck.cli import film_dir
+    d = film_dir(a.film)
+    try:
+        if a.cmd == "scenes":
+            if a.write:
+                new = rmcamplan.write_missing(d)
+                print(f"✓ {len(new)} new scene(s) in episode/camera-plan.json" + (f": {', '.join(new)}" if new else ""))
+            plan = rmcamplan.load(d)
+            scenes = plan["scenes"] or {f"K{i + 1:02d}": {"shots": r} for i, r in enumerate(rmcamplan.propose(d))}
+            for k, sc in scenes.items():
+                sh = sc["shots"]
+                print(f"{k}  {sh[0]}–{sh[-1]} ({len(sh)})  {sc.get('kind') or ''}")
+            why = rmcamplan.check(d) if plan["scenes"] else []
+            for w in why[:20]:
+                print(f"  ! {w}")
+            return 1 if any("in no scene" in w or "is also in" in w for w in why) else 0
+        if a.cmd == "measure":
+            doc = rmcammeasure.run(d, _list(a.scenes))
+            bad = sum(len(r.get("mismatch") or []) for k, r in doc["scenes"].items() if not a.scenes or k in _list(a.scenes))
+            return 1 if bad else 0
+        if a.cmd == "status":
+            s = rmcamera.summary(d)
+            if a.json:
+                print(json.dumps(s, ensure_ascii=False))
+                return 0
+            print(f"Camera {d.name}: {s['state']} ({'2D' if s.get('flat') else '3D'})")
+            for r in s["scenes"]:
+                print(f"{MARK.get(r['state'], '?')} {r['id']}  {r['shots'][0]}–{r['shots'][-1]}  {r['state']:<11} {r['kind']}")
+                if r["plan"]:
+                    print(f"    Claude: {r['plan']}")
+                for sid in r["shots"]:
+                    m = r["measured"].get(sid)
+                    if m:
+                        print(f"    {sid}: {m.get('words')}")
+                for p in r["problems"][:6]:
+                    print(f"    ! {p}")
+            return 0
+        if a.cmd == "send":
+            sent = rmcamera.send(d, _list(a.scenes))
+            print(f"✓ sent: {', '.join(f'{k} (round {n})' for k, n in sent.items()) or 'nothing new'}")
+            return 0
+        if a.cmd == "note":
+            if a.ncmd == "list":
+                book = rmcamera.NOTES.load(d)
+                if a.json:
+                    print(json.dumps(book, ensure_ascii=False))
+                    return 0
+                print(f"base: {rmcamera.notes_base(d)}")
+                _print_notes(book, "scenes")
+                return 0
+            if a.ncmd == "add":
+                x, y = _at(a.at)
+                n = rmcamera.note_add(d, a.scene, a.text, x, y, shot=a.shot, by="owner", b=a.base, images=a.image)
+                print(json.dumps(n, ensure_ascii=False) if a.json else f"✓ note {n['id']} on {a.scene}")
+                return 0
+            if a.ncmd == "remove":
+                rmcamera.note_remove(d, a.id, a.base)
+                print(f"✓ removed {a.id}")
+                return 0
+            if a.ncmd == "reply":
+                rmcamera.note_reply(d, a.id, a.text, True if a.done else None, a.base)
+                print(f"✓ replied to {a.id}" + (" (done)" if a.done else ""))
+                return 0
+    except (rmcamera.CamError, rmcammeasure.MeasureError) as e:
+        if isinstance(e, rmcammeasure.MeasureError):
+            print(f"✗ {e.message}", file=sys.stderr)
+            return e.code
+        return _err(e)
+    except rmcamplan.PlanError as e:
+        print(f"✗ {e.message}", file=sys.stderr)
+        return 2
+    return 2
+
+
+def cmd_rmanim(a) -> int:
+    """specs/076 wave 2 R9: `remotion animatic build|status|note <film>` (forwarded as `rmanim …`)."""
+    from filmcheck import rmanimatic as RA
+    from filmcheck.cli import film_dir
+    d = film_dir(a.film)
+    try:
+        if a.cmd == "build":
+            RA.build(d)
+            why = RA.problems(d)
+            for w in why:
+                print(f"  ! {w}")
+            return 0
+        if a.cmd == "status":
+            s = RA.summary(d)
+            if a.json:
+                print(json.dumps(s, ensure_ascii=False))
+                return 0
+            vs = s["voice_seconds"]
+            print(f"Animatic {d.name}: {s['state']} · {s['seconds']} s" + (f" (voice {vs:.1f} s)" if vs else "")
+                  + (" · fresh" if s["fresh"] else " · old: build it again" if s["video"] else " · not built"))
+            for p in s["problems"]:
+                print(f"  ! {p}")
+            return 0
+        if a.cmd == "note":
+            if a.ncmd == "list":
+                book = RA.NOTES.load(d)
+                if a.json:
+                    print(json.dumps(book, ensure_ascii=False))
+                    return 0
+                print(f"base: {RA.notes_base(d)}")
+                _print_notes(book, "shots")
+                return 0
+            if a.ncmd == "add":
+                x, y = _at(a.at)
+                n = RA.note_add(d, a.t, a.text, x, y, by="owner", b=a.base, images=a.image)
+                print(json.dumps(n, ensure_ascii=False) if a.json else f"✓ note {n['id']} on {n['shot']} at {n['t']} s")
+                return 0
+            if a.ncmd == "remove":
+                RA.note_remove(d, a.id, a.base)
+                print(f"✓ removed {a.id}")
+                return 0
+            if a.ncmd == "reply":
+                RA.note_reply(d, a.id, a.text, True if a.done else None, a.base)
+                print(f"✓ replied to {a.id}" + (" (done)" if a.done else ""))
+                return 0
+    except RA.AnimaticError as e:
+        print(f"✗ {e.message}", file=sys.stderr)
+        return e.exit_code()
+    return 2
+
+
+def cmd_rmact(a) -> int:
+    """specs/076 wave 2 R11: `remotion actions suggest|build|status|send|note <film>` (forwarded as `rmact …`)."""
+    from filmcheck import rmactions as RA
+    from filmcheck.cli import film_dir
+    d = film_dir(a.film)
+    try:
+        if a.cmd == "suggest":
+            rows = RA.suggest(d)
+            have = {h for x in RA.load(d).values() for h in x.get("how") or []}
+            for r in rows[:a.n]:
+                ss = r["shots"]
+                print(f"{'✓' if r['use'] in have else '·'} {r['use']:<24} {len(ss):>3} shots  sample {r['sample']}  "
+                      f"{', '.join(ss[:8])}{'…' if len(ss) > 8 else ''}")
+            print("write the actions you keep in episode/actions.json: {\"actions\": {name: {label, sample, shots, how}}}")
+            return 0
+        if a.cmd == "build":
+            RA.build(d, _list(a.names))
+            return 0
+        if a.cmd == "status":
+            s = RA.summary(d)
+            if a.json:
+                print(json.dumps(s, ensure_ascii=False))
+                return 0
+            print(f"Actions {d.name}: {s['state']} ({len(s['actions'])} actions)")
+            for r in s["actions"]:
+                print(f"{MARK.get(r['state'], '?')} {r['id']:<20} {r['state']:<11} {len(r['shots'])} shots, sample {r['sample']} · "
+                      f"{r['label']} · how: {', '.join(r['how'])}")
+                for p in r["problems"][:4]:
+                    print(f"    ! {p}")
+            why = RA.check(d)
+            for w in why:
+                print(f"  ! {w}")
+            return 1 if why else 0
+        if a.cmd == "send":
+            sent = RA.send(d, _list(a.names))
+            print(f"✓ sent: {', '.join(f'{k} (round {n})' for k, n in sent.items()) or 'nothing new'}")
+            return 0
+        if a.cmd == "note":
+            if a.ncmd == "list":
+                book = RA.NOTES.load(d)
+                if a.json:
+                    print(json.dumps(book, ensure_ascii=False))
+                    return 0
+                print(f"base: {RA.notes_base(d)}")
+                _print_notes(book, "actions")
+                return 0
+            if a.ncmd == "add":
+                x, y = _at(a.at)
+                n = RA.note_add(d, a.action, a.text, x, y, frame=a.frame, by="owner", b=a.base, images=a.image)
+                print(json.dumps(n, ensure_ascii=False) if a.json else f"✓ note {n['id']} on {a.action}")
+                return 0
+            if a.ncmd == "remove":
+                RA.note_remove(d, a.id, a.base)
+                print(f"✓ removed {a.id}")
+                return 0
+            if a.ncmd == "reply":
+                RA.note_reply(d, a.id, a.text, True if a.done else None, a.base)
+                print(f"✓ replied to {a.id}" + (" (done)" if a.done else ""))
+                return 0
+    except RA.ActionError as e:
+        print(f"✗ {e.message}", file=sys.stderr)
+        return e.exit_code()
+    return 2
+
+
+def cmd_camera_book(a) -> int:
+    from filmcheck import camerabook
+    a.cbcmd = a.cmd
+    return camerabook.cmd(a)
 
 
 def add_parser(sub) -> None:
@@ -210,6 +415,58 @@ def add_parser(sub) -> None:
     s = no.add_parser("reply"); s.add_argument("film"); s.add_argument("id"); s.add_argument("--text", required=True)
     s.add_argument("--done", action="store_true"); s.add_argument("--base")
 
+    rc = sub.add_parser("rmcam", help="the Camera step of a Remotion film, scene by scene (specs/076 R10)").add_subparsers(
+        dest="cmd", required=True)
+    s = rc.add_parser("scenes", help="the scenes (proposed, or those of episode/camera-plan.json); --write adds the missing")
+    s.add_argument("film"); s.add_argument("--write", action="store_true")
+    s = rc.add_parser("measure", help="measure the real camera and compare it with the plan (GPU for 2D films)")
+    s.add_argument("film"); s.add_argument("scenes", nargs="?")
+    s = rc.add_parser("status"); s.add_argument("film"); s.add_argument("--json", action="store_true")
+    s = rc.add_parser("send", help="a new round for the scenes with changes"); s.add_argument("film"); s.add_argument("scenes", nargs="?")
+    no = rc.add_parser("note", help="notes on a scene").add_subparsers(dest="ncmd", required=True)
+    s = no.add_parser("add"); s.add_argument("film"); s.add_argument("scene"); s.add_argument("text")
+    s.add_argument("--shot"); s.add_argument("--at"); s.add_argument("--base"); s.add_argument("--image", action="append")
+    s.add_argument("--json", action="store_true")
+    s = no.add_parser("remove"); s.add_argument("film"); s.add_argument("id"); s.add_argument("--base")
+    s = no.add_parser("list"); s.add_argument("film"); s.add_argument("--json", action="store_true")
+    s = no.add_parser("reply"); s.add_argument("film"); s.add_argument("id"); s.add_argument("--text", required=True)
+    s.add_argument("--done", action="store_true"); s.add_argument("--base")
+    ra = sub.add_parser("rmanim", help="the Animatic of a Remotion film on the workflow v2 (specs/076 R9)").add_subparsers(
+        dest="cmd", required=True)
+    s = ra.add_parser("build", help="key frames (GPU, only the shots that changed) held per shot, voice + temp music")
+    s.add_argument("film")
+    s = ra.add_parser("status"); s.add_argument("film"); s.add_argument("--json", action="store_true")
+    no = ra.add_parser("note", help="notes at a second of the animatic").add_subparsers(dest="ncmd", required=True)
+    s = no.add_parser("add"); s.add_argument("film"); s.add_argument("t", type=float); s.add_argument("text")
+    s.add_argument("--at"); s.add_argument("--base"); s.add_argument("--image", action="append")
+    s.add_argument("--json", action="store_true")
+    s = no.add_parser("remove"); s.add_argument("film"); s.add_argument("id"); s.add_argument("--base")
+    s = no.add_parser("list"); s.add_argument("film"); s.add_argument("--json", action="store_true")
+    s = no.add_parser("reply"); s.add_argument("film"); s.add_argument("id"); s.add_argument("--text", required=True)
+    s.add_argument("--done", action="store_true"); s.add_argument("--base")
+    rx = sub.add_parser("rmact", help="the Actions of a Remotion film on the workflow v2 (specs/076 R11)").add_subparsers(
+        dest="cmd", required=True)
+    s = rx.add_parser("suggest", help="what 2 or more shots do directly (acts, helper calls)"); s.add_argument("film")
+    s.add_argument("-n", type=int, default=40)
+    s = rx.add_parser("build", help="flipbook (GPU) and clip of the actions (default: those not drawn)")
+    s.add_argument("film"); s.add_argument("names", nargs="?")
+    s = rx.add_parser("status"); s.add_argument("film"); s.add_argument("--json", action="store_true")
+    s = rx.add_parser("send", help="a new round for the actions with changes"); s.add_argument("film"); s.add_argument("names", nargs="?")
+    no = rx.add_parser("note", help="notes on an action").add_subparsers(dest="ncmd", required=True)
+    s = no.add_parser("add"); s.add_argument("film"); s.add_argument("action"); s.add_argument("text")
+    s.add_argument("--frame", type=int); s.add_argument("--at"); s.add_argument("--base"); s.add_argument("--image", action="append")
+    s.add_argument("--json", action="store_true")
+    s = no.add_parser("remove"); s.add_argument("film"); s.add_argument("id"); s.add_argument("--base")
+    s = no.add_parser("list"); s.add_argument("film"); s.add_argument("--json", action="store_true")
+    s = no.add_parser("reply"); s.add_argument("film"); s.add_argument("id"); s.add_argument("--text", required=True)
+    s.add_argument("--done", action="store_true"); s.add_argument("--base")
+    cb = sub.add_parser("camera-book", help="the studio's camera book: scenes the owner approved (specs/076 R14)") \
+        .add_subparsers(dest="cmd", required=True)
+    cb.add_parser("list")
+    s = cb.add_parser("show"); s.add_argument("id")
+    s = cb.add_parser("find"); s.add_argument("words"); s.add_argument("-n", type=int, default=5)
+    cb.add_parser("index")
+
     wf = sub.add_parser("workflow", help="the 9 steps of a Remotion film in the full workflow (specs/076)").add_subparsers(
         dest="cmd", required=True)
     s = wf.add_parser("status"); s.add_argument("film"); s.add_argument("--json", action="store_true")
@@ -217,4 +474,8 @@ def add_parser(sub) -> None:
 
 COMMANDS = {**{("design", k): cmd_design for k in ("suggest", "build", "status", "send", "note")},
             **{("video", k): cmd_video for k in ("status", "send", "note")},
-            ("workflow", "status"): cmd_workflow}
+            ("workflow", "status"): cmd_workflow,
+            **{("rmcam", k): cmd_rmcam for k in ("scenes", "measure", "status", "send", "note")},
+            **{("rmact", k): cmd_rmact for k in ("suggest", "build", "status", "send", "note")},
+            **{("rmanim", k): cmd_rmanim for k in ("build", "status", "note")},
+            **{("camera-book", k): cmd_camera_book for k in ("list", "show", "find", "index")}}

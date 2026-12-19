@@ -10,7 +10,7 @@ STEPS = ["Treatment", "Script", "Cast", "Camera", "Design", "Board", "Voice", "A
 GRAPH = {"Design": ["Board", "Video"], "Video": ["Mix"], "Script": ["Cast", "Voice", "Design"], "Cast": ["Camera", "Board", "Picture", "Animatic"], "Camera": ["Board", "Animatic"], "Board": ["Animatic", "Video"], "Voice": ["Animatic", "Picture", "Mix"],
          "Animatic": ["Mix", "Render"], "Look": ["Picture"], "Picture": ["Shots"], "Shots": ["Render"], "Mix": ["Self-check"],
          "Render": ["Self-check"], "Self-check": ["Publish"], "Publish": []}
-POINT_STEP = {"script": "Script", "cast": "Cast", "camera": "Camera", "design": "Design", "video": "Video", "board": "Board", "voice": "Voice", "animatic": "Animatic", "shots": "Shots", "mix": "Mix",
+POINT_STEP = {"script": "Script", "cast": "Cast", "camera": "Camera", "design": "Design", "video": "Video", "board": "Board", "voice": "Voice", "animatic": "Animatic", "actions": "Board", "shots": "Shots", "mix": "Mix",
               "publish": "Publish"}
 STEP_POINT = {v: k for k, v in POINT_STEP.items()}
 AE_ONLY = ("Cast", "Camera", "Board", "Animatic")   # web page films have none of them (specs/034, 035, 039, 045)

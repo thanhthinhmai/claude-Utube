@@ -33,7 +33,7 @@ class DecisionIn(BaseModel):
 
 
 class ActionIn(BaseModel):                     # specs/026 contracts/api.md
-    point: Literal["script", "cast", "camera", "design", "board", "voice", "animatic", "shots", "video", "mix", "publish"]
+    point: Literal["script", "cast", "camera", "design", "board", "voice", "animatic", "actions", "shots", "video", "mix", "publish"]
     op: str = Field(max_length=30)
     args: dict = Field(default_factory=dict)
     base: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{16}$")
@@ -54,7 +54,7 @@ WRITE_ROLES = {"customer", "admin"}            # a token limited to reading (any
 
 
 class PointsIn(BaseModel):
-    on: list[Literal["script", "cast", "camera", "design", "board", "voice", "animatic", "shots", "video", "mix", "publish"]] = Field(max_length=11)
+    on: list[Literal["script", "cast", "camera", "design", "board", "voice", "animatic", "actions", "shots", "video", "mix", "publish"]] = Field(max_length=12)
 
 
 class FreshStaticFiles(StaticFiles):
@@ -313,7 +313,7 @@ def create_app() -> FastAPI:
     async def job_wf_note_image(job_id: str, step: str, request: Request):
         """A picture pasted into a Design or Video note (specs/076): stored in the film, name returned."""
         from filmcheck import design, partvideo, shotnotes
-        if step not in ("design", "video"):
+        if step not in ("design", "video", "camera", "animatic", "actions"):         # camera (076 R10) keeps its pictures with Design's
             raise StudioError("not_found", "no such notes", 404)
         j = _film_job(job_id, request)
         if online:
@@ -333,7 +333,7 @@ def create_app() -> FastAPI:
             raise StudioError("invalid", "a file field is needed (multipart/form-data)", 422)
         data = await f.read(shotnotes.MAX_IMAGE_BYTES + 1)
         await f.close()
-        m = design if step == "design" else partvideo
+        m = partvideo if step == "video" else design
         try:
             name = m.save_image(d, data)
         except (design.DesignError, partvideo.PartError) as e:

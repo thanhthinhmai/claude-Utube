@@ -18,7 +18,7 @@ ALLOWED = re.compile(r"^(SCRIPT\.md|SOURCES\.md|lines\.json|checks\.json|CHECKS\
                      r"|cast/sheets/[a-z0-9-]{1,32}(\.prev)?/([a-z0-9-]{1,40}\.jpg|walk\.mp4|sheet\.json)"
                      r"|cast/voices/[a-z0-9-]{1,32}/[123]\.wav"
                      r"|animatic/(draft(\.prev)?\.mp4|clips/S\d{1,4}\.mp4|frames/S\d{1,4}\.jpg)|camera/stills/S\d{1,4}-o[1-9]\.jpg|board/S\d{1,4}\.jpg|board/clips/S\d{1,4}\.mp4|board/note-images/img-[0-9a-f]{12}\.(png|jpg|webp)"
-                     r"|design/D\d{1,3}\.png|design/small/D\d{1,3}\.jpg|design/note-images/img-[0-9a-f]{12}\.(png|jpg|webp)"
+                     r"|animatic/animatic\.mp4|actions/[a-z0-9][a-z0-9-]{0,39}\.(jpg|mp4)|camera/board/K\d{2,3}\.mp4|camera/frames/S\d{1,4}-([ab]|\d)\.jpg|design/D\d{1,3}\.png|design/small/D\d{1,3}\.jpg|design/note-images/img-[0-9a-f]{12}\.(png|jpg|webp)"
                      r"|out/parts/[A-Za-z0-9_-]{1,24}(\.prev)?\.mp4|public/voice\.wav|out/parts/note-images/img-[0-9a-f]{12}\.(png|jpg|webp))$")   # 076: Design sheets, part videos   # 039: camera stills   # 035: the animatic   # 036: voice samples of a character   # 034: cast sheets       # 026: scene table, mix settings, publish pack
 # Never listed nor served, even if the allow list grows (specs/029 contracts/files.md): shot notes' pictures, the
 # small-picture cache, the previous video and its shot marks
@@ -355,6 +355,40 @@ def summary(job: dict) -> dict:
                 at = keys.index("board") if "board" in keys else keys.index("voice") + 1 if "voice" in keys else len(keys)
                 order.insert(at, ("design", "Design"))
                 sections["design"] = {"version": h.hexdigest()[:16], "sheets": len(design.sheets(d))}
+            from filmcheck import points as _pts, rmanimatic
+            if rmanimatic.applies(d) and (d / rmanimatic.VIDEO).is_file():   # specs/076 R9: the whole-film animatic
+                h = hashlib.sha256()
+                for f in (d / rmanimatic.DIR / "rm.json", d / rmanimatic.DIR / "rmnotes.json"):
+                    h.update(f.read_bytes() if f.is_file() else b"-")
+                st["rmanimatic"] = ("running" if "Animatic" in running_steps else "done"
+                                    if _pts.state(d, "animatic") == "approved" else "waiting")
+                keys = [k for k, _ in order]
+                at = keys.index("board") if "board" in keys else len(keys)
+                order.insert(at, ("rmanimatic", "Animatic"))
+                sections["rmanimatic"] = {"version": h.hexdigest()[:16]}
+            from filmcheck import rmcamera, rmcamplan
+            if rmcamera.applies(d) and rmcamplan.path(d).is_file():   # specs/076 R10: the Camera step, scene by scene
+                h = hashlib.sha256()
+                for f in (rmcamplan.path(d), d / "camera" / "measure.json", d / "camera" / "rmnotes.json", d / rmcamera.ROUNDS):
+                    h.update(f.read_bytes() if f.is_file() else b"-")
+                ov = rmcamera.overall(d)
+                st["rmcamera"] = "running" if "Camera" in running_steps else "done" if ov == "approved" else "waiting"
+                keys = [k for k, _ in order]
+                at = keys.index("board") if "board" in keys else len(keys)
+                order.insert(at, ("rmcamera", "Camera"))
+                sections["rmcamera"] = {"version": h.hexdigest()[:16], "scenes": len(rmcamplan.load(d)["scenes"])}
+            from filmcheck import rmactions
+            if rmactions.applies(d) and rmactions.load(d):                 # specs/076 R11: the repeated actions
+                h = hashlib.sha256()
+                for f in (d / rmactions.FILE, d / rmactions.DIR / "drawn.json", d / rmactions.DIR / "notes.json",
+                          d / rmactions.ROUNDS):
+                    h.update(f.read_bytes() if f.is_file() else b"-")
+                ov = rmactions.overall(d)
+                st["rmactions"] = "running" if "Actions" in running_steps else "done" if ov == "approved" else "waiting"
+                keys = [k for k, _ in order]
+                at = keys.index("board") if "board" in keys else len(keys)
+                order.insert(at, ("rmactions", "Actions"))
+                sections["rmactions"] = {"version": h.hexdigest()[:16], "actions": len(rmactions.load(d))}
             pv = d / partvideo.DIR
             if (pv / "parts.json").is_file():
                 h = hashlib.sha256()

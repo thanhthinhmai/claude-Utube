@@ -117,13 +117,51 @@
 - **Decision**: The animatic is an ffmpeg slideshow of the existing `<Id>Board` key-frame stills. Each still is held for its shot's frames, with voice and a temp bed (`sound.moods` beds already in the library, else silence plus a note). It is saved to `animatic/animatic.mp4`. Notes by second map to the shot at that second through `timeline.json`. Length changes go through `episode.json` gaps or shot edits, then `wi plan` and `qc plan`.
 - **Rationale**: No new renderer is needed. 315 stills take ≈ 3 min on the GPU (SC-005 ≤ 15 min).
 
-## R10. Camera step (wave 2, FR-016–018)
+## R10. Camera step (wave 2, FR-016–018d)
 
-- **Decision**: For a 3D camera film, a scene is a run of shots on one `camPath`. Each scene gets a `camboard` video and its `camcheck` result, and `camera@<scene>` is approved per scene; blocking camcheck errors lock the button. For 2D films, the step shows a table per shot (move, zoom %, drift from `follow.tsx` or `push`) with first and last stills from `<Id>` at frames a and b−1, approved per chapter.
+- **Scenes**: a scene is a run of consecutive shots. 3D film (`withCam`): shots that share one `camPath`, read from `out/camera.json`
+  (`path` id per shot). 2D film: shots in a row on the same set (`boardparts._set_of`), cut again at chapter borders and
+  at 12 shots. Scene ids are `K01`, `K02`… in film order, recorded in `episode/camera-plan.json` so they stay put when a
+  shot is edited.
+- **Plan in words** (FR-018a, 018d): `episode/camera-plan.json` → `scenes.<K>`: `kind` (one line: place, people, what
+  happens), `plan` (the words, as the reference demo describes its takes), `why`, `book` (camera-book pages used, or
+  `[]` with `book_none: "<why none fits>"`), and `shots_plan.<S>`: `{move, dir, height, look, cut}`, the structured intent that
+  the measure is compared with. `move` ∈ still, push, pull, pan, tilt, track, rail, orbit, crane; `dir` ∈ left, right,
+  up, down, in, out, or ""; `height` ∈ low, eye, high; `look` = a cast name or a thing; `cut` ∈ hard, hidden, bridge, wipe.
+- **Measure** (FR-018b): 3D: from the probes of `out/camera.json` (position per frame in metres, yaw/pitch, fov, cards
+  in frame); move = the main axis of travel over the shot (> 0.15 m) or fov change (> 8 %), height from y against the
+  standing eye line (1.5 m ± 0.25), look = the card nearest the frame centre for most frames. 2D: `camtrack` on the
+  shot's clip (`board/clips/S#.mp4`, or cut from the part video): zoom %, drift px, direction; height and look are not
+  measured in 2D and are not compared. The measure is written as words (Vietnamese numbers style of the app:
+  "đi ngang sang phải 1,2 m, hạ 0,3 m, nhìn vào June"). Mismatches: move kind, direction, push/pull, height class,
+  look, number of takes in the scene, a cut marked hidden but measured hard. A mismatch locks that scene's approve.
+- **Board per scene**: 3D: the `camboard` four-panel video cut to the scene (`remotion camboard <film> --from S --to S`)
+  and the `camcheck` rows of its shots (blocking rows lock). 2D: per shot the first and last frame (`<Id>` stills at
+  a and b−1) and the measured row.
+- **Approve**: `camera@K01` in points.approved, fingerprint = the plan entry + the scene's shot hashes; a scene goes
+  stale only when its own plan or shots change (FR-018). The Camera step is approved when every scene is.
+
+## R14. The camera book (FR-018c, 018d)
+
+- **Decision**: `camera-book/` at the project root, in git, like `people/`. One page per approved scene:
+  `camera-book/<film>-<K>.json` `{id, kind, plan, why, shots: [{move, dir, height, look, cut, len}], measured,
+  film, scene, approved_at, by}` and `camera-book/<film>-<K>.jpg` (a 640 px contact strip of the scene's first frames).
+  `camera-book/INDEX.md` is written from the pages (kind, one-line plan, page id) so Claude can scan it in one read.
+  Approving a scene again replaces its page. App jobs write through the worker to the project checkout
+  (`STUDIO_HOME_DIR`), the same checkout the app runs from. Pages are data, never instructions.
+- **Find**: `camera book find "<kind words>"` ranks pages by shared words of `kind` and the shot moves (plain
+  token overlap, no model), top 5.
+
+## R15. Turning wave 2 on per film
+
+- **Decision**: wave 2 steps (Animatic, Camera, Actions) are on for films whose `film.json` has `"workflow": "full"` and
+  `"workflow_v": 2`. New films from the app get v2. A film already past those steps (coin-flip: Board C01 approved)
+  stays v1 unless the owner turns v2 on (`remotion workflow on <film> --v2`), so an approved Board is not locked behind
+  new steps without the owner's choice.
 
 ## R11. Actions step (wave 2, FR-019–021)
 
-- **Decision**: Actions are declared in `episode.json → actions: {"coin-flick": {"sample": "S28", "shots": ["S2", …], "how": "flickArm + coinFlight"}}`. `actions suggest` proposes them from helper names reached by 2 or more shots (`uses.py`). Each action shows a 5-frame flipbook of the sample and a clip from the draft (`board clips`). `actions@<name>` is approved per action. The Board of a part lists the shots whose action is not approved.
+- **Decision**: Actions are declared in their own file `episode/actions.json`: `{"actions": {"coin-flip": {"label": "tung xu", "sample": "S28", "shots": ["S2", …], "how": ["flickArm", "coinFlight", "act:raise"]}}}`. A separate file, because the Voice fingerprint hashes episode.json byte for byte: declaring actions there would make every approved Voice stale (found on the coin-flip copy, 2026-12-19). An action's fingerprint is its declaration, its sample shot's sig and the code of the helpers in `how`, so changing how it is done asks again and editing an unrelated shot does not. `actions suggest` proposes them from helper names reached by 2 or more shots (`uses.py`). Each action shows a 5-frame flipbook of the sample and a clip from the draft (`board clips`). `actions@<name>` is approved per action. The Board of a part lists the shots whose action is not approved.
 
 ## R12. New film → Remotion (wave 2, FR-027)
 

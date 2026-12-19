@@ -42,7 +42,21 @@ def cmd_board(a) -> int:
     try:
         if a.cmd == "build":
             shots = _shots(a.shots)
-            if getattr(a, "chapter", None):
+            if getattr(a, "part", None):                  # specs/076: the Board of one part
+                from filmcheck import boardparts
+                pp = boardparts.parts(d)
+                if a.part not in pp:
+                    print(f"✗ board build: no part {a.part} (sh bin/studio board parts {d.name})", file=sys.stderr)
+                    return 2
+                shots = list(pp[a.part]["shots"])
+                if not a.all:
+                    old = set(board.stale(d, board.film(d)))
+                    shots = [s for s in shots if s in old]
+                    if not shots:
+                        print(f"✓ every Board flipbook of part {a.part} is up to date")
+                        _print_waiting_actions(d, pp[a.part]["shots"])
+                        return 0
+            elif getattr(a, "chapter", None):
                 doc = board.film(d)
                 ch = board.chapters(doc)
                 shots = [s for s in doc["shots"] if ch.get(s) == a.chapter.upper()]
@@ -71,6 +85,7 @@ def cmd_board(a) -> int:
                   f"{r['seconds'] / n:.1f} s per shot)")
             n_items = len(boardcheck.base_items(board.engine(d) if board.engine(d) == "remotion" else "ae"))
             print(f"next: look at each still and record the {n_items} items (sh bin/studio board check {d.name} S<n>)")
+            _print_waiting_actions(d, shots or r["built"])
             return 0
         if a.cmd == "clips":                                # specs/075 FR-012: a clip of each shot for the Board
             r = board.cut_clips(d, _shots(a.shots))
@@ -199,6 +214,7 @@ def add_parser(sub) -> None:
     s = bo.add_parser("build", help="draw the key frame of the named shots, or of every shot whose code changed")
     s.add_argument("film"); s.add_argument("shots", nargs="?"); s.add_argument("--all", action="store_true")
     s.add_argument("--chapter", help="a Remotion film's chapter (C01)")
+    s.add_argument("--part", help="one part of a film in parts (specs/076): its shots whose code changed")
     s = bo.add_parser("clips", help="cut a clip of each shot from the latest video, to watch on the Board (Remotion)")
     s.add_argument("film"); s.add_argument("shots", nargs="?")
     s = bo.add_parser("check", help="list the items of a shot, or record one: --item <id> --pass | --fail \"…\" [--at x,y]")
@@ -220,6 +236,19 @@ def add_parser(sub) -> None:
     s = no.add_parser("list"); s.add_argument("film"); s.add_argument("--json", action="store_true")
     s = no.add_parser("reply"); s.add_argument("film"); s.add_argument("id"); s.add_argument("--text", required=True)
     s.add_argument("--done", action="store_true"); s.add_argument("--base")
+
+
+def _print_waiting_actions(d, shots) -> None:
+    """specs/076 FR-021: shots of this Board whose shared action is not approved yet (they may change with it)."""
+    try:
+        from filmcheck import rmactions
+        w = rmactions.unapproved_shots(d, list(shots))
+    except Exception:                                  # noqa: BLE001
+        return
+    if w:
+        acts = sorted({k for v in w.values() for k in v})
+        print(f"! {len(w)} shot(s) use an action not approved yet ({', '.join(acts)}): {', '.join(list(w)[:30])}"
+              f"{' …' if len(w) > 30 else ''} (they change if the action changes)")
 
 
 COMMANDS = {("board", k): cmd_board for k in ("build", "clips", "check", "status", "send", "note", "parts")}

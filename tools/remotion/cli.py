@@ -131,7 +131,8 @@ def cmd_camboard(a) -> int:
     f1 = min(total - 1, a.to if a.to is not None else total - 1)
     if f1 < f0:
         raise F.RmError("bad", f"--from {f0} is after --to {f1}")
-    dst = out / "camboard.mp4"
+    dst = Path(a.out).resolve() if a.out else out / "camboard.mp4"   # 076 R10: one clip per camera scene
+    dst.parent.mkdir(parents=True, exist_ok=True)
     engine.run(doc, [{"kind": "video", "from": f0, "to": f1, "out": str(dst), "muted": True, "scale": a.scale}], comp=comp)
     say(f"✓ camera board: {dst} ({f1 - f0 + 1} frames, {time.time() - t0:.0f} s)")
     return 0
@@ -381,8 +382,13 @@ def cmd_render(a) -> int:
 
 def cmd_part(a) -> int:
     """specs/076 US2: the video of one part (its Board approved), with its voice; the previous copy is kept."""
-    from filmcheck import partvideo
+    from filmcheck import boardparts, partvideo, rmcamera
     doc = load(a.film)
+    why = rmcamera.gate_shots(doc["dir"], (boardparts.parts(doc["dir"]).get(a.part) or {}).get("shots") or [])
+    if why:                                       # specs/076 R10: workflow v2, the part's camera scenes first
+        for w in why:
+            print(f"✗ {w}", file=sys.stderr)
+        return 1
     try:
         r = partvideo.render(doc["dir"], a.part, force=a.force, say=say)
     except partvideo.PartError as e:
@@ -426,10 +432,13 @@ def cmd_workflow(a) -> int:
         if any(points.state(d, s) == "waiting" for s, _ in workflow.STEPS if s not in workflow.WAVE2):
             raise F.RmError("check", "a step is waiting for the owner: answer it first")
         fj.pop("workflow", None)
+        fj.pop("workflow_v", None)
         p.write_text(json.dumps(fj, indent=1) + "\n", encoding="utf-8")
         say(f"✓ {d.name}: the full workflow is off")
         return 0
     fj["workflow"], fj["board"] = "full", True
+    if getattr(a, "v2", False):
+        fj["workflow_v"] = 2
     p.write_text(json.dumps(fj, indent=1) + "\n", encoding="utf-8")
     from filmcheck import boardparts
     if a.parts == "propose" and not boardparts.declared(d):
@@ -921,12 +930,14 @@ def main(argv=None) -> int:
     p = sub.add_parser("workflow", help="specs/076: the full workflow on the app"); p.add_argument("action", choices=("on", "off"))
     p.add_argument("film"); p.add_argument("--from", dest="source", help="a sheet film whose approved parts become Design groups")
     p.add_argument("--map", help="Characters=cast,Sets=sets"); p.add_argument("--parts", choices=("propose", "keep"), default="propose")
+    p.add_argument("--v2", action="store_true", help="turn the wave 2 steps on too (Animatic, Camera, Actions; R15)")
     p = sub.add_parser("frames"); p.add_argument("film"); p.add_argument("job")
     p = sub.add_parser("state"); p.add_argument("film")
     p = sub.add_parser("wi"); p.add_argument("film"); p.add_argument("script"); p.add_argument("args", nargs=argparse.REMAINDER)
     p = sub.add_parser("camcheck"); p.add_argument("film"); p.add_argument("--shots"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("camboard"); p.add_argument("film"); p.add_argument("--from", dest="frm", type=int)
     p.add_argument("--to", type=int); p.add_argument("--stills"); p.add_argument("--scale", type=float, default=1.0)
+    p.add_argument("--out", help="the video file (default out/camboard.mp4)")
     p = sub.add_parser("follow", help="specs/067: the camera of each shot from the reference shot it follows")
     p.add_argument("film"); p.add_argument("--write", action="store_true", help="write episode/follow.tsx")
     p.add_argument("--out", help="write the generated follow.tsx here instead"); p.add_argument("--json", action="store_true")
@@ -946,7 +957,17 @@ def main(argv=None) -> int:
     p.add_argument("film")
     p = sub.add_parser("sound-suggest", help="specs/067: the reference's sounds per followed setting, library match")
     p.add_argument("film"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("camera", help="specs/076 R10: the Camera step scene by scene (scenes|measure|status|send|note)")
+    p.add_argument("args", nargs=argparse.REMAINDER)
+    p = sub.add_parser("animatic", help="specs/076 R9: the Animatic of a workflow v2 film (build|status|note)")
+    p.add_argument("args", nargs=argparse.REMAINDER)
+    p = sub.add_parser("actions", help="specs/076 R11: the repeated actions of a workflow v2 film (suggest|build|status|send|note)")
+    p.add_argument("args", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
+    if a.cmd in ("camera", "animatic", "actions"):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from filmcheck import cli as fc
+        return fc.main([{"camera": "rmcam", "animatic": "rmanim", "actions": "rmact"}[a.cmd]] + list(a.args))
     try:
         return {"new": cmd_new, "status": cmd_status, "build": cmd_build, "render": cmd_render, "fix": cmd_fix,
                 "uses": cmd_uses, "wi": cmd_wi, "frames": cmd_frames, "selfcheck": cmd_selfcheck,
