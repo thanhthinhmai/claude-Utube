@@ -1939,8 +1939,7 @@ function rmactBar(body) {
   const xb = RAIL.data && RAIL.data.rmactions;
   if (!xb) return;
   const nNotes = Object.values((xb.notes && xb.notes.actions) || {}).reduce((/** @type {number} */ k, /** @type {any} */ v) => k + (v.notes || []).filter((/** @type {any} */ n) => !n.done).length, 0);
-  const left = (xb.actions || []).filter((/** @type {any} */ x) => x.state !== "approved").map((/** @type {any} */ x) => x.label);
-  approveBar(body, "actions", nNotes ? "Open notes: send them to Claude first." : left.length ? `Approve each action first: ${left.join(", ")}.` : "");
+  rmRoundBar(body, "actions", "action", (xb.actions || []).map((/** @type {any} */ x) => ({ id: x.label, state: x.state })), nNotes);
   const bar = body.querySelector(".approve-bar"), r = pendingFor("actions");
   const ask = bar && /** @type {HTMLElement | null} */ (bar.querySelector("#ask-changes"));
   if (r && ask) {
@@ -1955,6 +1954,19 @@ function rmactBar(body) {
     ask.replaceWith(b);
   }
   wfStepBar(body);
+}
+/** The approve bar of a step reviewed in rounds (specs/076 R10/R11), with the server's rule (reviews._round).
+ * @param {HTMLElement} body @param {string} pt @param {string} what @param {{id: string, state: string}[]} its @param {number} nNotes */
+function rmRoundBar(body, pt, what, its, nNotes) {
+  const rest = its.filter((x) => x.state === "waiting").map((x) => x.id);
+  const anyOk = its.some((x) => x.state === "approved");
+  approveBar(body, pt, nNotes ? "Open notes: send them to Claude first." : !anyOk ? `Approve one ${what} first; then this button approves the others sent for review.` : "");
+  const b = /** @type {HTMLButtonElement | null} */ (body.querySelector(".approve-bar #approve"));
+  const why = /** @type {HTMLElement | null} */ (body.querySelector(".approve-bar #approve-why"));
+  if (b && !b.disabled && rest.length) {
+    b.textContent = `Approve ${POINT_STEP[pt].toLowerCase()} (also ${rest.slice(0, 6).join(", ")}${rest.length > 6 ? ` and ${rest.length - 6} more` : ""})`;
+    if (why) why.textContent = `This also approves the ${what}s still waiting in this round. Later ${what}s come in their own round.`;
+  }
 }
 /** Approve and "Send notes to Claude" for the Animatic. @param {HTMLElement} body */
 function rmanimBar(body) {
@@ -1982,8 +1994,9 @@ function rmcamBar(body) {
   const cb = RAIL.data && RAIL.data.rmcamera;
   if (!cb) return;
   const nNotes = Object.values((cb.notes && cb.notes.scenes) || {}).reduce((/** @type {number} */ k, /** @type {any} */ v) => k + (v.notes || []).filter((/** @type {any} */ n) => !n.done).length, 0);
-  const left = (cb.scenes || []).filter((/** @type {any} */ x) => x.state !== "approved").map((/** @type {any} */ x) => x.id);
-  approveBar(body, "camera", nNotes ? "Open notes: send them to Claude first." : left.length ? `Approve each scene first: ${left.slice(0, 8).join(", ")}${left.length > 8 ? ` and ${left.length - 8} more` : ""}.` : "");
+  // the same rule as the server (reviews._round): one scene approved by you, then "Approve camera" approves the other
+  // scenes sent in this round; scenes of later parts (not drawn or not sent yet) come in their own round
+  rmRoundBar(body, "camera", "scene", (cb.scenes || []).map((/** @type {any} */ x) => ({ id: x.id, state: x.state })), nNotes);
   const bar = body.querySelector(".approve-bar"), r = pendingFor("camera");
   const ask = bar && /** @type {HTMLElement | null} */ (bar.querySelector("#ask-changes"));
   if (r && ask) {

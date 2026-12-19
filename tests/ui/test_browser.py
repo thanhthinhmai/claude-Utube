@@ -32,6 +32,28 @@ class Browser(unittest.TestCase):
         finally:
             p.close()
 
+    def test_round_approve_follows_the_server(self):  # specs/076 wave 2: Camera scenes and Actions reviewed in rounds
+        p = Project(ports="18820-18829")
+        try:
+            url = p.cli("job", "start", "--kind", "learn", "--name", "demo", "--set", "demo-set").stdout.splitlines()[1]
+            base = url.split("URL: ", 1)[1].split("/#", 1)[0]
+            r = subprocess.run(["node", str(SCRIPT.with_name("browser_rounds.cjs")), base], capture_output=True, text=True,
+                               timeout=60, env={**os.environ, "NODE_PATH": str(NODE_MODULES)})
+            if r.returncode == 77:
+                self.skipTest("không mở được trình duyệt")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            got = json.loads(r.stdout)
+            self.assertFalse(got["camOneApproved"]["disabled"], got)      # K01 approved, K06… not reached yet: open
+            self.assertFalse(got["camOneWaiting"]["disabled"])            # K02 sent: the button approves it too
+            self.assertIn("K02", got["camOneWaiting"]["label"])
+            self.assertNotIn("K06", got["camOneWaiting"]["label"])
+            self.assertTrue(got["camNoneApproved"]["disabled"])           # nothing approved by the owner yet
+            self.assertFalse(got["actApproved"]["disabled"], got)
+            self.assertIn("ngồi", got["actWaiting"]["label"])
+            self.assertEqual(got["errors"], [])
+        finally:
+            p.close()
+
 
 if __name__ == "__main__":
     unittest.main()

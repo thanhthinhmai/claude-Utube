@@ -101,6 +101,31 @@ class Actions(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("open notes", " ".join(why))
 
+    def test_round_approve_takes_the_others_sent(self):           # reviews._round: one approved, the rest follow
+        sys.path.insert(0, str(ROOT / "tools" / "studio"))
+        from studio import reviews
+        from studio.store import StudioError
+        with tempfile.TemporaryDirectory() as t:
+            d = act_film(Path(t))
+            p = d / "episode" / "actions.json"
+            doc = json.loads(p.read_text())
+            doc["actions"]["sit"] = {"label": "ngồi", "sample": "S2", "shots": ["S2", "S4"], "how": ["sitDown"]}
+            doc["actions"]["walk"] = {"label": "đi", "sample": "S4", "shots": ["S1", "S4"], "how": ["flick"]}
+            p.write_text(json.dumps(doc))
+            rmactions.build(d, ["coin-flip", "sit"], draw=fake_draw, clip=lambda *_: False, say=quiet)
+            rmactions.send(d, ["coin-flip", "sit"])
+            with self.assertRaises(StudioError):                       # nothing approved by the owner yet
+                reviews._round(d, rmactions, "action")
+            rmactions.approve(d, "coin-flip")
+            rmactions.note_add(d, "sit", "slower", 10, 10, frame=1)
+            with self.assertRaises(StudioError) as e:                  # an open note keeps the round open
+                reviews._round(d, rmactions, "action")
+            self.assertIn("sit", str(e.exception.message))
+            for _, n in rmactions.NOTES.all_notes(rmactions.NOTES.load(d)):
+                rmactions.note_remove(d, n["id"])
+            self.assertEqual(reviews._round(d, rmactions, "action"), ["sit"])
+            self.assertEqual(rmactions.state(d, "walk"), "not_reached")  # a later round is left alone
+
     def test_v2_step_is_built(self):
         with tempfile.TemporaryDirectory() as t:
             d = act_film(Path(t))
