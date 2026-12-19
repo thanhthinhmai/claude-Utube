@@ -194,16 +194,27 @@ def _parts_round(d) -> None:
         raise StudioError("checks_not_passed", f"approve the parts sent for review first: {', '.join(waiting)}", 422)
 
 
-def _scenes_round(d) -> None:
-    """specs/076 R10: the Camera review of a workflow v2 film closes once the scenes sent in this round are approved
-    (each with "Approve K03"); the job then draws those scenes' Board, and the other scenes come in later rounds."""
-    from filmcheck import rmcamera
-    its = rmcamera.items(d)
-    waiting = [i["id"] for i in its if i["state"] == "waiting"]
+def _round(d, mod, what: str, by=None) -> list:
+    """specs/076 R10/R11: a step reviewed in rounds (Camera scenes, Actions). "Approve <step>" closes the round: it needs
+    one item approved by the owner, then approves the other items sent in this round that are clean; an item with a
+    problem (a camera that does not do its words, an open note) keeps the round open and is named. Items of later
+    rounds (not drawn or not sent yet) are left alone. Returns the ids approved here."""
+    its = mod.items(d)
     if not any(i["state"] == "approved" for i in its):
-        raise StudioError("checks_not_passed", "approve a scene first (Approve <scene> on the Camera)", 422)
-    if waiting:
-        raise StudioError("checks_not_passed", f"approve the scenes sent for review first: {', '.join(waiting[:10])}", 422)
+        raise StudioError("checks_not_passed", f"approve a {what} first (Approve <{what}> on the page)", 422)
+    done, why = [], []
+    for i in its:
+        if i["state"] != "waiting":
+            continue
+        code, w = mod.approve(d, i["id"], None, "ui", by or "owner")
+        if code:
+            why.append(f"{i['id']}: {(w or ['cannot be approved'])[0]}")
+        else:
+            done.append(i["id"])
+    if why:
+        raise StudioError("checks_not_passed", f"{len(why)} {what}(s) cannot be approved yet: " + "; ".join(why[:5])
+                          + (f" (approved: {', '.join(done)})" if done else ""), 422)
+    return done
 
 
 def point_decision(r: dict, value: str, note: str, source: str, base, by, anyway: bool = False) -> None:
@@ -220,16 +231,12 @@ def point_decision(r: dict, value: str, note: str, source: str, base, by, anyway
         _parts_round(d)                             # specs/076: a Board in parts is approved part by part
         return
     if r["kind"] == "camera" and points.rm_camera(d):
-        _scenes_round(d)                            # specs/076 R10: Camera scene by scene, in rounds
+        from filmcheck import rmcamera              # specs/076 R10: Camera scene by scene, in rounds
+        _round(d, rmcamera, "scene", by)
         return
     if r["kind"] == "actions" and points.rm_camera(d):
         from filmcheck import rmactions             # specs/076 R11: action by action, in rounds
-        its = rmactions.items(d)
-        waiting = [i["id"] for i in its if i["state"] == "waiting"]
-        if not any(i["state"] == "approved" for i in its):
-            raise StudioError("checks_not_passed", "approve an action first (Approve <action> on Actions)", 422)
-        if waiting:
-            raise StudioError("checks_not_passed", f"approve the actions sent for review first: {', '.join(waiting[:10])}", 422)
+        _round(d, rmactions, "action", by)
         return
     code, why = points.approve(d, r["kind"], base, "api" if source == "api" else source, by or r.get("owner") or "local", r["id"],
                                anyway=anyway and source == "ui")
