@@ -195,13 +195,13 @@ def _parts_round(d) -> None:
 
 
 def _round(d, mod, what: str, by=None) -> list:
-    """specs/076 R10/R11: a step reviewed in rounds (Camera scenes, Actions). "Approve <step>" closes the round: it needs
-    one item approved by the owner, then approves the other items sent in this round that are clean; an item with a
-    problem (a camera that does not do its words, an open note) keeps the round open and is named. Items of later
-    rounds (not drawn or not sent yet) are left alone. Returns the ids approved here."""
+    """specs/076 R10/R11: a step reviewed in rounds (Camera scenes, Actions). "Approve <step>" approves every item sent
+    in this round that is clean (the owner may also approve them one by one first); an item with a problem (a camera
+    that does not do its words, an open note) keeps the round open and is named. Items of later rounds (not drawn or
+    not sent yet) are left alone. Returns the ids approved here."""
     its = mod.items(d)
-    if not any(i["state"] == "approved" for i in its):
-        raise StudioError("checks_not_passed", f"approve a {what} first (Approve <{what}> on the page)", 422)
+    if not any(i["state"] in ("approved", "waiting") for i in its):
+        raise StudioError("checks_not_passed", f"no {what} was sent for review yet", 422)
     done, why = [], []
     for i in its:
         if i["state"] != "waiting":

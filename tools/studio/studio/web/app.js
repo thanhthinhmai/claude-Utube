@@ -1984,13 +1984,14 @@ function rmactBar(body) {
  * @param {HTMLElement} body @param {string} pt @param {string} what @param {{id: string, state: string}[]} its @param {number} nNotes */
 function rmRoundBar(body, pt, what, its, nNotes) {
   const rest = its.filter((x) => x.state === "waiting").map((x) => x.id);
-  const anyOk = its.some((x) => x.state === "approved");
-  approveBar(body, pt, nNotes ? "Open notes: send them to Claude first." : !anyOk ? `Approve one ${what} first; then this button approves the others sent for review.` : "");
+  const any = its.some((x) => x.state === "approved" || x.state === "waiting");
+  approveBar(body, pt, nNotes ? "Open notes: send them to Claude first." : !any ? `No ${what} was sent for review yet.` : "");
   const b = /** @type {HTMLButtonElement | null} */ (body.querySelector(".approve-bar #approve"));
   const why = /** @type {HTMLElement | null} */ (body.querySelector(".approve-bar #approve-why"));
   if (b && !b.disabled && rest.length) {
-    b.textContent = `Approve ${POINT_STEP[pt].toLowerCase()} (also ${rest.slice(0, 6).join(", ")}${rest.length > 6 ? ` and ${rest.length - 6} more` : ""})`;
-    if (why) why.textContent = `This also approves the ${what}s still waiting in this round. Later ${what}s come in their own round.`;
+    const all = !its.some((x) => x.state === "approved");
+    b.textContent = all ? `Approve all ${rest.length} ${what}s` : `Approve ${POINT_STEP[pt].toLowerCase()} (also ${rest.slice(0, 6).join(", ")}${rest.length > 6 ? ` and ${rest.length - 6} more` : ""})`;
+    if (why) why.textContent = `This approves every ${what} waiting in this round (${rest.slice(0, 8).join(", ")}${rest.length > 8 ? " …" : ""}); you can still approve them one by one. Later ${what}s come in their own round.`;
   }
 }
 /** Approve and "Send notes to Claude" for the Animatic. @param {HTMLElement} body */
