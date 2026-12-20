@@ -1,5 +1,8 @@
 {
-  "tag": {"name": "Reviews", "description": "Approval requests a job raises at its review points, and your decisions on them."},
+  "tag": {
+    "name": "Reviews",
+    "description": "Approval requests a job raises at its review points, and your decisions on them."
+  },
   "operations": {
     "GET /api/v1/reviews": {
       "summary": "List reviews",
@@ -14,6 +17,11 @@
     "POST /api/v1/reviews/{rid}/decision": {
       "summary": "Decide a review",
       "description": "Records a decision: `value` is `approve`, `revise` (needs a `note` of at least 3 characters), `accept_anyway` or `stop`. Approving a review point from the browser needs `base`, the fingerprint shown; `anyway` approves an animatic over the silence limit (browser only). 409 `already_decided` when it was decided before, 422 for a value the review does not allow or a missing note.",
+      "access": "member"
+    },
+    "POST /api/v1/reviews/{rid}/undo-reviewer": {
+      "summary": "Undo the reviewer agent's approval",
+      "description": "For a review point the reviewer agent approved: removes the step's approvals made by the reviewer (the step itself and its scenes, actions, parts or groups) and leaves the step's current content to the owner, who then reviews it. Only from the page (an API token answers 403). 409 `not_allowed` when the review was not approved by the reviewer (specs/077).",
       "access": "member"
     }
   }

@@ -218,6 +218,9 @@ Phim Remotion mà chủ xưởng muốn tự làm trên app (duyệt từng bư�
 - Đã duyệt nhân vật/bối cảnh ở phim nháp riêng: `remotion workflow on <phim> --from <phim nháp> --map Characters=cast,Sets=sets` (giữ duyệt khi hình khớp, khác thì chủ xưởng duyệt lại).
 - Việc chat chuyển sang app: `job adopt <việc>` in kế hoạch; chỉ thêm `--yes` khi chủ xưởng đồng ý. Sau đó `review wait` của chat dừng (mã 5): worker của app nhận "Send notes to Claude".
 
+## Agent duyệt (specs/077)
+Phim bật agent duyệt (`sh bin/studio reviewer on <phim>`, hoặc ô trên New film → Remotion) có các điểm duyệt do một lượt Claude Opus độc lập xem trước chủ xưởng. Claude làm phim vẫn gửi `review request` và kết thúc lượt như thường, và **không bao giờ** tự gọi agent duyệt hay tự duyệt thay nó. Khi agent gửi ghi chú, chúng được ghim với `by: reviewer` (chữ bắt đầu bằng "Reviewer:"). Trả lời từng ghi chú như ghi chú của chủ xưởng. Hỏi credit, miễn qc và câu hỏi vẫn là của chủ xưởng.
+
 ## Dáng đi nhìn thẳng (specs/068)
 Người đi trong phim Remotion (đi về phía máy, đi ngang mà mặt vẫn nhìn ra máy) dùng `frontWalk(t, {facing, speed, period, amp, stance})` của `'../../engine/walk'`: một chân bật ra thành chữ A, chân kia thẳng, rồi đổi bên; chân không bao giờ bắt chéo, không nhấc gối, khoảng 10 khung một bước, thân lắc nhẹ về chân trụ, tay giữ hành động riêng (không vung theo chân). Cộng `x` trả về vào vị trí người đi; dừng thì hạ `speed` về 0. Không tự viết bước chân bằng cách cộng cùng một góc vào cả hai chân (ra chữ X). `feetCrossed(pose)` kiểm từng khung. Đi nghiêng hẳn (`walkPose`, quay ngang) giữ như cũ. Dáng đứng: bọc chỗ vẽ người của phim bằng `standFront(pose)` (cùng tệp): chân thẳng, hai bàn chân cách nhau, mũi giày xoè ra, không khép chân hay chồng giày.
 

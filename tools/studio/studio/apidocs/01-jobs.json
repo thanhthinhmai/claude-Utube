@@ -72,6 +72,16 @@
       "description": "Sets which review points the film stops at (`on`: a list such as `script`, `cast`, `camera`, `voice`, `animatic`, `mix`). Answers the points now on. 409 `point_locked` when a point cannot change any more, for example one already passed or waiting for a decision.",
       "access": "member"
     },
+    "GET /api/v1/jobs/{job_id}/reviewer": {
+      "summary": "See the reviewer agent of a film job",
+      "description": "Whether the independent reviewer agent reviews this film's steps for the owner (`on`, `steps`, `from`: film, job or default), the rounds of notes it sent per step (at most 2, then the owner decides), steps the owner took back (`undone`) and its last verdicts (specs/077).",
+      "access": "member"
+    },
+    "PUT /api/v1/jobs/{job_id}/reviewer": {
+      "summary": "Turn the reviewer agent on or off for a film job",
+      "description": "`on` true or false and optionally `steps` (script, cast, camera, design, voice, animatic, actions, board, video, shots, mix, publish; default all). Written in the film's film.json. The reviewer never answers questions, never spends credits and never excepts a check: those stay with the owner.",
+      "access": "member"
+    },
     "POST /api/v1/jobs/{job_id}/stop": {
       "summary": "Stop a job",
       "description": "Stops the job and marks it `stopped` with the error \"Stopped by the customer\", then answers the job. Members can stop their own jobs; the owner can stop anyone's. Another member's job answers 404.",

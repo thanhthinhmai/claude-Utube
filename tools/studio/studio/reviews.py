@@ -17,7 +17,7 @@ POINT_KINDS = ("script", "cast", "camera", "design", "board", "voice", "animatic
                "publish")   # review points (specs/026, 034, 035, 039, 076)
 VALUES = {"approve", "revise", "accept_anyway", "stop"}
 LABEL = {"approve": "Approve", "revise": "Request changes", "accept_anyway": "Accept anyway", "stop": "Stop"}   # = DECISION in web/app.js
-SOURCES = {"ui", "chat", "api"}
+SOURCES = {"ui", "chat", "api", "reviewer"}   # reviewer: the reviewer agent (specs/077)
 ID = re.compile(r"^r-\d{8}-\d{6}-[0-9a-f]{4}$")
 RESUME_AFTER = 60       # decided, but nobody waited for this long → the job waits to be resumed
 MAX_SUMMARY = 200_000
@@ -194,7 +194,7 @@ def _parts_round(d) -> None:
         raise StudioError("checks_not_passed", f"approve the parts sent for review first: {', '.join(waiting)}", 422)
 
 
-def _round(d, mod, what: str, by=None) -> list:
+def _round(d, mod, what: str, by=None, source: str = "ui") -> list:
     """specs/076 R10/R11: a step reviewed in rounds (Camera scenes, Actions). "Approve <step>" approves every item sent
     in this round that is clean (the owner may also approve them one by one first); an item with a problem (a camera
     that does not do its words, an open note) keeps the round open and is named. Items of later rounds (not drawn or
@@ -206,7 +206,7 @@ def _round(d, mod, what: str, by=None) -> list:
     for i in its:
         if i["state"] != "waiting":
             continue
-        code, w = mod.approve(d, i["id"], None, "ui", by or "owner")
+        code, w = mod.approve(d, i["id"], None, source, by or "owner")
         if code:
             why.append(f"{i['id']}: {(w or ['cannot be approved'])[0]}")
         else:
@@ -228,15 +228,18 @@ def point_decision(r: dict, value: str, note: str, source: str, base, by, anyway
         points.reject(d, r["kind"], note, by or r.get("owner") or "local")
         return
     if r["kind"] == "board" and points.is_workflow(d):
+        if source == "reviewer":                    # specs/077: the reviewer approves the clean parts it looked at
+            from filmcheck import boardparts
+            boardparts.approve_clean(d, "reviewer", by or "reviewer")
         _parts_round(d)                             # specs/076: a Board in parts is approved part by part
         return
     if r["kind"] == "camera" and points.rm_camera(d):
         from filmcheck import rmcamera              # specs/076 R10: Camera scene by scene, in rounds
-        _round(d, rmcamera, "scene", by)
+        _round(d, rmcamera, "scene", by, "reviewer" if source == "reviewer" else "ui")
         return
     if r["kind"] == "actions" and points.rm_camera(d):
         from filmcheck import rmactions             # specs/076 R11: action by action, in rounds
-        _round(d, rmactions, "action", by)
+        _round(d, rmactions, "action", by, "reviewer" if source == "reviewer" else "ui")
         return
     code, why = points.approve(d, r["kind"], base, "api" if source == "api" else source, by or r.get("owner") or "local", r["id"],
                                anyway=anyway and source == "ui")
@@ -302,7 +305,15 @@ def decide(rid: str, value: str, note: str = None, source: str = "ui", base: str
     d = {"value": value, "note": note, "source": source, "at": store.now_iso()}
     if not store.doc_create("decision", rid, {**d, "owner": r.get("owner", "local")}):
         raise StudioError("already_decided", "yêu cầu này đã được duyệt", 409)
-    where = "UI" if source == "ui" else "chat"
+    where = {"ui": "UI", "reviewer": "the reviewer"}.get(source, "chat")
+    if r["kind"] in POINT_KINDS and source != "reviewer":     # specs/077: the owner decided, the reviewer's rounds restart
+        try:
+            from filmcheck import reviewerset
+            fd = film_folder(jobs.load(r["job_id"]))
+            if fd is not None:
+                reviewerset.reset_rounds(fd, r["kind"])
+        except Exception:   # noqa: BLE001 - the reviewer's book never blocks a decision
+            pass
     jobs.log(r["job_id"], f"{KINDS[r['kind']].capitalize()}: {LABEL[value]} (via {where})" + (f": {note[:200]}" if note else ""))
     return d
 
