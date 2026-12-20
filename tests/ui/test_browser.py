@@ -47,7 +47,9 @@ class Browser(unittest.TestCase):
             self.assertFalse(got["camOneWaiting"]["disabled"])            # K02 sent: the button approves it too
             self.assertIn("K02", got["camOneWaiting"]["label"])
             self.assertNotIn("K06", got["camOneWaiting"]["label"])
-            self.assertTrue(got["camNoneApproved"]["disabled"])           # nothing approved by the owner yet
+            self.assertTrue(got["camNoneApproved"]["disabled"])           # nothing sent for review yet
+            self.assertFalse(got["camAllWaiting"]["disabled"])            # approve all at once, none approved before
+            self.assertIn("Approve all 2", got["camAllWaiting"]["label"])
             self.assertFalse(got["actApproved"]["disabled"], got)
             self.assertIn("ngồi", got["actWaiting"]["label"])
             self.assertEqual(got["errors"], [])

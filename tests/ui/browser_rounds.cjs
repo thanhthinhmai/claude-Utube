@@ -31,6 +31,7 @@ const [base] = process.argv.slice(2);
       camOneApproved: cam([{ id: "K01", state: "approved" }]),
       camOneWaiting: cam([{ id: "K01", state: "approved" }, { id: "K02", state: "waiting" }]),
       camNoneApproved: cam([{ id: "K01", state: "ready" }]),
+      camAllWaiting: cam([{ id: "K01", state: "waiting" }, { id: "K02", state: "waiting" }]),
       actApproved: act([{ id: "coin", label: "tung xu", state: "approved" }, { id: "walk", label: "đi", state: "not_reached" }]),
       actWaiting: act([{ id: "coin", label: "tung xu", state: "approved" }, { id: "sit", label: "ngồi", state: "waiting" }]),
     };

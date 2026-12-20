@@ -114,8 +114,6 @@ class Actions(unittest.TestCase):
             p.write_text(json.dumps(doc))
             rmactions.build(d, ["coin-flip", "sit"], draw=fake_draw, clip=lambda *_: False, say=quiet)
             rmactions.send(d, ["coin-flip", "sit"])
-            with self.assertRaises(StudioError):                       # nothing approved by the owner yet
-                reviews._round(d, rmactions, "action")
             rmactions.approve(d, "coin-flip")
             rmactions.note_add(d, "sit", "slower", 10, 10, frame=1)
             with self.assertRaises(StudioError) as e:                  # an open note keeps the round open
@@ -125,6 +123,16 @@ class Actions(unittest.TestCase):
                 rmactions.note_remove(d, n["id"])
             self.assertEqual(reviews._round(d, rmactions, "action"), ["sit"])
             self.assertEqual(rmactions.state(d, "walk"), "not_reached")  # a later round is left alone
+
+    def test_round_approve_all_at_once(self):                     # nothing approved one by one before
+        sys.path.insert(0, str(ROOT / "tools" / "studio"))
+        from studio import reviews
+        with tempfile.TemporaryDirectory() as t:
+            d = act_film(Path(t))
+            rmactions.build(d, draw=fake_draw, clip=lambda *_: False, say=quiet)
+            rmactions.send(d)
+            self.assertEqual(reviews._round(d, rmactions, "action"), ["coin-flip"])
+            self.assertEqual(rmactions.state(d, "coin-flip"), "approved")
 
     def test_v2_step_is_built(self):
         with tempfile.TemporaryDirectory() as t:
