@@ -83,7 +83,7 @@ class Point(Film):
 
     def test_page_film_skips(self):
         d = ts.make_film(self.root, name="pg", page=True)
-        self.assertEqual(points.skip_reason(d, "board"), "not an After Effects film")
+        self.assertEqual(points.skip_reason(d, "board"), "not an After Effects or Remotion film")
 
 
 class Build(Film):
@@ -199,6 +199,23 @@ class Check(Film):
         with self.assertRaises(board.BoardError) as e:
             board.note_add(self.d, "S2", "x", 1, 1, b="0000")
         self.assertEqual(e.exception.exit_code(), 4)
+
+    def test_note_pictures(self):
+        """specs/075: a picture pasted into a Board note is stored under a server name and kept on the note."""
+        png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+        name = board.save_image(self.d, png)
+        self.assertRegex(name, r"^img-[0-9a-f]{12}\.png$")
+        self.assertTrue((self.d / board.IMG_DIR / name).is_file())
+        n = board.note_add(self.d, "S1", "", 10, 10, images=[name])
+        self.assertEqual(n["images"], [name])
+        self.assertEqual(n["text"], "(see the picture)")
+        for bad in (["img-000000000000.png"], ["../notes.json"], [name, name]):
+            with self.assertRaises(board.BoardError):
+                board.note_add(self.d, "S1", "x", 1, 1, images=bad)
+        with self.assertRaises(board.BoardError):
+            board.save_image(self.d, b"not a picture")
+        plain = board.note_add(self.d, "S1", "no picture", 1, 1)
+        self.assertNotIn("images", plain)
 
 
 class Rules(unittest.TestCase):

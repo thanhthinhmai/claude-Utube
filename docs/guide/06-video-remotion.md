@@ -40,8 +40,18 @@ films/<phim>/
 | `sh bin/studio remotion holds <phim>` | Tìm shot đứng yên quá 3 s |
 | `sh bin/studio remotion wi <phim> <bước>` | Các bước What If: `voice`, `plan`, `stills`, `board`, `music`, `sfx`, `mixcheck`, `motiongrid` |
 | `sh bin/studio remotion template save <phim> <tên>` | Lưu phim làm template |
+| `sh bin/studio remotion acting <phim> --shots S1-S60` | Xem diễn xuất bằng chuyển động thật: video mẫu \| phim có tiếng, sách lật quanh mỗi hành động, số lần đổi miệng/mặt/tư thế mỗi giây so với mẫu |
 
 **Dựng ít nhất có thể.** `render` tự giữ những shot không đổi và chỉ vẽ lại shot đã sửa. Khi kiểm bản nháp: gom mọi chỗ cần sửa vào **một** lần `fix`, rồi mới `render` bản cuối. Mỗi lần dựng lại cả tập 9 phút mất khoảng 30 phút trên GPU.
+
+## Diễn xuất (acting v2)
+
+Phim có dòng `withActing(…)` trong `episode/index.tsx` (phim mới của `remotion new` bật sẵn) thì nhân vật tự diễn mà không phải viết lại shot:
+- miệng mấp máy theo lời (người nói lấy từ `episode.json → speak`; câu kể không đánh dấu thì nhân vật chính mấp máy, như video mẫu);
+- chớp mắt, liếc mắt, lông mày nhướn ở từ nhấn, đổi nét mặt mượt qua 3 khung;
+- thở, dồn trọng tâm, gật đầu khi nói; hành động có `who` trong `keys` thì có lấy đà, quá đà, lắng.
+
+Kiểm bằng chuyển động thật, không chỉ ảnh tĩnh: sau bản nháp chạy `sh bin/studio remotion acting <phim> --shots <phần>`, xem `out/acting/sbs.mp4` và các ảnh sách lật, sửa shot bị đánh dấu rồi mới ra bản cuối. Xoá dòng `withActing` thì nhân vật vẽ y như trước.
 
 ## Template
 
@@ -98,6 +108,8 @@ Tập What If đi theo template 8 bước. Tri thức nằm ở `tools/remotion/
 4. **Storyboard**: viết `shots.tsx`, dựng ảnh khung chính (`wi stills`, `wi board`).
 5. **Tự soi**: chấm thật thà từng shot theo 11 điểm (đọc được, cỡ, ánh sáng, nổi khối, chiều sâu, đầy khung, phối cảnh, diễn, liền mạch, chữ, của mình). Chưa đạt thì `render` từ chối.
 6. **Animate**: chuyển động từ tư thế khoá, có lấy đà, giữ nhịp, quán tính. Máy quay êm: đẩy chậm tối đa khoảng 8–15 %, trôi nhẹ; chuyển động chính đến từ hành động trong khung, không từ máy rung.
+6b. **Board: duyệt ảnh lật trước video**: mỗi shot một dải 5 khung (đầu → cuối shot), vẽ trên GPU trong vài phút cho 60 shot thay vì ~20 phút dựng video. Claude soi 15 mục (11 điểm trên và 4 điểm vật lý: người chạm mặt đỡ, đồ vật chỉ động khi có tay tác động, làm việc đúng cách thật, đồ đạc đúng chỗ) rồi gửi lên app ở mục **Board**. Bạn bấm lên dải ảnh để ghim ghi chú, bấm "Send notes to Claude": Claude sửa đúng các shot đó và vẽ lại ảnh lật, không dựng video. Duyệt xong thì mới `render`/`fix` được. Lệnh: `sh bin/studio board build <phim> [--chapter C01]`, `board status <phim>`.
+   - **Phim dài làm từng đoạn: duyệt theo phần.** Board chia thành các phần (P1, P2… hoặc theo chương). Mỗi phần là một nhóm có trạng thái riêng (✓ đã duyệt, ↻ đổi sau khi duyệt, • chưa gửi) và một nút "Approve P1" riêng. Duyệt P1 xong là Claude dựng được video của P1, trong khi P2 vẫn đang vẽ. Sửa P2 không làm P1 phải duyệt lại. Xem bằng lệnh `sh bin/studio board parts <phim>`.
 7. **Sound**: mỗi hành động thấy được một tiếng, có nền, có nhạc theo tâm trạng. **Dừng hỏi credit** trước khi tạo tiếng và nhạc.
 8. **Master và giao**: −14 LUFS, đỉnh dưới −1 dBTP, `qc`, gói đăng, đưa lên app.
 

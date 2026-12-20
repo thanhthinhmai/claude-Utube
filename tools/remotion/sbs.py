@@ -46,7 +46,8 @@ def label(path: Path, left: str, left2: str, right: str, right2: str) -> None:
     img.save(path)
 
 
-def sbs(doc: dict, out: Path = None, video: Path = None) -> Path:
+def sbs(doc: dict, out: Path = None, video: Path = None, shots=None) -> Path:
+    """shots: only these film shots, in film order (specs/072 acting review); default all."""
     d = Path(doc["dir"])
     fol = FW.block(d)
     video = Path(video) if video else (F.final(doc) if F.final(doc).is_file() else F.raw(doc))
@@ -60,8 +61,11 @@ def sbs(doc: dict, out: Path = None, video: Path = None) -> Path:
         cmp_ = {r["id"]: r for r in json.loads((F.out_dir(doc) / "compare.json").read_text(encoding="utf-8"))["shots"]}
     except (OSError, ValueError, KeyError, TypeError):
         pass
+    segs = [g for g in tl["segments"] if not shots or g["shot"] in set(shots)]
+    if not segs:
+        raise FW.FollowError("no shot of the film in the asked range", 2)
     vids, shots_of = {}, {}
-    for seg in tl["segments"]:
+    for seg in segs:
         ent = fol["shots"].get(seg["shot"]) or {}
         if ent.get("ref"):
             v, _ = refdata.parse_ref(ent["ref"])
@@ -70,7 +74,7 @@ def sbs(doc: dict, out: Path = None, video: Path = None) -> Path:
                 shots_of[v] = refdata.shots(fol["set"], v)
     parts = []
     with tempfile.TemporaryDirectory(prefix="sbs-") as td:
-        for i, seg in enumerate(tl["segments"]):
+        for i, seg in enumerate(segs):
             sid, n = seg["shot"], seg["b"] - seg["a"]
             ent = fol["shots"].get(sid) or {}
             c = cmp_.get(sid) or {}

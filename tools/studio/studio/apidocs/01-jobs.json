@@ -27,6 +27,11 @@
       "description": "Serves one file from the film job's folder by its relative `path` (paths outside the folder are refused). Sent with `Cache-Control: no-cache`; 404 when the job is not a film job, has no folder yet, or the file is missing.",
       "access": "member"
     },
+    "POST /api/v1/jobs/{job_id}/board/notes/images": {
+      "summary": "Add a picture to a Board note",
+      "description": "Stores one picture (PNG, JPEG or WebP, up to 10 MB, multipart field `file`) for a note being pinned on the Board, in the film's `board/note-images/`. Answers the server-made `file` name to pass in `images` of the `board-note-add` action (up to 4 per note). 404 when the job has no film folder, 413 too large, 415 not a picture.",
+      "access": "member"
+    },
     "GET /api/v1/jobs/{job_id}/camera-ref/{path}": {
       "summary": "Get a camera option's reference frame",
       "description": "Serves a reference frame shown with a camera option at the Camera review point. Only files inside the style's or reference set's camera library are served; anything else, or a job without a film folder, answers 404.",

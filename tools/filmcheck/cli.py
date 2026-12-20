@@ -1724,6 +1724,21 @@ def cmd_point_approve(a) -> int:
     if getattr(a, "anyway", False) and os.environ.get("STUDIO_JOB"):     # specs/035 FR-010: never Claude inside a job
         print(f"✗ {a.point}: only the owner can approve anyway, on the job page", file=sys.stderr)
         return 1
+    if getattr(a, "part", None):                                         # specs/075: one part of the Board
+        from filmcheck import board, boardparts
+        if a.point != "board":
+            print("✗ --part goes with the board point", file=sys.stderr)
+            return 2
+        try:
+            code, why = boardparts.approve(d, a.part, a.base, a.source, a.by)
+        except board.BoardError as e:
+            print(f"✗ board: {e.message}", file=sys.stderr)
+            return 2
+        for w in why:
+            print(f"✗ board {a.part}: {w}", file=sys.stderr)
+        if not code:
+            print(f"✓ board part {a.part} approved ({a.source})")
+        return code
     try:
         code, why = points.approve(d, a.point, a.base, a.source, a.by, a.review, anyway=getattr(a, "anyway", False))
     except points.PointError as e:
@@ -2442,6 +2457,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--by", default="local")
     s.add_argument("--review", default=None)
     s.add_argument("--anyway", action="store_true", help="animatic: approve with more silence than the limit (owner only)")
+    s.add_argument("--part", help="board: approve one part of a film in parts (specs/075)")
     s.add_argument("--json", action="store_true")
     s = pt.add_parser("gate")
     s.add_argument("film")

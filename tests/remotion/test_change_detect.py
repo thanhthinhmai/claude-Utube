@@ -72,6 +72,29 @@ class Helpers(unittest.TestCase):
         self.edit("width={10}", "width={12}")
         self.assertEqual(self.changed(hs), ["S1", "S3"])
 
+    def test_shot_table_does_not_tie_shots_together(self):
+        """coin-flip 2026-12-17: shots written in a helper file and a per-shot table (FOLLOW) that names every shot id:
+        editing one shot must change that shot only, not every shot reaching the table."""
+        (self.d / "episode" / "k01.tsx").write_text(
+            "import React from 'react';\n"
+            "export const FOLLOW = { S1: { z: 1 }, S2: { z: 2 }, S3: { z: 3 } };\n"
+            "export const shot = (k: string, f: any) => () => <g data-z={(FOLLOW as any)[k]?.z}>{f()}</g>;\n"
+            "export const K1 = shot('S1', () => <rect width={1} />);\n"
+            "export const K2 = shot('S2', () => <rect width={2} />);\n"
+            "export const S3 = shot('S3', () => <rect width={3} />);\n")
+        p = self.d / "episode" / "shots.tsx"
+        p.write_text("import React from 'react';\nimport { K1, K2, S3 as T3 } from './k01';\n"
+                     "export const S1 = K1;\nexport const S2 = K2;\nexport const S3 = T3;\n")
+        tiers._FP_CACHE.clear()
+        hs = F.shot_hashes(self.doc())
+        k = self.d / "episode" / "k01.tsx"
+        k.write_text(k.read_text().replace("<rect width={3} />", "<rect width={30} />"))
+        tiers._FP_CACHE.clear()
+        self.assertEqual(self.changed(hs), ["S3"])
+        k.write_text(k.read_text().replace("S2: { z: 2 }", "S2: { z: 5 }"))
+        tiers._FP_CACHE.clear()
+        self.assertEqual(self.changed(hs), ["S1", "S2", "S3"])     # the table itself changed: every shot using it
+
     def test_wide_edit(self):
         hs = F.shot_hashes(self.doc())
         self.edit("() => <g />;", "() => <g id=\"w\" />;")

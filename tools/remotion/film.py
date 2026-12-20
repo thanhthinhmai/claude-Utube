@@ -117,11 +117,11 @@ def marks(doc: dict) -> list:
     return [[round(s["a"] / fps, 4), round(s["b"] / fps, 4), "", s["shot"]] for s in doc["timeline"]["segments"]]
 
 
-def _hash_files(files) -> str:
+def _hash_files(files, strip_acting: bool = False, strip_build: bool = False) -> str:
     h = hashlib.sha256()
     for f in sorted(files):
         h.update(str(f.name).encode())
-        h.update(f.read_bytes())
+        h.update(_kit_bytes(f, strip_acting, strip_build) if (strip_acting or strip_build) and f == RIG else f.read_bytes())
     return h.hexdigest()[:16]
 
 
@@ -160,6 +160,48 @@ def uses_follow(doc: dict) -> bool:
                                for f in ep.iterdir() if f.is_file() and f.suffix in (".ts", ".tsx"))
 
 
+ACTING = {KIT / "acting.tsx", KIT / "actface.ts", KIT / "actctx.ts"}   # specs/072: counted only for films importing it
+RIG = KIT / "rig.tsx"
+_USES_ACTING = re.compile(r"""from\s+['"][./]*engine/acting['"]""")
+_ACT_BLOCK = re.compile(r"(?ms)^[ \t]*// act:begin\n.*?^[ \t]*// act:end\n")
+
+
+def uses_acting(doc: dict) -> bool:
+    return _imports(doc, _USES_ACTING)
+
+
+def _kit_bytes(f: Path, act: bool = True, build: bool = True) -> bytes:
+    """rig.tsx without its specs/072 acting lines (`// act:begin` … `// act:end` blocks and lines ending in `// act`)
+    and/or its specs/074 build lines (ending in `// build` or `{/* build */}`): without an acting context, or with a
+    look using no build, top or bald head, those lines change nothing drawn, so such films keep their old kit hash."""
+    s = f.read_text(encoding="utf-8")
+    if act:
+        s = _ACT_BLOCK.sub("", s)
+    keep = []
+    for l in s.splitlines(True):
+        e = l.rstrip("\n").rstrip()
+        if (act and e.endswith("// act")) or (build and (e.endswith("// build") or e.endswith("{/* build */}"))):
+            continue
+        keep.append(l)
+    return "".join(keep).encode("utf-8")
+
+
+BUILD = KIT / "build.tsx"                               # specs/074: counted only for films using a build/top/bald look
+_USES_BUILD = re.compile(r"""from\s+['"][./]*engine/build['"]|\b(?:build|top)\s*:\s*['"](?:adult|elder|kid|hoodie|sweater|cardigan|dress)['"]|\bbald\s*:\s*true""")
+
+
+def uses_build(doc: dict) -> bool:
+    return _imports(doc, _USES_BUILD)
+
+
+def _strip(doc) -> bool:
+    return doc is not None and not uses_acting(doc)
+
+
+def _strip_build(doc) -> bool:
+    return doc is not None and not uses_build(doc)
+
+
 def kit_files(doc: dict = None) -> list:
     """The kit files a film's pictures depend on: all of kit/, but kit/cam/ only when the film imports it (so adding
     the 3D camera does not change old films' kit hash and force full re-renders). Without a film: all files."""
@@ -170,11 +212,15 @@ def kit_files(doc: dict = None) -> list:
         files = [f for f in files if f != FOLLOW]
     if doc is not None and not uses_walk(doc):
         files = [f for f in files if f != WALK]
+    if _strip(doc):
+        files = [f for f in files if f not in ACTING]
+    if _strip_build(doc):
+        files = [f for f in files if f != BUILD]
     return files
 
 
 def kit_hashes(doc: dict = None) -> dict:
-    return {str(f.relative_to(KIT)): _hash_files([f]) for f in kit_files(doc)}
+    return {str(f.relative_to(KIT)): _hash_files([f], _strip(doc), _strip_build(doc)) for f in kit_files(doc)}
 
 
 CORE_CODE = ("shots.tsx", "index.tsx", "parts.tsx")      # parts/index: shared; shots: one block per shot
@@ -189,7 +235,7 @@ def code_files(doc: dict) -> list:
 def hashes(doc: dict) -> dict:
     ep = doc["dir"] / "episode"
     data = [ep / f for f in FILM_FILES if f.endswith(".json") and (ep / f).is_file()]
-    return {"kit_hash": _hash_files(kit_files(doc)), "film_hash": _hash_files(code_files(doc) + data)}
+    return {"kit_hash": _hash_files(kit_files(doc), _strip(doc), _strip_build(doc)), "film_hash": _hash_files(code_files(doc) + data)}
 
 
 _TOP = re.compile(r"^[A-Za-z@]", re.M)
@@ -213,14 +259,17 @@ def _split_top(src: str) -> tuple:
     return decls, other
 
 
+_SHOT_ID = re.compile(r"S[0-9]{1,3}[a-z]?")
 _COMMENTS = re.compile(r"/\*.*?\*/|^[ \t]*//[^\n]*", re.S | re.M)
+_TOKEN = re.compile(r"[\w$]+")
 
 
 def _words(text: str, names) -> set:
     """Declared names used in a block; whole-line // comments and /* */ comments do not count (a section header
     such as `// kind: macro inserts` would tie every shot of the declaration above it to `macro`)."""
     text = _COMMENTS.sub("", text)
-    return {n for n in names if re.search(r"(?<![\w$])" + re.escape(n) + r"(?![\w$])", text)}
+    # a name is used when it is a whole run of [\w$] (same as searching it between non-[\w$] edges, one pass)
+    return set(_TOKEN.findall(text)) & set(names)
 
 
 def helpers(doc: dict) -> dict:
@@ -238,7 +287,10 @@ def helpers(doc: dict) -> dict:
             blocks[name] = blocks.get(name, "") + text
     names = sorted(blocks)
     shared.append("names " + " ".join(names))
-    deps = {n: _words(t, names) - {n} for n, t in blocks.items()}
+    # a shot's id named inside a non-shot declaration (FOLLOW's per-shot table, a list of shots) is data, not a use:
+    # following it made every shot reach every other shot (coin-flip: editing S20 made S1 "changed")
+    ids = {n for n in names if _SHOT_ID.fullmatch(n)}
+    deps = {n: _words(t, names) - {n} - (set() if n in ids else ids) for n, t in blocks.items()}
     return {"decls": {n: hashlib.sha256(t.encode()).hexdigest()[:12] for n, t in blocks.items()},
             "deps": deps, "shared": "\n".join(shared)}
 

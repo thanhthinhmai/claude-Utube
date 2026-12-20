@@ -26,6 +26,37 @@ ITEMS = {
     "little_text":     ("remind", True,  "little text on screen"),
 }
 BLOCK = tuple(k for k, v in ITEMS.items() if v[0] == "block")
+
+# specs/073: a Remotion film's Board checks its flipbooks with the 11 What If points (tools/remotion/refs/look.md) and
+# four physical-sense points; the 11 are written through to selfcheck.json so the render gate keeps one source.
+RM_ITEMS = {
+    "read":        ("remind", False, "the idea reads in one second"),
+    "sizes":       ("remind", False, "the size and angle change from the shot before"),
+    "light":       ("remind", False, "the light comes from a source you can see or guess"),
+    "pop":         ("remind", False, "the subject pops from the background"),
+    "depth":       ("remind", False, "there is depth: foreground, middle, background"),
+    "full":        ("block",  False, "the frame is full: no empty edge, nothing cut wrongly"),
+    "perspective": ("block",  False, "one horizon for floor, furniture and people"),
+    "acting":      ("block",  False, "the body and face act the line, and move across the flipbook"),
+    "continuity":  ("block",  False, "continuity with the shots before and after (side, direction, props, clothes)"),
+    "text":        ("remind", False, "little text on screen, readable"),
+    "ours":        ("block",  False, "our characters and our world, not another look"),
+    "contact":     ("block",  False, "who sits, stands or leans touches what holds them (seat, bed, floor), no floating"),
+    "cause":       ("block",  False, "an object moves only when a hand, a body or a force moves it (a coin is tossed by a hand)"),
+    "task":        ("block",  False, "work is done the real way (washing in the sink, scrubbing, writing, flipping)"),
+    "place":       ("block",  False, "furniture and fixtures are where they belong (sink in the counter, dishes in the sink)"),
+}
+RM_WHATIF = ("read", "sizes", "light", "pop", "depth", "full", "perspective", "acting", "continuity", "text", "ours")
+
+
+def items_for(engine: str = "ae", path: Path = None) -> dict:
+    """The check items of a Board: AE key frames or Remotion flipbooks."""
+    return dict(RM_ITEMS) if engine == "remotion" else all_items(path)
+
+
+def base_items(engine: str = "ae") -> dict:
+    """The items every shot must have (without the reminder traps)."""
+    return RM_ITEMS if engine == "remotion" else ITEMS
 TEXT_LAYERS_MAX = 2                      # more text layers than this in one shot is a reminder
 OBJECTS_MIN = 20                         # FR-014: a wide Blender shot has at least 20 things
 FG_BLUR_RANGE = (0.20, 0.50)             # US3: about one shot in three has a blurred foreground
@@ -57,10 +88,11 @@ def all_items(path: Path = None) -> dict:
     return {**ITEMS, **traps(path)}
 
 
-def level(item: str, path: Path = None) -> str:
-    it = all_items(path).get(item)
+def level(item: str, path: Path = None, engine: str = "ae") -> str:
+    it = items_for(engine, path).get(item)
     if not it:
-        raise BoardCheckError("bad_item", f"unknown item \"{item}\" (one of {', '.join(ITEMS)} or trap:<slug>)")
+        names = ", ".join(base_items(engine)) + ("" if engine == "remotion" else " or trap:<slug>")
+        raise BoardCheckError("bad_item", f"unknown item \"{item}\" (one of {names})")
     return it[0]
 
 

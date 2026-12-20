@@ -1104,8 +1104,32 @@ def board_note_add(d: Path, a: dict) -> dict:
     """A pin on one shot's Board still: shot, x, y (%), text."""
     from filmcheck import board
     shot = _cam_shot(a, "board-note-add")
-    n = _board_call(board.note_add, d, shot, _note_text(a), _num(a, "x"), _num(a, "y"), by=a.get("by") or "owner")
+    imgs = a.get("images") or []
+    if isinstance(imgs, str):                          # the action queue sends a list as "a,b"
+        imgs = [x.strip() for x in imgs.split(",") if x.strip()]
+    if not isinstance(imgs, list) or not all(isinstance(i, str) for i in imgs):
+        raise EditError("board-note-add: images must be a list of picture names")
+    text = _note_text(a)
+    if text is None and imgs:
+        text = ""
+    n = _board_call(board.note_add, d, shot, text, _num(a, "x"), _num(a, "y"), by=a.get("by") or "owner", images=imgs)
     return {"ok": True, "ref": n["id"], "new": n["text"], "files": ["board/notes.json"], "no_stale": True}
+
+
+@op("board-part-approve", "board", _board_notes_base)
+def board_part_approve(d: Path, a: dict) -> dict:
+    """specs/075: the owner approves one part of a film in parts; part_base = the part's fingerprint shown."""
+    from filmcheck import board, boardparts
+    pid = str(a.get("part") or "").strip()
+    if not pid:
+        raise EditError("board-part-approve: part=<id>")
+    try:
+        code, why = boardparts.approve(d, pid, a.get("part_base") or None, "ui", a.get("by") or "owner")
+    except board.BoardError as e:
+        raise EditError(e.message) from None
+    if code:
+        return {"ok": False, "ref": pid, "error": "; ".join(why[:3]), "files": [], "no_stale": True}
+    return {"ok": True, "ref": pid, "new": "approved", "files": ["checks.json"], "no_stale": True}
 
 
 @op("board-note-remove", "board", _board_notes_base)

@@ -17,12 +17,12 @@ ALLOWED = re.compile(r"^(SCRIPT\.md|SOURCES\.md|lines\.json|checks\.json|CHECKS\
                      r"|scenes\.json|mix\.json|publish/pack\.json|publish/thumbnail-[123]\.(png|jpg)"
                      r"|cast/sheets/[a-z0-9-]{1,32}(\.prev)?/([a-z0-9-]{1,40}\.jpg|walk\.mp4|sheet\.json)"
                      r"|cast/voices/[a-z0-9-]{1,32}/[123]\.wav"
-                     r"|animatic/(draft(\.prev)?\.mp4|clips/S\d{1,4}\.mp4|frames/S\d{1,4}\.jpg)|camera/stills/S\d{1,4}-o[1-9]\.jpg|board/S\d{1,4}\.jpg)$")   # 039: camera stills   # 035: the animatic   # 036: voice samples of a character   # 034: cast sheets       # 026: scene table, mix settings, publish pack
+                     r"|animatic/(draft(\.prev)?\.mp4|clips/S\d{1,4}\.mp4|frames/S\d{1,4}\.jpg)|camera/stills/S\d{1,4}-o[1-9]\.jpg|board/S\d{1,4}\.jpg|board/clips/S\d{1,4}\.mp4|board/note-images/img-[0-9a-f]{12}\.(png|jpg|webp))$")   # 039: camera stills   # 035: the animatic   # 036: voice samples of a character   # 034: cast sheets       # 026: scene table, mix settings, publish pack
 # Never listed nor served, even if the allow list grows (specs/029 contracts/files.md): shot notes' pictures, the
 # small-picture cache, the previous video and its shot marks
 EXCLUDED = re.compile(r"^(shot-notes/|\.shots/|shots\.prev\.json$|[^/]*\.prev\.mp4$)")
 TYPES = {".md": "text/markdown; charset=utf-8", ".json": "application/json", ".wav": "audio/wav", ".jpg": "image/jpeg",
-         ".png": "image/png", ".mp4": "video/mp4"}
+         ".png": "image/png", ".mp4": "video/mp4", ".webp": "image/webp"}
 SHOT = re.compile(r"^S\d{2,4}\.jpg$")
 EXTRA = re.compile(r"^S\d{2,4}~.+\.jpg$")
 SHEET = re.compile(r"^sheet-(\d+)\.jpg$")
@@ -288,9 +288,9 @@ def summary(job: dict) -> dict:
     except Exception:                              # noqa: BLE001 — a broken options.json shows on the Camera panel
         pass
     try:                                           # specs/045: an AE film's Board, after Camera (or Cast), before Voice
-        from filmcheck import cast
+        from filmcheck import cast, points as _pts     # specs/073: a Remotion film's Board too
         b = d / "board"
-        if cast.is_ae(d) and (b / "checks.json").is_file():
+        if (cast.is_ae(d) or _pts.is_remotion(d)) and (b / "checks.json").is_file():
             import hashlib
             from filmcheck import board
             h = hashlib.sha256()
@@ -299,7 +299,8 @@ def summary(job: dict) -> dict:
             bs = board.summary(d)
             st["board"] = "running" if "Board" in running_steps else "done" if bs["state"] in ("clean", "sent") else "waiting"
             keys = [k for k, _ in order]
-            at = keys.index("camera") + 1 if "camera" in keys else keys.index("cast") + 1 if "cast" in keys else keys.index("voice")
+            at = (keys.index("camera") + 1 if "camera" in keys else keys.index("cast") + 1 if "cast" in keys
+                  else keys.index("voice") if "voice" in keys else 0)
             order.insert(at, ("board", "Board"))
             sections["board"] = {"version": h.hexdigest()[:16], "shots": len(bs["shots"])}
     except Exception:                              # noqa: BLE001 — a broken checks.json shows on the Board panel

@@ -20,6 +20,7 @@ Gốc: `http://127.0.0.1:<port>/api/v1`. Tài liệu máy đọc được: `GET 
 | `GET /jobs/{id}/camera-ref/{path}` | một khung a/b của shot mẫu cho trang Camera, chỉ trong thư viện máy quay mà phương án lấy từ đó (`my-styles/<style>/camera/…` hoặc `references/<set>/profile/<vid>/camera/…`, `.jpg`/`.png`); ảnh thử `camera/stills/S#-o<n>.jpg` đi qua `/jobs/{id}/files/` (specs/039) | `404` |
 | `GET /jobs/{id}/angles` | storyboard góc máy: `{scenes: [{id, set, map, board, shots: [{shot, view, side, size, height, framing, still, bad_cut, issues}]}], map_missing, warnings}`; phim không có `blocking.json` → `{scenes: [], map_missing: true}`; vẽ lại board khi `blocking.json`/`film.json`/`timing.json` mới hơn (specs/043) | `409 bad_blocking` · `404` |
 | `GET /jobs/{id}/angles-file/{path}` | ảnh sơ đồ, board hoặc ảnh shot, chỉ trong `angles/` hoặc `camera/stills/` của phim (043) | `404` |
+| `POST /jobs/{id}/board/notes/images` multipart `file` | `201 {file, path}`: ảnh PNG/JPEG/WebP ≤ 10 MB dán vào ghi chú Board, lưu ở `board/note-images/` của phim; truyền `file` trong `images` của thao tác `board-note-add` (≤ 4 ảnh); xem lại qua `/jobs/{id}/files/board/note-images/{file}` (specs/075) | `413 too_large` · `415 bad_image` · `403 forbidden` · `404` |
 | `PUT /jobs/{id}/points` body `{on: [điểm]}` | `{on}`: điểm duyệt của phim (026) | `409 point_locked` · `404` |
 | `GET /reviews?status=pending` | `{reviews: [Review]}` | |
 | `GET /reviews/{id}` | `Review` kèm `summary_html`, `decision\|null` | `404` |

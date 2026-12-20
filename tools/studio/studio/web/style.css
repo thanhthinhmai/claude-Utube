@@ -523,6 +523,20 @@ table.lessons tr.l-draft td:nth-child(2) { color: var(--warn, #b26b00); font-wei
 .shot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .shot-grid .shot { margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); display: grid; }
 .shot-grid .shot img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; background: var(--hover); }
+.flip-list { display: grid; gap: 8px; }
+.flip-list .flip-ch { margin: 10px 0 2px; }
+.flip-list .shot.flip { margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); cursor: pointer; }
+.flip-list .shot.flip.on { outline: 2px solid var(--accent); }
+.flip-list .shot.flip img { width: 100%; display: block; background: var(--hover); }
+.flip-list .shot.flip figcaption { padding: 4px 8px; }
+/* the Board playlist (Remotion): thumbnails in one row that scrolls sideways, the open shot big above */
+.flip-list.strip { display: flex; gap: 6px; margin: 8px 0; overflow-x: auto; padding: 4px 2px 10px; scroll-snap-type: x proximity; align-items: stretch; }
+.flip-list.strip .flip-ch { writing-mode: vertical-rl; transform: rotate(180deg); margin: 0; padding: 4px 2px; font-size: 12px; color: var(--muted); flex: none; }
+.flip-list.strip .shot.flip { flex: 0 0 150px; scroll-snap-align: center; }
+.flip-list.strip .shot.flip img { height: 84px; object-fit: cover; }
+.flip-list.strip .shot.flip figcaption { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flip-list.strip .shot.flip figcaption .row.spread { display: flex; justify-content: space-between; gap: 4px; }
+.board .board-still img { aspect-ratio: auto; object-fit: contain; }
 .shot-grid figcaption { padding: 6px 8px; display: grid; gap: 5px; font-size: 12.5px; }
 .shot-grid .row.spread { display: flex; justify-content: space-between; }
 .shot-grid .sel3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
@@ -945,3 +959,24 @@ main.wide-film #film-player .sh-strip-tools .sh-filters button { padding: 2px 10
 .guide-body th, .guide-body td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
 .guide-body blockquote { margin: 8px 0; padding: 6px 14px; border-left: 3px solid var(--line); color: var(--muted); }
 @media (max-width: 900px) { .guide { grid-template-columns: 1fr; } .guide-list ol { position: static; } }
+
+/* Board: previous / next on the big picture, scroll arrows at both ends of the playlist */
+.board-still .nav-arrow { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 44px; height: 64px; border: 0; border-radius: 8px; background: rgba(20, 18, 28, .45); color: #fff; font: 700 34px/1 system-ui, sans-serif; cursor: pointer; }
+.board-still .nav-arrow:hover { background: rgba(20, 18, 28, .7); }
+.board-still .nav-arrow:disabled { opacity: .2; cursor: default; }
+.board-still .nav-arrow.prev { left: 8px; } .board-still .nav-arrow.next { right: 8px; }
+.strip-wrap { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.strip-wrap .flip-list.strip { flex: 1; min-width: 0; }
+.strip-arrow { flex: none; width: 28px; height: 84px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink, inherit); font: 700 22px/1 system-ui, sans-serif; cursor: pointer; }
+.strip-arrow:hover { background: var(--hover); }
+.board-groups { flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.board-groups .chipbtn { border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; background: var(--panel); cursor: pointer; font-size: 13px; }
+.board-groups .chipbtn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.board-groups .chipbtn.st-approved .pmark { color: var(--ok, #2e8b57); } .board-groups .chipbtn.st-stale .pmark { color: var(--warn); }
+.part-bar { align-items: center; gap: 8px; padding: 6px 10px; margin: 0 0 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; }
+.board-copy { gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.board-pic { position: relative; display: inline-block; }
+.board-pic img, .board-note-img { height: 64px; border-radius: 6px; border: 1px solid var(--line); display: block; }
+.board-pic button { position: absolute; top: 2px; right: 2px; padding: 0 5px; line-height: 1.4; }
+.board-clip { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.board-clip video { width: 100%; max-width: 960px; border-radius: 8px; background: #000; }
