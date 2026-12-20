@@ -210,7 +210,10 @@ def state(d: Path, k: str, acts: dict = None, pending: bool = False) -> str:
     fp = fingerprint(d, k, acts)
     a = _approved(d).get(KEY.format(k))
     if a:
-        return "approved" if a.get("fingerprint") == fp else ("waiting" if pending else "stale")
+        if a.get("fingerprint") == fp:
+            return "approved"
+        # approved before, changed since: "waiting" once it was sent again as it is now (a resent round), else stale
+        return "waiting" if pending or (_rounds(d).get(k) or {}).get("sent_fp") == fp else "stale"
     if not (Path(d) / DIR / f"{k}.jpg").is_file():
         return "not_reached"
     sent = _rounds(d).get(k) or {}

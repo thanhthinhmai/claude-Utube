@@ -100,7 +100,10 @@ def scene_state(d: Path, k: str, plan: dict = None, sigs: dict = None, pending: 
     fp = fingerprint(d, k, plan, sigs)
     a = _approved(d).get(KEY.format(k))
     if a:
-        return "approved" if a.get("fingerprint") == fp else ("waiting" if pending else "stale")
+        if a.get("fingerprint") == fp:
+            return "approved"
+        # approved before, changed since: "waiting" once it was sent again as it is now (a resent round), else stale
+        return "waiting" if pending or (_rounds(d).get(k) or {}).get("sent_fp") == fp else "stale"
     sc = plan["scenes"].get(k) or {}
     if not (sc.get("plan") or "").strip():
         return "not_reached"
