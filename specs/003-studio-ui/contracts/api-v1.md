@@ -22,6 +22,9 @@ Gốc: `http://127.0.0.1:<port>/api/v1`. Tài liệu máy đọc được: `GET 
 | `GET /jobs/{id}/angles-file/{path}` | ảnh sơ đồ, board hoặc ảnh shot, chỉ trong `angles/` hoặc `camera/stills/` của phim (043) | `404` |
 | `POST /jobs/{id}/board/notes/images` multipart `file` | `201 {file, path}`: ảnh PNG/JPEG/WebP ≤ 10 MB dán vào ghi chú Board, lưu ở `board/note-images/` của phim; truyền `file` trong `images` của thao tác `board-note-add` (≤ 4 ảnh); xem lại qua `/jobs/{id}/files/board/note-images/{file}` (specs/075) | `413 too_large` · `415 bad_image` · `403 forbidden` · `404` |
 | `PUT /jobs/{id}/points` body `{on: [điểm]}` | `{on}`: điểm duyệt của phim (026) | `409 point_locked` · `404` |
+| `GET /jobs/{id}/reviewer` | agent duyệt của phim: `{on, steps, from, rounds, undone, last}` (specs/077) | `404` |
+| `PUT /jobs/{id}/reviewer` body `{on, steps?}` | như trên, ghi `film.json → reviewer` (077) | `422 invalid` · `404` |
+| `POST /reviews/{id}/undo-reviewer` | `{removed: [khoá]}`: gỡ các lần duyệt của agent duyệt trên bước đó; chủ xưởng tự duyệt lại (077) | `409 not_allowed` · `403 forbidden` (mã API) · `404` |
 | `GET /reviews?status=pending` | `{reviews: [Review]}` | |
 | `GET /reviews/{id}` | `Review` kèm `summary_html`, `decision\|null` | `404` |
 | `POST /reviews/{id}/decision` body `{value, note?, base?}` | `201 Decision` (`source: ui`); điểm duyệt (026): `approve` cần `base` | `409 already_decided` · `409 changed` · `422 checks_not_passed` · `422 note_required` · `422 value_not_allowed` · `404` |

@@ -7,14 +7,15 @@ from pathlib import Path
 
 from filmcheck import report, tiers
 
-POINTS = ("script", "cast", "camera", "board", "voice", "animatic", "shots", "mix", "publish")
+POINTS = ("script", "cast", "camera", "design", "board", "voice", "animatic", "actions", "shots", "video", "mix", "publish")
 DEFAULT_ON = ["script", "shots"]
 AE_ON = ("cast", "camera", "animatic")  # on by default for After Effects films unless turned off (specs/034, 035, 039)
-STEP = {"script": "Script", "cast": "Cast", "camera": "Camera", "board": "Board", "voice": "Voice", "animatic": "Animatic", "shots": "Shots", "mix": "Mix",
+STEP = {"script": "Script", "cast": "Cast", "camera": "Camera", "design": "Design", "video": "Video", "board": "Board", "voice": "Voice", "animatic": "Animatic", "actions": "Actions", "shots": "Shots", "mix": "Mix",
         "publish": "Publish"}
 AE_ONLY = ("cast", "camera", "board", "animatic")  # skipped for web page films
 WHATIF_ON = ("board",)                  # specs/045: on by default only for AE films made the What If way (film.json method)
 WEB_ONLY = ("shots",)                   # skipped for AE films: they review the animatic (specs/035 R10)
+WORKFLOW_ONLY = ("design", "video")      # specs/076: only Remotion films in the full workflow (film.json "workflow")
 LOCKED = {"approved", "waiting"}            # a point in these states cannot be turned on or off (data-model)
 
 
@@ -42,13 +43,29 @@ def parse_list(text) -> list:
 
 
 # ---------- fingerprints by part (research R2) ----------
+_HASHED: dict = {}            # (rel, size, mtime_ns)… → digest: a page shows every point's state, each re-hashing the
+                              # same files (a master video, 315 shots of code); an unchanged file set is not read again
+
+
 def _hash(d: Path, files: list) -> str:
+    fs = sorted((f for f in files if f.is_file()), key=lambda f: f.relative_to(d).as_posix())
+    try:
+        sig = tuple((str(p), st.st_size, st.st_mtime_ns) for p in fs for st in (p.stat(),))
+    except OSError:
+        sig = None
+    if sig is not None and sig in _HASHED:
+        return _HASHED[sig]
     h = hashlib.sha256()
-    for p in sorted((f for f in files if f.is_file()), key=lambda f: f.relative_to(d).as_posix()):
+    for p in fs:
         h.update(p.relative_to(d).as_posix().encode() + b"\0")
         h.update(p.read_bytes())
         h.update(b"\0")
-    return h.hexdigest()[:16]
+    out = h.hexdigest()[:16]
+    if sig is not None and all(x[2] < time.time_ns() - 2_000_000_000 for x in sig):   # settled files only
+        if len(_HASHED) > 2000:
+            _HASHED.clear()
+        _HASHED[sig] = out
+    return out
 
 
 def fingerprint(film_dir: Path, point: str) -> str:
@@ -61,8 +78,17 @@ def fingerprint(film_dir: Path, point: str) -> str:
     if point == "cast":
         from filmcheck import cast
         return cast.fingerprint(d) if cast.exists(d) else ""
+    if point == "animatic" and rm_camera(d):          # specs/076 R9: the Remotion animatic (rmanimatic.py)
+        from filmcheck import rmanimatic
+        return rmanimatic.fingerprint(d)
     if point == "animatic":
         return animatic_fingerprint(d)
+    if point == "camera" and rm_camera(d):
+        from filmcheck import rmcamera
+        return rmcamera.fingerprint(d)
+    if point == "actions":                            # specs/076 R11: every declared action
+        from filmcheck import rmactions
+        return rmactions.fingerprint(d) if rm_camera(d) else ""
     if point == "camera":
         return camera_fingerprint(d)
     if point == "mix" and is_remotion(d):           # specs/044: the master and its loudness report
@@ -71,6 +97,12 @@ def fingerprint(film_dir: Path, point: str) -> str:
     if point == "board":                            # specs/045
         from filmcheck import board
         return board.fingerprint(d)
+    if point == "design":                           # specs/076: every group's sheets and open notes
+        from filmcheck import design
+        return design.fingerprint(d) if is_workflow(d) else ""
+    if point == "video":                            # specs/076: every part video
+        from filmcheck import partvideo
+        return partvideo.fingerprint(d) if is_workflow(d) else ""
     files = {"script": ["SCRIPT.md", "SOURCES.md"], "mix": ["mix.json", "out/mix.wav"],
              "publish": ["publish/pack.json"]}[point]
     if point == "mix" and is_ae(d):                 # specs/037: the sound plan and its notes are part of the mix point
@@ -186,6 +218,18 @@ def remotion_board(film_dir: Path) -> bool:
         return False
 
 
+def rm_camera(film_dir: Path) -> bool:
+    """specs/076 R10: the Camera step of a Remotion film on the full workflow v2 (scenes; rmcamera.py)."""
+    from filmcheck import workflow
+    return workflow.is_workflow(Path(film_dir)) and workflow.version(Path(film_dir)) >= 2
+
+
+def is_workflow(film_dir: Path) -> bool:
+    """specs/076: a Remotion film in the full workflow on the app (film.json "workflow": "full")."""
+    from filmcheck import workflow
+    return workflow.is_workflow(Path(film_dir))
+
+
 def whatif(film_dir: Path) -> bool:
     """specs/045 R13: an AE film made after the What If method came (film.json "method": "whatif"); older films keep
     the points they had, so they build and gate exactly as before (FR-017)."""
@@ -197,6 +241,11 @@ def whatif(film_dir: Path) -> bool:
 
 def _with_ae(film_dir: Path, on: list, off: list) -> list:
     """AE films have the cast point on unless it was turned off for the film (FR-002)."""
+    if is_workflow(film_dir):                   # specs/076: every step of the full workflow is a review point
+        from filmcheck import workflow
+        on = on + [p for p in workflow.ON if p not in on and p not in off]
+        if workflow.version(Path(film_dir)) >= 2:   # specs/076 R15: the built wave 2 steps
+            on = on + [p for p in sorted(workflow.BUILT2) if p in POINTS and p not in on and p not in off]
     if is_remotion(film_dir) and remotion_board(film_dir) and "board" not in on and "board" not in off:
         on = on + ["board"]                     # specs/073 FR-012: new Remotion films (film.json "board": true)
     if is_ae(film_dir):
@@ -279,9 +328,37 @@ def reached(film_dir: Path, point: str) -> bool:
             "mix": (d / "out" / "mix.wav").is_file(),
             "publish": (d / "publish" / "pack.json").is_file(),
             "cast": _cast_reached(d),
-            "camera": point == "camera" and (d / "camera" / "options.json").is_file() and not camera_missing(d),
+            "camera": point == "camera" and (_rmcam_reached(d) if rm_camera(d) else
+                                             (d / "camera" / "options.json").is_file() and not camera_missing(d)),
             "board": point == "board" and _board_reached(d),
-            "animatic": point == "animatic" and _animatic_reached(d)}[point]
+            "design": point == "design" and _design_reached(d),
+            "video": point == "video" and _video_reached(d),
+            "actions": point == "actions" and _actions_reached(d),
+            "animatic": point == "animatic" and ((d / "animatic" / "animatic.mp4").is_file() if rm_camera(d)
+                                                 else _animatic_reached(d))}[point]
+
+
+def _actions_reached(d: Path) -> bool:
+    from filmcheck import rmactions
+    return rm_camera(d) and any(i["state"] != "not_reached" for i in rmactions.items(d))
+
+
+def _rmcam_reached(d: Path) -> bool:
+    from filmcheck import rmcamplan
+    try:
+        return any((sc.get("plan") or "").strip() for sc in rmcamplan.load(d)["scenes"].values())
+    except rmcamplan.PlanError:
+        return True
+
+
+def _design_reached(d: Path) -> bool:
+    from filmcheck import design
+    return design.exists(d) and bool(design.load(d)["sheets"])
+
+
+def _video_reached(d: Path) -> bool:
+    from filmcheck import partvideo
+    return bool(partvideo.load(d)["parts"])
 
 
 def _board_reached(d: Path) -> bool:
@@ -308,8 +385,16 @@ def skip_reason(film_dir: Path, point: str):
     """Why a point does not apply to this film, or None."""
     if point == "cast":
         return cast_skip_reason(film_dir)
+    if point in ("camera", "animatic", "actions") and rm_camera(film_dir):     # specs/076 wave 2 on a workflow v2 film
+        return None
+    if point == "actions":
+        return "not a film in the full Remotion workflow v2"
     if point == "camera":
         return camera_skip_reason(Path(film_dir))
+    if point in WORKFLOW_ONLY and not is_workflow(film_dir):
+        return "not a film in the full Remotion workflow"
+    if point == "shots" and is_workflow(film_dir):
+        return "the Board and Video per part replace the Shots review"
     if point == "board" and not is_ae(film_dir) and not is_remotion(film_dir):
         return "not an After Effects or Remotion film"
     if point == "animatic" and not is_ae(film_dir):
@@ -347,6 +432,18 @@ def state(film_dir: Path, point: str, pending: bool = False) -> str:
         from filmcheck import boardparts
         if boardparts.declared(d):
             return boardparts.overall(d, pending)
+    if point == "design":                             # specs/076: approved group by group
+        from filmcheck import design
+        return design.overall(d, pending)
+    if point == "camera" and rm_camera(d):            # specs/076 R10: approved scene by scene
+        from filmcheck import rmcamera
+        return rmcamera.overall(d, pending)
+    if point == "actions" and rm_camera(d):           # specs/076 R11: approved action by action
+        from filmcheck import rmactions
+        return rmactions.overall(d, pending)
+    if point == "video":                              # specs/076: approved part by part
+        from filmcheck import partvideo
+        return partvideo.overall(d, pending)
     if point == "cast" and not pending and reached(d, point):
         from filmcheck import cast
         try:
@@ -439,12 +536,19 @@ def checks_pass(film_dir: Path, point: str) -> list:
         why = [f"{c['id']}: no cast sheet yet" for c in doc["characters"] if not cast.has_sheet(d, c["id"])]
         why += [f"{cid}: {n} open note(s)" for cid, n in notes.items() if n]
         return why
+    if point == "animatic" and rm_camera(d):
+        from filmcheck import rmanimatic
+        return rmanimatic.problems(d)
     if point == "animatic":
         from filmcheck import animatic
         return animatic.problems(d)
+    if point in WORKFLOW_ONLY:                      # specs/076: each group or part is checked when it is approved
+        return []
     if point == "board":                            # specs/045 FR-004: no blocking item failing, every shot checked
         from filmcheck import board
         return board.problems(d)
+    if point in ("camera", "actions") and rm_camera(d):
+        return []
     if point == "camera":
         from filmcheck import camnotes
         miss = camera_missing(d)
@@ -482,8 +586,8 @@ def approve(film_dir: Path, point: str, base: str = None, source: str = "chat", 
     anyway: approve the animatic with more silence than the limit (only the owner, FR-010)."""
     d = Path(film_dir)
     check_point(point)
-    if source not in ("ui", "chat", "api"):
-        raise PointError("source: ui, chat or api")
+    if source not in ("ui", "chat", "api", "reviewer"):
+        raise PointError("source: ui, chat, api or reviewer")
     fp = fingerprint(d, point)
     if base is not None and base != fp:
         return 4, [f"the {point} changed since it was shown (now {fp}, shown {base}): reload"]
@@ -495,6 +599,18 @@ def approve(film_dir: Path, point: str, base: str = None, source: str = "chat", 
             except Exception as e:               # noqa: BLE001 (BoardError: a bad board.parts)
                 return 1, [getattr(e, "message", str(e))]
             return (1, why) if why else (0, [])
+    if point == "camera" and rm_camera(d):            # specs/076 R10: every clean scene
+        from filmcheck import rmcamera
+        done, why = rmcamera.approve_clean(d, source, by)
+        return (1, why) if why else (0, [])
+    if point == "actions" and rm_camera(d):           # specs/076 R11: every clean action
+        from filmcheck import rmactions
+        done, why = rmactions.approve_clean(d, source, by)
+        return (1, why) if why else (0, [])
+    if point in WORKFLOW_ONLY:                        # specs/076: approving the step approves every clean group or part
+        from filmcheck import design, partvideo
+        done, why = (design if point == "design" else partvideo).approve_clean(d, source, by)
+        return (1, why) if why else (0, [])
     why = checks_pass(d, point)
     if why:
         return 1, why
@@ -512,7 +628,7 @@ def approve(film_dir: Path, point: str, base: str = None, source: str = "chat", 
         except camsuggest.CameraError as e:
             return 1, [str(e)]
         fp = fingerprint(d, point)
-    if point == "animatic":
+    if point == "animatic" and not rm_camera(d):
         from filmcheck import animatic, rhythm
         sil = animatic.silence(d)
         if sil > rhythm.SILENCE_MAX:
@@ -552,6 +668,18 @@ def gate(film_dir: Path, point: str) -> list:
         from filmcheck import boardparts
         if boardparts.declared(d):
             return boardparts.gate(d, None)
+    if point == "design" and point in load(d)["on"] and is_workflow(d):   # specs/076: every group approved
+        from filmcheck import design
+        return design.gate(d)
+    if point == "actions" and point in load(d)["on"] and rm_camera(d):    # specs/076 R11: every action approved
+        from filmcheck import rmactions
+        return rmactions.gate(d)
+    if point == "camera" and point in load(d)["on"] and rm_camera(d):     # specs/076 R10: every scene approved
+        from filmcheck import rmcamera
+        return rmcamera.gate(d)
+    if point == "video" and point in load(d)["on"] and is_workflow(d):    # specs/076: every part video approved
+        from filmcheck import partvideo
+        return partvideo.gate(d)
     st = state(d, point)
     if point == "board" and st == "not_reached":                 # specs/045 FR-006: the Board is on but not drawn yet
         return [f"no Board yet (sh bin/studio board build {d.name}, then board check)"]

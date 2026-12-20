@@ -17,7 +17,9 @@ ALLOWED = re.compile(r"^(SCRIPT\.md|SOURCES\.md|lines\.json|checks\.json|CHECKS\
                      r"|scenes\.json|mix\.json|publish/pack\.json|publish/thumbnail-[123]\.(png|jpg)"
                      r"|cast/sheets/[a-z0-9-]{1,32}(\.prev)?/([a-z0-9-]{1,40}\.jpg|walk\.mp4|sheet\.json)"
                      r"|cast/voices/[a-z0-9-]{1,32}/[123]\.wav"
-                     r"|animatic/(draft(\.prev)?\.mp4|clips/S\d{1,4}\.mp4|frames/S\d{1,4}\.jpg)|camera/stills/S\d{1,4}-o[1-9]\.jpg|board/S\d{1,4}\.jpg|board/clips/S\d{1,4}\.mp4|board/note-images/img-[0-9a-f]{12}\.(png|jpg|webp))$")   # 039: camera stills   # 035: the animatic   # 036: voice samples of a character   # 034: cast sheets       # 026: scene table, mix settings, publish pack
+                     r"|animatic/(draft(\.prev)?\.mp4|clips/S\d{1,4}\.mp4|frames/S\d{1,4}\.jpg)|camera/stills/S\d{1,4}-o[1-9]\.jpg|board/S\d{1,4}\.jpg|board/clips/S\d{1,4}\.mp4|board/note-images/img-[0-9a-f]{12}\.(png|jpg|webp)"
+                     r"|animatic/animatic\.mp4|actions/[a-z0-9][a-z0-9-]{0,39}\.(jpg|mp4)|camera/board/K\d{2,3}\.mp4|camera/frames/S\d{1,4}-([ab]|\d)\.jpg|design/D\d{1,3}\.png|design/small/D\d{1,3}\.jpg|design/note-images/img-[0-9a-f]{12}\.(png|jpg|webp)"
+                     r"|out/parts/[A-Za-z0-9_-]{1,24}(\.prev)?\.mp4|public/voice\.wav|out/parts/note-images/img-[0-9a-f]{12}\.(png|jpg|webp))$")   # 076: Design sheets, part videos   # 039: camera stills   # 035: the animatic   # 036: voice samples of a character   # 034: cast sheets       # 026: scene table, mix settings, publish pack
 # Never listed nor served, even if the allow list grows (specs/029 contracts/files.md): shot notes' pictures, the
 # small-picture cache, the previous video and its shot marks
 EXCLUDED = re.compile(r"^(shot-notes/|\.shots/|shots\.prev\.json$|[^/]*\.prev\.mp4$)")
@@ -142,6 +144,33 @@ def narrator_voice(d: Path, lines: list) -> dict:
     return {"voice": voice, "speed": speed}
 
 
+def _rm_voice(d: Path) -> dict:
+    """A Remotion film's narration (specs/076): one public/voice.wav, cut by chapter (episode/chapters.json), each
+    chapter with its lines from episode.json."""
+    def load(f):
+        try:
+            return json.loads((d / "episode" / f).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+    ep, chs = load("episode.json") or {}, load("chapters.json") or []
+    text = {}
+    for b in ep.get("script") or []:
+        text.setdefault(b.get("chapter") or "", []).append(str(b.get("text") or ""))
+    titles = {c.get("id"): c.get("title") for c in ep.get("chapters") or []}
+    rows = [{"id": c.get("id"), "title": c.get("title") or titles.get(c.get("id")) or "", "s": round(float(c.get("s") or 0), 2),
+             "e": round(float(c.get("e") or 0), 2), "text": " ".join(text.get(c.get("id"), []))} for c in chs if isinstance(c, dict)]
+    if not rows:                                   # a short film: one chapter, the whole script
+        rows = [{"id": "", "title": "", "s": 0.0, "e": 0.0, "text": " ".join(sum(text.values(), []))}]
+    words = load("words.json")
+    words = words.get("words", words) if isinstance(words, dict) else words
+    v = ep.get("voice") or {}
+    wav = d / "public" / "voice.wav"
+    return {"remotion": True, "audio": "public/voice.wav", "version": f"{int(wav.stat().st_mtime)}", "chapters": rows,
+            "seconds": round(max([r["e"] for r in rows] + [0.0]), 1), "words": len(words) if isinstance(words, list) else None,
+            "chars": sum(len(r["text"]) for r in rows), "voice": v.get("id") if isinstance(v, dict) else v,
+            "model": v.get("model") if isinstance(v, dict) else None, "engine": v.get("engine") if isinstance(v, dict) else None}
+
+
 def _voice(d: Path, lines, tiers: dict) -> dict:
     lines = lines if isinstance(lines, list) else []
     first = narrator_voice(d, lines)
@@ -209,6 +238,11 @@ def summary(job: dict) -> dict:
         "running" if "Voice" in running_steps or has_voices else "waiting"
     if narr and (lines or has_voices):
         sections["voice"] = _voice(d, lines, tiers)
+    elif narr and (d / "public" / "voice.wav").is_file():     # specs/076: a Remotion film keeps one voice track
+        from filmcheck import points as _rmp
+        if _rmp.is_remotion(d):
+            st["voice"] = "done"
+            sections["voice"] = _rm_voice(d)
 
     sheet = d / ".check" / "shots" / "sheet-1.jpg"
     st["shots"] = "done" if sheet.is_file() and tiers.get("shots") else \
@@ -300,10 +334,74 @@ def summary(job: dict) -> dict:
             st["board"] = "running" if "Board" in running_steps else "done" if bs["state"] in ("clean", "sent") else "waiting"
             keys = [k for k, _ in order]
             at = (keys.index("camera") + 1 if "camera" in keys else keys.index("cast") + 1 if "cast" in keys
-                  else keys.index("voice") if "voice" in keys else 0)
+                  else keys.index("voice") + (1 if _pts.is_workflow(d) else 0) if "voice" in keys else 0)   # 076: after Voice
             order.insert(at, ("board", "Board"))
             sections["board"] = {"version": h.hexdigest()[:16], "shots": len(bs["shots"])}
     except Exception:                              # noqa: BLE001 — a broken checks.json shows on the Board panel
+        pass
+    try:                                           # specs/076: a Remotion film on the full workflow: Design, Video
+        from filmcheck import workflow
+        if workflow.is_workflow(d):
+            import hashlib
+            from filmcheck import design, partvideo
+            if design.exists(d):
+                h = hashlib.sha256()
+                for f in ("design.json", "notes.json"):
+                    h.update((d / "design" / f).read_bytes() if (d / "design" / f).is_file() else b"-")
+                h.update(design.fingerprint(d).encode())
+                ov = design.overall(d)
+                st["design"] = "running" if "Design" in running_steps else "done" if ov == "approved" else "waiting"
+                keys = [k for k, _ in order]
+                at = keys.index("board") if "board" in keys else keys.index("voice") + 1 if "voice" in keys else len(keys)
+                order.insert(at, ("design", "Design"))
+                sections["design"] = {"version": h.hexdigest()[:16], "sheets": len(design.sheets(d))}
+            from filmcheck import points as _pts, rmanimatic
+            if rmanimatic.applies(d) and (d / rmanimatic.VIDEO).is_file():   # specs/076 R9: the whole-film animatic
+                h = hashlib.sha256()
+                for f in (d / rmanimatic.DIR / "rm.json", d / rmanimatic.DIR / "rmnotes.json"):
+                    h.update(f.read_bytes() if f.is_file() else b"-")
+                st["rmanimatic"] = ("running" if "Animatic" in running_steps else "done"
+                                    if _pts.state(d, "animatic") == "approved" else "waiting")
+                keys = [k for k, _ in order]
+                at = keys.index("board") if "board" in keys else len(keys)
+                order.insert(at, ("rmanimatic", "Animatic"))
+                sections["rmanimatic"] = {"version": h.hexdigest()[:16]}
+            from filmcheck import rmcamera, rmcamplan
+            if rmcamera.applies(d) and rmcamplan.path(d).is_file():   # specs/076 R10: the Camera step, scene by scene
+                h = hashlib.sha256()
+                for f in (rmcamplan.path(d), d / "camera" / "measure.json", d / "camera" / "rmnotes.json", d / rmcamera.ROUNDS):
+                    h.update(f.read_bytes() if f.is_file() else b"-")
+                ov = rmcamera.overall(d)
+                st["rmcamera"] = "running" if "Camera" in running_steps else "done" if ov == "approved" else "waiting"
+                keys = [k for k, _ in order]
+                at = keys.index("board") if "board" in keys else len(keys)
+                order.insert(at, ("rmcamera", "Camera"))
+                sections["rmcamera"] = {"version": h.hexdigest()[:16], "scenes": len(rmcamplan.load(d)["scenes"])}
+            from filmcheck import rmactions
+            if rmactions.applies(d) and rmactions.load(d):                 # specs/076 R11: the repeated actions
+                h = hashlib.sha256()
+                for f in (d / rmactions.FILE, d / rmactions.DIR / "drawn.json", d / rmactions.DIR / "notes.json",
+                          d / rmactions.ROUNDS):
+                    h.update(f.read_bytes() if f.is_file() else b"-")
+                ov = rmactions.overall(d)
+                st["rmactions"] = "running" if "Actions" in running_steps else "done" if ov == "approved" else "waiting"
+                keys = [k for k, _ in order]
+                at = keys.index("board") if "board" in keys else len(keys)
+                order.insert(at, ("rmactions", "Actions"))
+                sections["rmactions"] = {"version": h.hexdigest()[:16], "actions": len(rmactions.load(d))}
+            pv = d / partvideo.DIR
+            if (pv / "parts.json").is_file():
+                h = hashlib.sha256()
+                for f in ("parts.json", "notes.json"):
+                    h.update((pv / f).read_bytes() if (pv / f).is_file() else b"-")
+                h.update(partvideo.fingerprint(d).encode())
+                ov = partvideo.overall(d)
+                st["video"] = "running" if "Video" in running_steps else "done" if ov == "approved" else "waiting"
+                keys = [k for k, _ in order]
+                at = keys.index("board") + 1 if "board" in keys else keys.index("render") if "render" in keys else len(keys)
+                order.insert(at, ("video", "Video"))
+                sections["video"] = {"version": h.hexdigest()[:16], "parts": len(partvideo.load(d)["parts"])}
+    except Exception:                              # noqa: BLE001 — a broken file shows on its panel
         pass
     steps = []
     for key, label in order:

@@ -33,7 +33,7 @@ class DecisionIn(BaseModel):
 
 
 class ActionIn(BaseModel):                     # specs/026 contracts/api.md
-    point: Literal["script", "cast", "camera", "board", "voice", "animatic", "shots", "mix", "publish"]
+    point: Literal["script", "cast", "camera", "design", "board", "voice", "animatic", "actions", "shots", "video", "mix", "publish"]
     op: str = Field(max_length=30)
     args: dict = Field(default_factory=dict)
     base: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{16}$")
@@ -53,8 +53,14 @@ class SoundNoteIn(BaseModel):                  # specs/037 US3: a Sound note on 
 WRITE_ROLES = {"customer", "admin"}            # a token limited to reading (any other role) may not change notes
 
 
+class ReviewerIn(BaseModel):                                                  # specs/077
+    on: bool
+    steps: Optional[list[Literal["script", "cast", "camera", "design", "voice", "animatic", "actions", "board", "video",
+                                 "shots", "mix", "publish"]]] = Field(default=None, max_length=12)
+
+
 class PointsIn(BaseModel):
-    on: list[Literal["script", "cast", "camera", "board", "voice", "animatic", "shots", "mix", "publish"]] = Field(max_length=9)
+    on: list[Literal["script", "cast", "camera", "design", "board", "voice", "animatic", "actions", "shots", "video", "mix", "publish"]] = Field(max_length=12)
 
 
 class FreshStaticFiles(StaticFiles):
@@ -309,6 +315,37 @@ def create_app() -> FastAPI:
             raise StudioError(e.code, e.message, 413 if e.code == "too_large" else 415) from None
         return {"file": name, "path": f"{board.IMG_DIR}/{name}"}
 
+    @app.post(api + "/jobs/{job_id}/{step}/notes/images", status_code=201)
+    async def job_wf_note_image(job_id: str, step: str, request: Request):
+        """A picture pasted into a Design or Video note (specs/076): stored in the film, name returned."""
+        from filmcheck import design, partvideo, shotnotes
+        if step not in ("design", "video", "camera", "animatic", "actions"):         # camera (076 R10) keeps its pictures with Design's
+            raise StudioError("not_found", "no such notes", 404)
+        j = _film_job(job_id, request)
+        if online:
+            _note_writer(request)
+        d = donesofar.film_dir(j)
+        if d is None:
+            raise StudioError("not_found", "the film folder of this job is gone", 404)
+        try:
+            too_big = int(request.headers.get("content-length") or 0) > shotnotes.MAX_IMAGE_BYTES + 64 * 1024
+        except ValueError:
+            too_big = False
+        if too_big:
+            raise StudioError("too_large", f"the picture is larger than {shotnotes.MAX_IMAGE_BYTES // (1024 * 1024)} MB", 413)
+        form = await request.form(max_files=1, max_fields=4)
+        f = form.get("file")
+        if f is None or isinstance(f, str):
+            raise StudioError("invalid", "a file field is needed (multipart/form-data)", 422)
+        data = await f.read(shotnotes.MAX_IMAGE_BYTES + 1)
+        await f.close()
+        m = partvideo if step == "video" else design
+        try:
+            name = m.save_image(d, data)
+        except (design.DesignError, partvideo.PartError) as e:
+            raise StudioError(e.code, e.message, 413 if e.code == "too_large" else 415) from None
+        return {"file": name, "path": f"{m.IMG_DIR}/{name}"}
+
     @app.get(api + "/jobs/{job_id}/camera-ref/{path:path}")
     def job_camera_ref(job_id: str, path: str, request: Request):
         """A reference frame of a camera option (specs/039): only inside the style's or set's camera library."""
@@ -382,6 +419,51 @@ def create_app() -> FastAPI:
             raise StudioError("point_locked", str(e), 409) from None
         jobs.log(job_id, f"Review points: {', '.join(on) or 'none'}")
         return {"on": on}
+
+    # ---------- the reviewer agent (specs/077) ----------
+    @app.get(api + "/jobs/{job_id}/reviewer")
+    def job_reviewer(job_id: str, request: Request):
+        from filmcheck import reviewerset
+        j = _film_job(job_id, request)
+        d = donesofar.film_dir(j)
+        if d is None:
+            return {**reviewerset.settings(Path("/nonexistent"), j), "rounds": {}, "undone": {}, "last": []}
+        return reviewerset.status(d, j)
+
+    @app.put(api + "/jobs/{job_id}/reviewer")
+    def job_reviewer_set(job_id: str, body: ReviewerIn, request: Request):
+        from filmcheck import reviewerset
+        j = _film_job(job_id, request)
+        d = donesofar.film_dir(j)
+        if d is None:
+            raise StudioError("not_found", "this job has no film folder yet", 404)
+        try:
+            s = reviewerset.set_on(d, body.on, body.steps)
+        except reviewerset.ReviewerError as e:
+            raise StudioError("invalid", e.message, 422) from None
+        jobs.log(job_id, f"Reviewer: {'on' if s['on'] else 'off'} ({', '.join(s['steps'])})")
+        return reviewerset.status(d, j)
+
+    @app.post(api + "/reviews/{rid}/undo-reviewer")
+    def undo_reviewer(rid: str, request: Request):
+        """The owner takes back an approval the reviewer made: the step's approvals by the reviewer are removed and
+        the reviewer leaves this content to the owner (FR-011)."""
+        from filmcheck import reviewerset
+        if getattr(request.state, "token", None) is not None:
+            raise StudioError("forbidden", "only the owner, from the page, undoes the reviewer", 403)
+        r = reviews.load(rid, owner(request))
+        dec = r["decision"] or {}
+        if dec.get("source") != "reviewer" or dec.get("value") != "approve":
+            raise StudioError("not_allowed", "this review was not approved by the reviewer", 409)
+        j = jobs.load(r["job_id"])
+        d = donesofar.film_dir(j)
+        if d is None:
+            raise StudioError("not_found", "the film folder of this job is gone", 404)
+        removed = reviewerset.undo(d, r["kind"], owner(request) or "owner")
+        store.doc_update("review", rid, lambda x: x.update(reviewer={**(x.get("reviewer") or {}), "undone": store.now_iso()}))
+        jobs.log(r["job_id"], f"The owner undid the reviewer's approval of {r['kind']} ({len(removed)} approval(s)); "
+                              f"it waits for the owner's review")
+        return {"removed": removed}
 
     # ---------- reviews ----------
     def _review_out(r: dict) -> dict:

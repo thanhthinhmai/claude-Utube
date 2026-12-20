@@ -131,7 +131,8 @@ def cmd_camboard(a) -> int:
     f1 = min(total - 1, a.to if a.to is not None else total - 1)
     if f1 < f0:
         raise F.RmError("bad", f"--from {f0} is after --to {f1}")
-    dst = out / "camboard.mp4"
+    dst = Path(a.out).resolve() if a.out else out / "camboard.mp4"   # 076 R10: one clip per camera scene
+    dst.parent.mkdir(parents=True, exist_ok=True)
     engine.run(doc, [{"kind": "video", "from": f0, "to": f1, "out": str(dst), "muted": True, "scale": a.scale}], comp=comp)
     say(f"✓ camera board: {dst} ({f1 - f0 + 1} frames, {time.time() - t0:.0f} s)")
     return 0
@@ -377,6 +378,82 @@ def cmd_render(a) -> int:
     if not a.no_mix:
         master(doc)
     return 1 if rec.get("black") else 0
+
+
+def cmd_part(a) -> int:
+    """specs/076 US2: the video of one part (its Board approved), with its voice; the previous copy is kept."""
+    from filmcheck import boardparts, partvideo, rmcamera
+    doc = load(a.film)
+    why = rmcamera.gate_shots(doc["dir"], (boardparts.parts(doc["dir"]).get(a.part) or {}).get("shots") or [])
+    if why:                                       # specs/076 R10: workflow v2, the part's camera scenes first
+        for w in why:
+            print(f"✗ {w}", file=sys.stderr)
+        return 1
+    try:
+        r = partvideo.render(doc["dir"], a.part, force=a.force, say=say)
+    except partvideo.PartError as e:
+        print(f"✗ {e.message}", file=sys.stderr)
+        return e.exit_code()
+    if r.get("unchanged"):
+        say(f"= {a.part} unchanged ({r['video']}); --force draws it again")
+        return 0
+    counter.add(doc["dir"].name, "render", r["frames"])
+    say(f"✓ {r['video']} ({r['frames']} frames, {r['seconds']} s)" + (f" · previous: {r['prev']}" if r.get("prev") else ""))
+    return 0
+
+
+def cmd_master(a) -> int:
+    """specs/076 FR-026: the master joined from the approved part videos (no picture drawn again)."""
+    from filmcheck import boardparts, partvideo
+    doc = load(a.film)
+    if not a.from_parts:
+        raise F.RmError("bad", "remotion master needs --from-parts (a whole render is remotion render)")
+    why = partvideo.gate(doc["dir"])
+    if why:
+        for w in why:
+            print(f"✗ {w}", file=sys.stderr)
+        return 1
+    order = list(boardparts.parts(doc["dir"]))
+    rec = fixer.master_from_parts(doc, order, log=say)
+    say(f"✓ {F.raw(doc)} ({rec['total']} frames joined from {len(order)} parts)")
+    if not a.no_mix:
+        master(doc)
+    return 0
+
+
+def cmd_workflow(a) -> int:
+    """specs/076: turn the full workflow on (or off) for a Remotion film."""
+    from filmcheck import points, workflow
+    doc = load(a.film)
+    d = doc["dir"]
+    p = d / "film.json"
+    fj = json.loads(p.read_text(encoding="utf-8"))
+    if a.action == "off":
+        if any(points.state(d, s) == "waiting" for s, _ in workflow.STEPS if s not in workflow.WAVE2):
+            raise F.RmError("check", "a step is waiting for the owner: answer it first")
+        fj.pop("workflow", None)
+        fj.pop("workflow_v", None)
+        p.write_text(json.dumps(fj, indent=1) + "\n", encoding="utf-8")
+        say(f"✓ {d.name}: the full workflow is off")
+        return 0
+    fj["workflow"], fj["board"] = "full", True
+    if getattr(a, "v2", False):
+        fj["workflow_v"] = 2
+    p.write_text(json.dumps(fj, indent=1) + "\n", encoding="utf-8")
+    from filmcheck import boardparts
+    if a.parts == "propose" and not boardparts.declared(d):
+        prop = boardparts.propose(d)
+        boardparts.write_parts(d, prop)
+        say(f"  parts: {len(prop)} proposed by chapter → episode.json board.parts")
+    if a.source:
+        from filmcheck import designmove
+        for line in designmove.carry_from(d, F.film_dir(a.source), a.map or "", say=say):
+            say("  " + line)
+    for st in workflow.steps(d):
+        items = " · ".join(f"{i['id']} {i['state']}" for i in st["items"])
+        say(f"  {st['label']:<9} {st['state']}" + (f" [{items}]" if items else ""))
+    say(f"✓ {d.name}: the full workflow is on (sh bin/studio workflow status {d.name})")
+    return 0
 
 
 def master(doc: dict) -> None:
@@ -846,12 +923,21 @@ def main(argv=None) -> int:
     p.add_argument("--scale", type=float, default=1); p.add_argument("--no-mix", action="store_true")
     p = sub.add_parser("fix"); p.add_argument("film"); p.add_argument("shots", nargs="?"); p.add_argument("--no-mix", action="store_true")
     p = sub.add_parser("uses"); p.add_argument("film"); p.add_argument("names", nargs="+")
+    p = sub.add_parser("part", help="specs/076: the video of one part (its Board approved)"); p.add_argument("film")
+    p.add_argument("part"); p.add_argument("--force", action="store_true")
+    p = sub.add_parser("master", help="specs/076: the master joined from the approved part videos"); p.add_argument("film")
+    p.add_argument("--from-parts", action="store_true"); p.add_argument("--no-mix", action="store_true")
+    p = sub.add_parser("workflow", help="specs/076: the full workflow on the app"); p.add_argument("action", choices=("on", "off"))
+    p.add_argument("film"); p.add_argument("--from", dest="source", help="a sheet film whose approved parts become Design groups")
+    p.add_argument("--map", help="Characters=cast,Sets=sets"); p.add_argument("--parts", choices=("propose", "keep"), default="propose")
+    p.add_argument("--v2", action="store_true", help="turn the wave 2 steps on too (Animatic, Camera, Actions; R15)")
     p = sub.add_parser("frames"); p.add_argument("film"); p.add_argument("job")
     p = sub.add_parser("state"); p.add_argument("film")
     p = sub.add_parser("wi"); p.add_argument("film"); p.add_argument("script"); p.add_argument("args", nargs=argparse.REMAINDER)
     p = sub.add_parser("camcheck"); p.add_argument("film"); p.add_argument("--shots"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("camboard"); p.add_argument("film"); p.add_argument("--from", dest="frm", type=int)
     p.add_argument("--to", type=int); p.add_argument("--stills"); p.add_argument("--scale", type=float, default=1.0)
+    p.add_argument("--out", help="the video file (default out/camboard.mp4)")
     p = sub.add_parser("follow", help="specs/067: the camera of each shot from the reference shot it follows")
     p.add_argument("film"); p.add_argument("--write", action="store_true", help="write episode/follow.tsx")
     p.add_argument("--out", help="write the generated follow.tsx here instead"); p.add_argument("--json", action="store_true")
@@ -871,14 +957,25 @@ def main(argv=None) -> int:
     p.add_argument("film")
     p = sub.add_parser("sound-suggest", help="specs/067: the reference's sounds per followed setting, library match")
     p.add_argument("film"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("camera", help="specs/076 R10: the Camera step scene by scene (scenes|measure|status|send|note)")
+    p.add_argument("args", nargs=argparse.REMAINDER)
+    p = sub.add_parser("animatic", help="specs/076 R9: the Animatic of a workflow v2 film (build|status|note)")
+    p.add_argument("args", nargs=argparse.REMAINDER)
+    p = sub.add_parser("actions", help="specs/076 R11: the repeated actions of a workflow v2 film (suggest|build|status|send|note)")
+    p.add_argument("args", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
+    if a.cmd in ("camera", "animatic", "actions"):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from filmcheck import cli as fc
+        return fc.main([{"camera": "rmcam", "animatic": "rmanim", "actions": "rmact"}[a.cmd]] + list(a.args))
     try:
         return {"new": cmd_new, "status": cmd_status, "build": cmd_build, "render": cmd_render, "fix": cmd_fix,
                 "uses": cmd_uses, "wi": cmd_wi, "frames": cmd_frames, "selfcheck": cmd_selfcheck,
                 "holds": cmd_holds, "state": cmd_state, "template": cmd_template, "camcheck": cmd_camcheck,
                 "camboard": cmd_camboard, "follow": cmd_follow, "compare": cmd_compare, "strip": cmd_strip,
                 "sbs": cmd_sbs, "words": cmd_words, "sound-suggest": cmd_sound_suggest,
-                "acting": cmd_acting, "acting-learn": cmd_acting_learn}[a.cmd](a)
+                "acting": cmd_acting, "acting-learn": cmd_acting_learn,
+                "part": cmd_part, "master": cmd_master, "workflow": cmd_workflow}[a.cmd](a)
     except F.RmError as e:
         print(f"✗ {e.message}", file=sys.stderr)
         return e.exit

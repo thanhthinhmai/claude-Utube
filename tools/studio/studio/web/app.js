@@ -9,14 +9,14 @@ const STATUS = {
 };
 const KIND = { learn: "Learn a style", film: "Make a film", topics: "Score topics" };
 const REVIEW = { "style-1": "Review 1: style draft", "style-2": "Review 2: proof frame", question: "Question from the studio",
-  treatment: "Treatment review", script: "Script review", cast: "Cast review", camera: "Camera review", board: "Board review", voice: "Voice review", animatic: "Animatic review", shots: "Shots review", mix: "Mix review",
+  treatment: "Treatment review", script: "Script review", cast: "Cast review", camera: "Camera review", board: "Board review", design: "Design review", video: "Video review", voice: "Voice review", animatic: "Animatic review", shots: "Shots review", mix: "Mix review",
   publish: "Publish review" };
 // Online mode (specs/007): the same page serves many customers; MODE comes from GET /health
 let MODE = "local";
 /** @type {any} */
 let ME = null;
 const DECISION = { approve: "Approve", revise: "Request changes", accept_anyway: "Accept anyway", stop: "Stop" };
-const SOURCE = { ui: "the studio", chat: "the chat", api: "the API" };
+const SOURCE = { ui: "the studio", chat: "the chat", api: "the API", reviewer: "the reviewer" };
 
 // ---------- helpers ----------
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -506,7 +506,7 @@ function stepHtml(j) {
 }
 /** @type {any} */
 const DONE = { job: null, data: null, tab: null, group: 0, respelled: false, sheet: 1, shotMode: "sheet", shotCount: 24,
-  lines: null, dur: null, labels: null, audio: null, playing: null, drawn: {} };
+  lines: null, dur: null, labels: null, audio: null, playing: null, drawn: {}, flipFrame: 0, rmcScene: null, rmcPin: null, rmaPin: null, rmxAct: null, rmxPin: null, rmxFrame: 0, rmxPlay: false, rmxTimer: 0 };
 const fileUrl = (/** @type {string} */ path) => `${API}/jobs/${encodeURIComponent(DONE.job.id)}/files/${path.split("/").map(encodeURIComponent).join("/")}`;
 const mmss = (/** @type {number} */ s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 const shotFile = (/** @type {string} */ id) => `.check/shots/${id}.jpg`;
@@ -555,7 +555,7 @@ async function doneRefresh(clicked = false) {
   DONE.drawn.key = key;
   railMarks();                                        // "If you change …" follows the step shown
   stopAudio();
-  await ({ script: doneScript, cast: doneCast, camera: doneCamera, board: doneBoard, voice: doneVoice, animatic: doneAnimatic, shots: doneShots, mix: doneMix, render: doneRender }[DONE.tab] || (() => {}))(body, sec);
+  await ({ script: doneScript, cast: doneCast, camera: doneCamera, rmcamera: doneRmCamera, rmanimatic: doneRmAnimatic, rmactions: doneRmActions, board: doneBoard, design: doneDesign, video: doneVideo, voice: doneVoice, animatic: doneAnimatic, shots: doneShots, mix: doneMix, render: doneRender }[DONE.tab] || (() => {}))(body, sec);
   await editPanel(body);
 }
 /** specs/026: the edit part of the open section. @param {HTMLElement} body */
@@ -568,12 +568,17 @@ async function editPanel(body) {
     body.prepend(n);
   }
   if (pt === "cast") { castBar(body); return; }
+  if (pt === "animatic" && DONE.tab === "rmanimatic") { rmanimBar(body); return; }
+  if (pt === "actions") { rmactBar(body); return; }
   if (pt === "animatic") { animaticBar(body); return; }
+  if (pt === "camera" && DONE.tab === "rmcamera") { rmcamBar(body); return; }
   if (pt === "camera") { cameraBar(body); return; }
-  if (pt === "board") { boardBar(body); return; }
+  if (pt === "board") { boardBar(body); wfStepBar(body); return; }
+  if (pt === "design") { designBar(body); return; }
+  if (pt === "video") { videoBar(body); return; }
   if (pt === "mix" && RAIL.data.sound) { editSound(body); return; }
   const edit = { script: async () => { const sc = body.querySelector(".script"); if (sc) sc.remove(); await editScript(body); },
-    voice: async () => { body.querySelectorAll(".tbl, .done-actions").forEach((x) => x.remove()); await editVoice(body); },
+    voice: async () => { body.querySelectorAll(".tbl, .done-actions").forEach((x) => x.remove()); if (await editVoice(body) === false) approveBar(body, "voice"); },
     mix: async () => editMix(body),
     publish: async () => editPublish(body),
     shots: async () => {
@@ -626,7 +631,26 @@ function doneScript(body, s) {
 }
 
 /** @param {HTMLElement} body @param {any} s */
+/** specs/076: a Remotion film's voice, one track cut by chapter: play each chapter and read its lines. */
+function doneRmVoice(body, /** @type {any} */ s) {
+  const src = `${fileUrl(s.audio)}?v=${esc(s.version || "")}`;
+  const fmt = (/** @type {number} */ x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
+  body.innerHTML = `<p class="muted small">${s.chapters.length > 1 ? `${s.chapters.length} chapters · ` : ""}${fmt(s.seconds || 0)}${s.words ? ` · ${s.words} words` : ""} · ${s.chars} characters${s.model ? ` · ${esc(s.model)}` : ""}${s.engine ? ` · ${esc(s.engine)}` : ""}</p>
+    <audio id="rm-voice" controls preload="metadata" src="${src}" style="width:100%;max-width:960px"></audio>
+    <ol class="rm-chapters">${s.chapters.map((/** @type {any} */ c) => `<li><div class="row spread"><b>${esc(c.id)}${c.title ? ` · ${esc(c.title)}` : ""}</b>
+        <span class="row"><span class="muted small">${fmt(c.s)}–${fmt(c.e)}</span> <button class="btn small" data-from="${c.s}" data-to="${c.e}" aria-label="Play ${esc(c.id)}">▶ Play</button></span></div>
+      <p class="small">${esc(c.text)}</p></li>`).join("")}</ol>
+    <p class="hint muted small">Listen to each chapter. To change a line or a pause, use "Request changes…" with what to change; reading again costs ElevenLabs credit, which Claude asks for first.</p>`;
+  const a = /** @type {HTMLAudioElement} */ (body.querySelector("#rm-voice"));
+  let stopAt = 0;
+  a.ontimeupdate = () => { if (stopAt && a.currentTime >= stopAt) { a.pause(); stopAt = 0; } };
+  body.querySelectorAll("[data-from]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => {
+    const e = /** @type {HTMLElement} */ (el);
+    a.currentTime = Number(e.dataset.from); stopAt = Number(e.dataset.to) || 0; a.play();
+  }; });
+}
 async function doneVoice(body, s) {
+  if (s && s.remotion) { doneRmVoice(body, s); return; }
   if (!DONE.lines || DONE.drawn.linesVersion !== s.version) {
     try {
       DONE.lines = await (await fetch(fileUrl("lines.json"), { credentials: "same-origin" })).json();
@@ -727,8 +751,8 @@ function doneRender(body, s) {
 const RAIL = { data: null, editing: {}, last: {}, msg: {} };
 const STATE_LABEL = { done: "Done", running: "Running", waiting: "Waiting for you", todo: "Not yet", stale: "Must run again", skipped: "Skipped" };
 const STEP_TAB = { Script: "script", Cast: "cast", Camera: "camera", Board: "board", Voice: "voice", Animatic: "animatic", Shots: "shots", Mix: "mix", Render: "render", "Self-check": "selfcheck", Publish: "publish" };
-const TAB_POINT = { script: "script", cast: "cast", camera: "camera", board: "board", voice: "voice", animatic: "animatic", shots: "shots", mix: "mix", publish: "publish" };
-const POINT_STEP = { script: "Script", cast: "Cast", camera: "Camera", board: "Board", voice: "Voice", animatic: "Animatic", shots: "Shots", mix: "Mix", publish: "Publish" };
+const TAB_POINT = { script: "script", cast: "cast", camera: "camera", rmcamera: "camera", rmanimatic: "animatic", rmactions: "actions", design: "design", board: "board", video: "video", voice: "voice", animatic: "animatic", shots: "shots", mix: "mix", publish: "publish" };
+const POINT_STEP = { script: "Script", cast: "Cast", camera: "Camera", actions: "Actions", design: "Design", board: "Board", video: "Video", voice: "Voice", animatic: "Animatic", shots: "Shots", mix: "Mix", publish: "Publish" };
 
 async function railRefresh() {
   const slot = document.getElementById("rail-slot");
@@ -1324,7 +1348,7 @@ async function doneBoard(body, _s) {
       ${groups.map((/** @type {any} */ g) => `<button class="chipbtn${DONE.boardGroup === g.id ? " on" : ""}${g.state ? ` st-${esc(g.state)}` : ""}" data-group="${esc(g.id)}" role="tab" aria-selected="${DONE.boardGroup === g.id}"${g.state ? ` title="${esc(PART_STATE[g.state] || g.state)}"` : ""}>${g.state ? `<span class="pmark">${PART_MARK[g.state] || ""}</span> ` : ""}${esc(inParts ? (g.title ? `${g.id} · ${g.title}` : g.id) : (g.title || g.id))} <span class="muted">${tally(bb.shots.filter((/** @type {any} */ x) => x[gk] === g.id))}</span></button>`).join("")}</div>` : "";
   const part = inParts && s ? bb.parts.find((/** @type {any} */ p) => p.id === s.part) : null;
   const partBar = part ? `<div class="part-bar row spread"><span>Part <b>${esc(part.id)}</b>${part.title ? ` · ${esc(part.title)}` : ""} · ${part.shots.length} shots · <span class="pmark">${PART_MARK[part.state] || ""}</span> ${esc(PART_STATE[part.state] || part.state)}${part.approved_at ? ` <span class="muted small">${esc(String(part.approved_at).slice(0, 16).replace("T", " "))}</span>` : ""}</span>
-      ${part.state === "approved" ? "" : `<button class="btn small accent" id="part-approve" data-part="${esc(part.id)}" data-base="${esc(part.fingerprint || "")}"${can && !part.problems ? "" : " disabled"} title="${part.problems ? `${part.problems} problem(s) in this part: blocking items, unchecked shots or open notes` : can ? "" : "Parts can be approved while the Board waits for your review"}">Approve ${esc(part.id)}</button>`}</div>` : "";
+      ${part.state === "approved" ? "" : `<button class="btn small accent" id="part-approve" data-part="${esc(part.id)}" data-base="${esc(part.fingerprint || "")}"${can && !part.problems ? "" : " disabled"} title="${part.problems ? `${part.problems} problem(s) in this part: blocking items, unchecked shots or open notes` : can ? "" : "Parts can be approved while the Board waits for your review"}">Approve ${esc(part.id)}</button>`}</div>${part.actions_waiting && Object.keys(part.actions_waiting).length ? `<p class="small warn">Action not approved yet in ${Object.keys(part.actions_waiting).length} shot(s): ${esc(Object.keys(part.actions_waiting).slice(0, 20).join(", "))} (${esc([...new Set(Object.values(part.actions_waiting).flat())].join(", "))}). They change if the action changes.</p>` : ""}` : "";
   const notes = s ? camNotes(bb, s.id) : [];
   const lot = new Set(((bb.notes && bb.notes.lot) || {}).notes || []);
   const pin = DONE.boardPin && s && DONE.boardPin.shot === s.id ? DONE.boardPin : null;
@@ -1346,7 +1370,11 @@ async function doneBoard(body, _s) {
     ${partBar}
     ${s ? `<div class="anim-note cam-box" id="board-box" data-shot="${esc(s.id)}">
       <div class="row spread"><b>${esc(s.id)}</b>${rm ? `<span class="muted small">${list.indexOf(s) + 1} / ${list.length} · ← → to move${s.line ? ` · ${esc(s.line)}` : ""}</span>` : `<button class="btn small" id="board-close">Close</button>`}</div>
-      <div class="cam-still board-still" style="position:relative">${s.still ? `<img src="${fileUrl(s.still)}" alt="Board ${esc(s.id)}">` : `<div class="shot-none muted">${esc(s.missing || "no still")}</div>`}${rm ? `<button class="nav-arrow prev" data-step="-1" aria-label="Previous shot"${list.indexOf(s) === 0 ? " disabled" : ""}>‹</button><button class="nav-arrow next" data-step="1" aria-label="Next shot"${list.indexOf(s) === list.length - 1 ? " disabled" : ""}>›</button>` : ""}</div>
+      ${rm && s.still ? `<div class="flip-view"><div class="flip-stage"><canvas id="flip-canvas" aria-label="Frame of ${esc(s.id)}"></canvas><div class="flip-pins"></div>
+        <button class="nav-arrow prev" data-step="-1" aria-label="Previous shot"${list.indexOf(s) === 0 ? " disabled" : ""}>‹</button><button class="nav-arrow next" data-step="1" aria-label="Next shot"${list.indexOf(s) === list.length - 1 ? " disabled" : ""}>›</button></div>
+        <div class="row flip-ctl"><button class="btn small" id="flip-play" aria-label="Play the flipbook">▶ Play</button><span id="flip-btns" class="row"></span>
+        <span class="muted small" id="flip-lab"></span></div></div>` : ""}
+      ${rm && s.still ? "" : `<div class="cam-still board-still" style="position:relative">${s.still ? `<img src="${fileUrl(s.still)}" alt="Board ${esc(s.id)}">` : `<div class="shot-none muted">${esc(s.missing || "no still")}</div>`}${rm ? `<button class="nav-arrow prev" data-step="-1" aria-label="Previous shot"${list.indexOf(s) === 0 ? " disabled" : ""}>‹</button><button class="nav-arrow next" data-step="1" aria-label="Next shot"${list.indexOf(s) === list.length - 1 ? " disabled" : ""}>›</button>` : ""}</div>`}
       ${s.clip ? `<div class="board-clip"><video controls preload="metadata" playsinline src="${fileUrl(s.clip)}" aria-label="Clip of ${esc(s.id)}"></video><span class="muted small">Watch the motion of ${esc(s.id)} (sound included). Pin notes on the frames above.</span></div>` : ""}
       ${pin ? `<div class="pin-form"><textarea id="board-pin-note" rows="2" maxlength="2000" aria-label="Note" placeholder="What should change? Type it, or paste a screenshot with Ctrl+V.">${esc(pin.text || "")}</textarea>
         ${(pin.images || []).length ? `<div class="sh-pending">${pin.images.map((/** @type {string} */ f, /** @type {number} */ i) => `<span class="board-pic"><img src="${fileUrl(`board/note-images/${f}`)}" alt="Picture ${i + 1}"><button class="btn small" data-bpic="${i}" aria-label="Remove picture ${i + 1}">✕</button></span>`).join("")}</div>` : ""}
@@ -1354,7 +1382,7 @@ async function doneBoard(body, _s) {
           <label class="button btn small">Add picture<input type="file" id="board-pin-file" accept="image/png,image/jpeg,image/webp" multiple hidden></label></div>
         <p class="small fail" id="board-pin-msg" role="status"></p></div>` : ""}
       ${rm ? `<div class="strip-wrap"><button class="strip-arrow" data-scroll="-1" aria-label="Scroll shots left">‹</button>${flipList({ shots: list }, badge, s.id, !!DONE.boardGroup, gk)}<button class="strip-arrow" data-scroll="1" aria-label="Scroll shots right">›</button></div>` : ""}
-      <p class="muted small">${can ? "Click the still to pin a note." : "Notes can be added while the Board waits for your review."}</p>
+      <p class="muted small">${can ? (rm && s.still ? "Click the big frame to pin a note on that frame." : "Click the still to pin a note.") : "Notes can be added while the Board waits for your review."}</p>
       ${notes.length ? `<ol class="anim-notes">${notes.filter((/** @type {any} */ n) => !n.done).map(li).join("")}${notes.filter((/** @type {any} */ n) => n.done).map(li).join("")}</ol>` : ""}
       ${rm ? `<div class="board-copy row"><span class="small muted">Fix with Claude: copy, then paste (Ctrl+V) into the chat</span>
         <button class="btn small" id="board-copy-notes" title="The open notes with their shot, pin and picture path, to paste into Claude Code">Copy notes</button>
@@ -1372,6 +1400,7 @@ async function doneBoard(body, _s) {
       : `<div class="how"><strong>How Board works</strong>Before any motion, every shot gets one key frame drawn with the real set, characters and camera.
       Claude looks at each one like a viewer and checks 11 items: six block (perspective, floating things or missing contact shadows, hidden hands or face, continuity, two neighbouring shots alike, our character) and five remind.
       Pin a note on a still and "Send notes to Claude", or approve: the voice and the Animatic wait for the Board.</div></div>`}`;
+  flipView(body, s, camNotes(bb, s ? s.id : "").filter((/** @type {any} */ n) => !n.done), pin);
   const redraw = () => { DONE.drawn = {}; doneRefresh(true); };
   const cpN = /** @type {HTMLButtonElement | null} */ (body.querySelector("#board-copy-notes"));
   const cpP = /** @type {HTMLButtonElement | null} */ (body.querySelector("#board-copy-pic"));
@@ -1514,6 +1543,558 @@ async function doneBoard(body, _s) {
   }; });
   if (bb.notes && bb.notes.lot) setTimeout(() => { if (DONE.tab === "board" && !DONE.boardPin) { railRefresh().then(redraw); } }, 5000);
 }
+// ---------- the full workflow of a Remotion film: Design and Video per part (specs/076) ----------
+const WF_STATE = { approved: ["ok", "approved"], stale: ["warn", "changed: approve again"], must_run_again: ["warn", "changed: approve again"],
+  waiting: ["", "waiting for your review"], ready: ["", "not sent yet"], not_reached: ["", "not drawn yet"] };
+const wfChip = (/** @type {string} */ st) => { const [k, l] = WF_STATE[st] || ["", st]; return `<span class="chip ${k}">${esc(l)}</span>`; };
+const wfNotes = (/** @type {any} */ blk, /** @type {string} */ grp, /** @type {string} */ id) =>
+  ((blk.notes && blk.notes[grp] && blk.notes[grp][id] && blk.notes[grp][id].notes) || []);
+const wfTime = (/** @type {number} */ t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
+const wfRedraw = () => railRefresh().then(() => { DONE.drawn = {}; doneRefresh(true); });
+/** The pin form and note list shared by Design and Video. @param {any} pin @param {any[]} notes @param {string} imgDir @param {string} [extra] */
+function wfPinHtml(pin, notes, imgDir, extra = "") {
+  const form = pin ? `<div class="pin-form"><p class="small muted">${pin.t !== undefined && !pin.part ? `Note${extra}` : `Note at ${pin.x}%, ${pin.y}%${extra}`}</p>
+      <textarea id="wf-pin-note" maxlength="2000" placeholder="What should change? Paste a picture with Ctrl+V.">${esc(pin.text || "")}</textarea>
+      <div class="row">${(pin.images || []).map((/** @type {string} */ f, i) => `<span class="pic-chip"><img src="${fileUrl(`${imgDir}/${f}`)}" alt="" height="40"> <button class="linkbtn" data-wfpic="${i}" aria-label="Remove picture">×</button></span>`).join("")}</div>
+      <div class="row"><input type="file" id="wf-pin-file" accept="image/png,image/jpeg,image/webp" multiple>
+        <button class="btn" id="wf-pin-cancel">Cancel</button><button class="primary" id="wf-pin-save">Save note</button></div>
+      <p class="fail small" id="wf-pin-msg" role="status"></p></div>` : "";
+  const list = notes.length ? `<ol class="note-list">${notes.map((/** @type {any} */ n) => `<li class="${n.done ? "muted" : ""}">
+      ${n.t !== undefined ? `<button class="linkbtn" data-wft="${n.t}">${wfTime(n.t)}</button> <span class="muted small">${esc(n.shot || "")}</span> ` : ""}${esc(n.text)}
+      ${(n.images || []).map((/** @type {string} */ f) => `<a href="${fileUrl(`${imgDir}/${f}`)}" target="_blank" rel="noopener"><img src="${fileUrl(`${imgDir}/${f}`)}" alt="" height="32"></a>`).join("")}
+      ${n.reply ? `<div class="small">↳ ${esc(n.reply.text || n.reply)}</div>` : ""}
+      ${n.done ? " ✓" : `<button class="linkbtn" data-wfdel="${esc(n.id)}">Delete</button>`}</li>`).join("")}</ol>` : "";
+  return form + list;
+}
+/** Wire the pin form: pictures (paste or file), save, cancel, delete. @param {HTMLElement} box */
+function wfPinWire(box, /** @type {string} */ step, /** @type {any} */ blk, /** @type {() => any} */ getPin, /** @type {(p: any) => void} */ setPin,
+  /** @type {(text: string, imgs: string[]) => Promise<any>} */ save, /** @type {string} */ delOp) {
+  const ta = /** @type {HTMLTextAreaElement | null} */ (box.querySelector("#wf-pin-note"));
+  const msg = () => /** @type {HTMLElement} */ (box.querySelector("#wf-pin-msg"));
+  if (ta) ta.oninput = () => { const p = getPin(); if (p) p.text = ta.value; };
+  const addPic = async (/** @type {File} */ file) => {
+    const p = getPin(); if (!p) return;
+    p.images = p.images || [];
+    if (p.images.length >= 4) { msg().textContent = "A note can have up to 4 pictures."; return; }
+    if (file.size > 10 * 1024 * 1024) { msg().textContent = "The picture is larger than 10 MB."; return; }
+    const fd = new FormData(); fd.append("file", file, file.name || "pasted.png");
+    try {
+      const r = await fetch(`${API}/jobs/${encodeURIComponent(DONE.job.id)}/${step}/notes/images`, { method: "POST", headers: { "X-Studio": "1" }, body: fd });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) throw failed(r, b);
+      if (ta) p.text = ta.value;
+      p.images.push(b.file); setPin(p);
+    } catch (err) { msg().textContent = /** @type {Error} */ (err).message; }
+  };
+  if (ta) ta.addEventListener("paste", (e) => {
+    const its = Array.from(/** @type {ClipboardEvent} */ (e).clipboardData?.items || []).filter((it) => it.kind === "file" && it.type.startsWith("image/"));
+    if (!its.length) return;
+    e.preventDefault(); its.forEach((it) => { const f = it.getAsFile(); if (f) addPic(f); });
+  });
+  const pf = /** @type {HTMLInputElement | null} */ (box.querySelector("#wf-pin-file"));
+  if (pf) pf.onchange = () => { Array.from(pf.files || []).forEach(addPic); pf.value = ""; };
+  box.querySelectorAll("[data-wfpic]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => {
+    const p = getPin(); if (!p) return; if (ta) p.text = ta.value; p.images.splice(Number(/** @type {HTMLElement} */ (el).dataset.wfpic), 1); setPin(p); }; });
+  const cancel = box.querySelector("#wf-pin-cancel");
+  if (cancel) /** @type {HTMLElement} */ (cancel).onclick = () => setPin(null);
+  const sv = /** @type {HTMLButtonElement | null} */ (box.querySelector("#wf-pin-save"));
+  if (sv) sv.onclick = async () => {
+    const p = getPin(), text = ta ? ta.value.trim() : "";
+    if (!text && !(p.images || []).length) { msg().textContent = "Write what should change, or paste a picture."; return; }
+    sv.disabled = true;
+    try { const x = await save(text, p.images || []); if (x.status !== "done") { msg().textContent = editMsg(x); sv.disabled = false; return; } setPin(null); wfRedraw(); }
+    catch (err) { msg().textContent = /** @type {Error} */ (err).message; sv.disabled = false; }
+  };
+  box.querySelectorAll("[data-wfdel]").forEach((el) => { /** @type {HTMLButtonElement} */ (el).onclick = async () => {
+    /** @type {HTMLButtonElement} */ (el).disabled = true;
+    try { const x = await sendEdit(step, delOp, { note: /** @type {HTMLElement} */ (el).dataset.wfdel }, blk.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); }
+    catch (err) { alert(/** @type {Error} */ (err).message); }
+    wfRedraw();
+  }; });
+}
+/** The step bar of a film on the full workflow, above the Done-so-far tabs. @param {HTMLElement} body */
+function wfStepBar(body) {
+  const wf = RAIL.data && RAIL.data.workflow;
+  if (!wf || !wf.steps || !wf.steps.length) return;
+  const el = document.createElement("ol"); el.className = "wf-steps row"; el.setAttribute("aria-label", "Steps of the film");
+  el.innerHTML = wf.steps.map((/** @type {any} */ s, i) => `<li class="wf-${esc(s.state)}${s.id === wf.next ? " on" : ""}" title="${esc(s.state)}">
+    ${i + 1}. ${esc(s.label)} ${s.state === "approved" ? "✓" : s.passed ? '✓ <span class="muted small">so far</span>' : s.state === "soon" ? '<span class="muted small">soon</span>' : s.open ? "" : '<span class="muted small">locked</span>'}</li>`).join("");
+  body.prepend(el);
+}
+async function doneDesign(body, _s) {
+  if (!RAIL.data || RAIL.data.design === undefined) await railRefresh();
+  const db = RAIL.data && RAIL.data.design;
+  if (!db || !Object.keys(db.groups || {}).length) { body.innerHTML = `<p class="muted">${esc((db && db.error) || "No Design sheets yet.")}</p>`; return; }
+  const can = canEdit("design");
+  const gids = Object.keys(db.groups);
+  if (!DONE.designGroup || !db.groups[DONE.designGroup]) DONE.designGroup = gids[0];
+  const g = db.groups[DONE.designGroup];
+  const sh = g.sheets.find((/** @type {any} */ x) => x.id === DONE.designSheet) || g.sheets[0];
+  const pin = DONE.designPin && sh && DONE.designPin.sheet === sh.id ? DONE.designPin : null;
+  const notes = sh ? wfNotes(db, "sheets", sh.id) : [];
+  body.innerHTML = `<div class="board-groups row" role="tablist" aria-label="Groups">${gids.map((k) => { const x = db.groups[k];
+      return `<button class="chipbtn${k === DONE.designGroup ? " on" : ""}" data-dgroup="${esc(k)}" role="tab" aria-selected="${k === DONE.designGroup}">${esc(x.label || k)} <span class="muted">${x.sheets.length}</span> ${x.state === "approved" ? "✓" : ""}</button>`; }).join("")}</div>
+    <div class="row spread"><span>${wfChip(g.state)} ${g.new && g.new.length ? `<span class="muted small">new: ${esc(g.new.join(", "))}</span>` : ""}
+      ${g.changed && g.changed.length ? `<span class="warnt small">changed: ${esc(g.changed.join(", "))}</span>` : ""}</span>
+      ${can && g.state !== "approved" ? `<button class="btn" id="design-approve" data-group="${esc(DONE.designGroup)}" data-base="${esc(g.fingerprint)}" ${g.sheets.some((/** @type {any} */ x) => x.open_notes) ? 'disabled title="Open notes: send them to Claude first"' : ""}>Approve ${esc((g.label || DONE.designGroup).toLowerCase())}</button>` : ""}</div>
+    ${sh ? `<div id="design-box"><figure class="board-still design-sheet" style="position:relative">
+        ${sh.png ? `<img src="${fileUrl(sh.png)}?v=${esc(g.fingerprint)}" alt="${esc(sh.name)}" style="width:100%">` : `<div class="shot-none muted">${esc(sh.id)} not drawn</div>`}
+        ${notes.filter((/** @type {any} */ n) => !n.done).map((/** @type {any} */ n, i) => `<span class="pin" style="left:${n.x}%;top:${n.y}%">${i + 1}</span>`).join("")}
+        ${pin ? `<span class="pin new" style="left:${pin.x}%;top:${pin.y}%">+</span>` : ""}
+        <figcaption><b>${esc(sh.id)} · ${esc(sh.name)}</b> <span class="muted small">${esc(sh.item || "")}${sh.variant ? ` · ${esc(sh.variant)}` : ""} · used in ${sh.uses} shot${sh.uses === 1 ? "" : "s"}</span></figcaption></figure>
+      ${wfPinHtml(pin, notes, "design/note-images")}</div>` : ""}
+    <div class="strip-wrap"><button class="strip-arrow" data-scroll="-1" aria-label="Scroll sheets left">‹</button><div class="flip-list strip" aria-label="Sheets">${g.sheets.map((/** @type {any} */ x) => `<figure class="shot flip${sh && x.id === sh.id ? " on" : ""}" data-dsheet="${esc(x.id)}" tabindex="0">
+      ${x.small ? `<img src="${fileUrl(x.small)}?v=${esc(g.fingerprint)}" alt="${esc(x.name)}" loading="lazy">` : `<div class="shot-none muted">${esc(x.id)}</div>`}
+      <figcaption><b>${esc(x.id)}</b> <span class="small">${esc(x.name)}</span>${x.open_notes ? ' <span class="dot-note"></span>' : ""}${x.new ? ' <span class="chip">new</span>' : ""}${x.changed ? ' <span class="chip warn">changed</span>' : ""}</figcaption></figure>`).join("")}</div><button class="strip-arrow" data-scroll="1" aria-label="Scroll sheets right">›</button></div>
+    <div class="hint muted small">Click a sheet to open it, click the picture to pin a note (paste pictures into the note), approve each group; "Send notes to Claude" redraws only the sheets with notes.</div>`;
+  body.querySelectorAll("[data-dgroup]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => { DONE.designGroup = /** @type {HTMLElement} */ (el).dataset.dgroup; DONE.designSheet = null; DONE.designPin = null; doneDesign(body, _s).then(() => designBar(body)); }; });
+  body.querySelectorAll("[data-dsheet]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => { DONE.designSheet = /** @type {HTMLElement} */ (el).dataset.dsheet; DONE.designPin = null; doneDesign(body, _s).then(() => designBar(body)); }; });
+  const dstrip = /** @type {HTMLElement | null} */ (body.querySelector(".flip-list.strip"));
+  if (dstrip) {
+    body.querySelectorAll(".strip-arrow[data-scroll]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => dstrip.scrollBy({ left: Number(/** @type {HTMLElement} */ (el).dataset.scroll) * dstrip.clientWidth * 0.8 }); });
+    const on = /** @type {HTMLElement | null} */ (dstrip.querySelector(".shot.flip.on"));
+    if (on) dstrip.scrollLeft = on.offsetLeft - dstrip.offsetLeft - (dstrip.clientWidth - on.offsetWidth) / 2;   // the open sheet in view, the page stays put
+  }
+  const ap = /** @type {HTMLButtonElement | null} */ (body.querySelector("#design-approve"));
+  if (ap) ap.onclick = async () => {
+    ap.disabled = true;
+    try { const x = await sendEdit("design", "design-approve", { group: ap.dataset.group, group_base: ap.dataset.base }, db.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); }
+    catch (err) { alert(/** @type {Error} */ (err).message); }
+    wfRedraw();
+  };
+  const box = /** @type {HTMLElement | null} */ (body.querySelector("#design-box"));
+  if (!box || !sh) return;
+  const redrawHere = () => doneDesign(body, _s).then(() => designBar(body));
+  const img = box.querySelector(".design-sheet img");
+  if (img && can) /** @type {HTMLElement} */ (img).onclick = (e) => {
+    const rc = /** @type {HTMLElement} */ (img).getBoundingClientRect();
+    const x = Math.round(Math.min(100, Math.max(0, (e.clientX - rc.left) / rc.width * 100)) * 10) / 10, y = Math.round(Math.min(100, Math.max(0, (e.clientY - rc.top) / rc.height * 100)) * 10) / 10;
+    DONE.designPin = { sheet: sh.id, x, y, text: (DONE.designPin && DONE.designPin.text) || "", images: (DONE.designPin && DONE.designPin.images) || [] };
+    redrawHere().then(() => /** @type {HTMLElement | null} */ (body.querySelector("#wf-pin-note"))?.focus());
+  };
+  wfPinWire(box, "design", db, () => DONE.designPin, (p) => { DONE.designPin = p; redrawHere(); },
+    (text, imgs) => sendEdit("design", "design-note-add", { sheet: sh.id, x: DONE.designPin.x, y: DONE.designPin.y, text, images: imgs }, db.notes_base || undefined), "design-note-remove");
+}
+/** Approve and "Send notes to Claude" for Design or Video. @param {HTMLElement} body @param {string} pt */
+function wfBar(body, pt) {
+  const blk = RAIL.data && RAIL.data[pt];
+  if (!blk) return;
+  const nNotes = Object.values((blk.notes && blk.notes[pt === "design" ? "sheets" : "parts"]) || {})
+    .reduce((/** @type {number} */ k, /** @type {any} */ v) => k + (v.notes || []).filter((/** @type {any} */ n) => !n.done).length, 0);
+  const notApproved = pt === "design" ? Object.values(blk.groups || {}).filter((/** @type {any} */ g) => g.state !== "approved").map((/** @type {any} */ g) => g.label || g.id)
+    : (blk.parts || []).filter((/** @type {any} */ p) => p.state !== "approved").map((/** @type {any} */ p) => p.id);
+  approveBar(body, pt, nNotes ? "Open notes: send them to Claude first." : notApproved.length ? `Approve each ${pt === "design" ? "group" : "part"} first: ${notApproved.join(", ")}.` : "");
+  const bar = body.querySelector(".approve-bar"), r = pendingFor(pt);
+  const ask = bar && /** @type {HTMLElement | null} */ (bar.querySelector("#ask-changes"));
+  if (r && ask) {
+    const b = document.createElement("button");
+    b.className = "btn"; b.id = `${pt}-send`; b.disabled = !nNotes;
+    b.textContent = nNotes ? `Send ${nNotes} note${nNotes === 1 ? "" : "s"} to Claude` : "Send notes to Claude";
+    b.onclick = async () => {
+      b.disabled = true;
+      try { await post(`/reviews/${encodeURIComponent(r.id)}/decision`, { value: "revise", note: "" }); route(); }
+      catch (err) { const m = /** @type {HTMLElement} */ (bar.querySelector("#approve-msg")); m.className = "fail small"; m.textContent = /** @type {Error} */ (err).message; b.disabled = false; }
+    };
+    ask.replaceWith(b);
+  }
+  wfStepBar(body);
+}
+const designBar = (/** @type {HTMLElement} */ body) => wfBar(body, "design");
+// ---------- Camera of a Remotion film on the workflow v2 (specs/076 R10): Claude's plan in words beside the measured camera ----------
+const RMC_MOVE = { still: "đứng yên", push: "đẩy vào", pull: "kéo ra", pan: "lia", tilt: "ngửa/cúi", track: "đi ngang", rail: "chạy ray",
+  orbit: "lượn quanh", crane: "cẩu lên/xuống" };
+/** The words of one planned shot. @param {any} i */
+const RMC_DIR = { left: "sang trái", right: "sang phải", up: "lên", down: "xuống", in: "", out: "" };
+const RMC_H = { low: "máy thấp", eye: "ngang tầm mắt", high: "máy cao" };
+const RMC_CUT = { hard: "cắt thẳng", hidden: "cắt ẩn", bridge: "cầu nối", wipe: "lau hình" };
+const rmcIntent = (i) => !i ? '<span class="muted">—</span>' : esc([`${RMC_MOVE[i.move] || i.move}${RMC_DIR[i.dir] ? ` ${RMC_DIR[i.dir]}` : ""}`,
+  RMC_H[i.height] || i.height, i.look && `nhìn vào ${i.look}`, RMC_CUT[i.cut] || i.cut].filter(Boolean).join(", "));
+/** @param {HTMLElement} body @param {any} _s */
+async function doneRmCamera(body, _s) {
+  if (!RAIL.data || RAIL.data.rmcamera === undefined) await railRefresh();
+  const cb = RAIL.data && RAIL.data.rmcamera;
+  if (!cb || !(cb.scenes || []).length) { body.innerHTML = `<p class="muted">${esc((cb && cb.error) || "No camera plan yet.")}</p>`; return; }
+  const can = canEdit("camera");
+  const sc = cb.scenes.find((/** @type {any} */ x) => x.id === DONE.rmcScene) || cb.scenes.find((/** @type {any} */ x) => x.state !== "approved" && x.plan) || cb.scenes[0];
+  DONE.rmcScene = sc.id;
+  const pin = DONE.rmcPin && DONE.rmcPin.scene === sc.id ? DONE.rmcPin : null;
+  const notes = wfNotes(cb, "scenes", sc.id);
+  const mis = new Map((sc.mismatch || []).map((/** @type {any} */ m) => [m.shot, m]));
+  const rows = sc.shots.map((/** @type {string} */ s) => { const m = sc.measured[s] || {}, bad = mis.get(s);
+    return `<tr class="${bad ? "rmc-bad" : ""}"><td><b>${esc(s)}</b></td><td>${rmcIntent(sc.intents[s])}</td>
+      <td>${m.words ? esc(m.words) : '<span class="muted">not measured</span>'}${m.reliable === false ? ' <span class="chip warn" title="the picture changes inside the shot: the measure is not used">?</span>' : ""}
+        ${bad ? `<div class="fail small">${esc(bad.why || bad.text || "")}</div>` : ""}</td>
+      <td class="rmc-frames">${m.a ? `<img data-rmcpic="${esc(s)}" src="${fileUrl(m.a)}?v=${esc(sc.fingerprint)}" alt="${esc(s)} first frame" height="54"><img data-rmcpic="${esc(s)}" src="${fileUrl(m.b)}?v=${esc(sc.fingerprint)}" alt="${esc(s)} last frame" height="54">` : can ? `<button class="linkbtn" data-rmcpic="${esc(s)}">Note</button>` : ""}</td></tr>`; }).join("");
+  body.innerHTML = `<div class="rmc-scenes row" role="tablist" aria-label="Camera scenes">${cb.scenes.map((/** @type {any} */ x) =>
+      `<button class="chipbtn${x.id === sc.id ? " on" : ""}" data-rmcscene="${esc(x.id)}" role="tab" aria-selected="${x.id === sc.id}" title="${esc(x.kind || "")}">${esc(x.id)}${x.state === "approved" ? " ✓" : (x.mismatch || []).length ? " !" : ""}${x.open_notes ? ' <span class="dot-note"></span>' : ""}</button>`).join("")}</div>
+    <div class="row spread"><span><b>${esc(sc.id)}</b> <span class="muted small">${esc(sc.shots[0] || "")}–${esc(sc.shots[sc.shots.length - 1] || "")} · ${cb.flat ? "2D" : "3D"}</span> ${wfChip(sc.state)}</span>
+      ${can && sc.state !== "approved" && sc.plan ? `<button class="btn" id="rmc-approve" data-scene="${esc(sc.id)}" data-base="${esc(sc.fingerprint)}" ${(sc.problems || []).length ? `disabled title="${esc(sc.problems.join("; "))}"` : ""}>Approve ${esc(sc.id)}</button>` : ""}</div>
+    <div class="rmc-plan"><p class="small muted">${esc(sc.kind || "")}</p><p><b>Claude:</b> ${sc.plan ? esc(sc.plan) : '<span class="muted">no plan yet</span>'}</p>
+      ${sc.why ? `<p class="small"><b>Why:</b> ${esc(sc.why)}</p>` : ""}
+      <p class="small muted">${sc.book && sc.book.length ? `Camera book: ${sc.book.map((/** @type {string} */ b) => esc(b)).join(", ")}` : sc.book_none ? `Camera book: none (${esc(sc.book_none)})` : ""}</p></div>
+    ${(sc.problems || []).length ? `<ul class="fail small">${sc.problems.map((/** @type {string} */ p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+    ${cb.flat ? `<div class="rmc-board" id="rmc-board">
+      <section><h4>1 · BỐ CỤC 2D <span>khung máy trên hình của shot · nét đứt = lúc vào shot · cam = lúc này</span></h4><canvas id="rmc-lay" width="640" height="360"></canvas></section>
+      <section><h4>2 · PHIM <span>đúng khung của phim</span></h4><canvas id="rmc-film" width="640" height="360"></canvas></section>
+      <section class="wide"><h4>3 · DÒNG THỜI GIAN <span>các shot của cảnh · độ zoom theo thời gian · mỗi màu một shot</span></h4>
+        <div class="row"><button class="btn" id="rmc-play">▶ Play</button><b id="rmc-now"></b> <span class="muted small" id="rmc-nowm"></span></div>
+        <canvas id="rmc-time" width="1200" height="170"></canvas></section></div>
+      <h4 class="rmc-h4">4 · LỜI <span class="muted small">Claude viết · xưởng đo</span></h4>` : sc.board ? `<div class="rmc-board rmc-3d">
+      <section class="wide"><h4>BẢNG MÁY 3D <span>1 · đường máy nhìn từ trên · 2 · bố cục 3D · 3 · phim · 4 · dòng thời gian độ cao máy</span></h4>
+        <video controls loop playsinline preload="metadata" src="${fileUrl(sc.board)}?v=${esc(sc.fingerprint)}"></video></section></div>
+      <h4 class="rmc-h4">LỜI <span class="muted small">Claude viết · xưởng đo</span></h4>` : `<p class="muted small">No camera board yet: measure the scene (sh bin/studio remotion camera measure ${esc(DONE.data ? DONE.data.film : "")} ${esc(sc.id)}).</p>`}
+    <table class="tbl rmc-table"><thead><tr><th>Shot</th><th>Plan (Claude)</th><th>Measured (studio)</th><th>${cb.flat ? "First → last" : ""}</th></tr></thead><tbody>${rows}</tbody></table>
+    <div id="rmc-box">${wfPinHtml(pin, notes, "design/note-images", pin && pin.shot ? ` · ${esc(pin.shot)}` : "")}</div>
+    <div class="hint muted small">Read Claude's plan beside what the studio measured in the picture; a red row means they differ. Click a frame to write a note on that shot; approve each scene.</div>`;
+  body.querySelectorAll("[data-rmcscene]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => { DONE.rmcScene = /** @type {HTMLElement} */ (el).dataset.rmcscene; DONE.rmcPin = null; doneRmCamera(body, _s).then(() => rmcamBar(body)); }; });
+  const redrawHere = () => doneRmCamera(body, _s).then(() => rmcamBar(body));
+  if (can) body.querySelectorAll("[data-rmcpic]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = (e) => {
+    const rc = /** @type {HTMLElement} */ (el).getBoundingClientRect();
+    const x = Math.round(Math.min(100, Math.max(0, (/** @type {MouseEvent} */ (e).clientX - rc.left) / rc.width * 100)) * 10) / 10;
+    const y = Math.round(Math.min(100, Math.max(0, (/** @type {MouseEvent} */ (e).clientY - rc.top) / rc.height * 100)) * 10) / 10;
+    DONE.rmcPin = { scene: sc.id, shot: /** @type {HTMLElement} */ (el).dataset.rmcpic, x, y, text: (DONE.rmcPin && DONE.rmcPin.text) || "", images: (DONE.rmcPin && DONE.rmcPin.images) || [] };
+    redrawHere().then(() => /** @type {HTMLElement | null} */ (body.querySelector("#wf-pin-note"))?.focus());
+  }; });
+  if (cb.flat) rmcBoard(body, sc);
+  const ap = /** @type {HTMLButtonElement | null} */ (body.querySelector("#rmc-approve"));
+  if (ap) ap.onclick = async () => {
+    ap.disabled = true;
+    try { const x = await sendEdit("camera", "rmcam-approve", { scene: ap.dataset.scene, scene_base: ap.dataset.base }, cb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); }
+    catch (err) { alert(/** @type {Error} */ (err).message); }
+    wfRedraw();
+  };
+  const box = /** @type {HTMLElement} */ (body.querySelector("#rmc-box"));
+  wfPinWire(box, "camera", cb, () => DONE.rmcPin, (p) => { DONE.rmcPin = p; redrawHere(); },
+    (text, imgs) => sendEdit("camera", "rmcam-note-add", { scene: sc.id, shot: DONE.rmcPin.shot || "", x: DONE.rmcPin.x, y: DONE.rmcPin.y, text, images: imgs }, cb.notes_base || undefined), "rmcam-note-remove");
+}
+const RMC_COLORS = ["#2e5a87", "#2f6b55", "#6b5434", "#5b3f7a", "#7a3a46", "#3fbfb0", "#8a6d2f", "#3a6e8a", "#6e8a3a", "#8a3a6e", "#4a4a8a", "#8a5a3a"];
+/** The 2D camera board of a scene: the camera frame moving on the shot's picture, the film, the zoom timeline.
+ * @param {HTMLElement} body @param {any} sc */
+function rmcBoard(body, sc) {
+  const lay = /** @type {HTMLCanvasElement | null} */ (body.querySelector("#rmc-lay"));
+  const film = /** @type {HTMLCanvasElement | null} */ (body.querySelector("#rmc-film"));
+  const tim = /** @type {HTMLCanvasElement | null} */ (body.querySelector("#rmc-time"));
+  if (!lay || !film || !tim) return;
+  const shots = sc.shots.map((/** @type {string} */ s, i) => { const m = sc.measured[s] || {};
+    const t = m.t && m.t.length ? m.t : [0, 1];
+    return { id: s, m, t, dur: t[t.length - 1] + 1 / 30, color: RMC_COLORS[i % RMC_COLORS.length], imgs: /** @type {HTMLImageElement[]} */ ([]) }; });
+  let acc = 0;
+  for (const sh of shots) { /** @type {any} */ (sh).t0 = acc; acc += sh.dur; }
+  const total = acc;
+  const load = (/** @type {string} */ f) => { const im = new Image(); im.src = `${fileUrl(f)}?v=${esc(sc.fingerprint)}`; im.onload = () => draw(); return im; };
+  for (const sh of shots) sh.imgs = (sh.m.frames || []).map(load);
+  // zoom (%) of the view at each measured moment, against the shot's first view
+  const zoomOf = (/** @type {any} */ sh) => { const r = sh.m.view && sh.m.view.rects; if (!r) return sh.t.map(() => 0);
+    const w0 = r[0][2] - r[0][0]; return r.map((/** @type {number[]} */ x) => (w0 / Math.max(1e-6, x[2] - x[0]) - 1) * 100); };
+  const zs = shots.map(zoomOf), zmax = Math.max(5, ...zs.flat().map(Math.abs));
+  let now = 0, playing = false, last = 0;
+  const at = (/** @type {number} */ T) => { let sh = shots[shots.length - 1];
+    for (const x of shots) if (T < /** @type {any} */ (x).t0 + x.dur) { sh = x; break; }
+    const lt = Math.min(sh.dur, Math.max(0, T - /** @type {any} */ (sh).t0)); let i = 0;
+    while (i < sh.t.length - 2 && sh.t[i + 1] <= lt) i++;
+    const f = sh.t.length > 1 ? Math.min(1, Math.max(0, (lt - sh.t[i]) / Math.max(1e-6, sh.t[i + 1] - sh.t[i]))) : 0;
+    return { sh, lt, i, f }; };
+  const lerp = (/** @type {number[]} */ a, /** @type {number[]} */ b, /** @type {number} */ f) => a.map((v, k) => v + (b[k] - v) * f);
+  function draw() {
+    const { sh, lt, i, f } = at(now);
+    const W = lay.width, H = lay.height, g = /** @type {CanvasRenderingContext2D} */ (lay.getContext("2d"));
+    g.fillStyle = "#0f141c"; g.fillRect(0, 0, W, H);
+    const v = sh.m.view, ref = v ? (v.ref === "b" ? sh.imgs[sh.imgs.length - 1] : sh.imgs[0]) : sh.imgs[0];
+    // the picture sits in the middle with room around it, so a frame that leaves it still shows
+    const pw = W * 0.78, ph = pw * 9 / 16, px = (W - pw) / 2, py = (H - ph) / 2;
+    if (ref && ref.complete && ref.naturalWidth) { g.globalAlpha = 0.55; g.drawImage(ref, px, py, pw, ph); g.globalAlpha = 1; }
+    g.strokeStyle = "#5a6475"; g.lineWidth = 1; g.strokeRect(px, py, pw, ph);
+    const R = (/** @type {number[]} */ r) => /** @type {[number, number, number, number]} */ ([px + r[0] * pw, py + r[1] * ph, (r[2] - r[0]) * pw, (r[3] - r[1]) * ph]);
+    if (v && v.rects && v.rects.length) {
+      const rs = v.rects, cur = lerp(rs[i], rs[Math.min(i + 1, rs.length - 1)], f);
+      g.setLineDash([6, 5]); g.strokeStyle = "#f0a640aa"; g.lineWidth = 1.5; g.strokeRect(...R(rs[0])); g.setLineDash([]);
+      g.strokeStyle = "#4fd1c5"; g.lineWidth = 2; g.beginPath();                      // the path of the frame's middle
+      rs.forEach((/** @type {number[]} */ r, k) => { const x = px + (r[0] + r[2]) / 2 * pw, y = py + (r[1] + r[3]) / 2 * ph; k ? g.lineTo(x, y) : g.moveTo(x, y); });
+      g.stroke();
+      const [cx, cy, cw, chh] = R(cur);
+      g.fillStyle = "#f0a6401f"; g.fillRect(cx, cy, cw, chh);
+      g.strokeStyle = "#f0a640"; g.lineWidth = 3; g.strokeRect(cx, cy, cw, chh);
+      g.fillStyle = "#f0a640"; g.beginPath(); g.arc(cx + cw / 2, cy + chh / 2, 5, 0, 7); g.fill();
+      g.font = "bold 13px sans-serif"; g.fillText("khung máy", cx + 6, cy + 16);
+    }
+    g.fillStyle = "#cfd6e0"; g.font = "13px sans-serif";
+    g.fillText(sh.m.reliable === false ? `${sh.id} · không đo được (hình đổi trong shot)` : `${sh.id} · ${sh.m.words || "chưa đo"}`, 10, H - 10);
+    const fg = /** @type {CanvasRenderingContext2D} */ (film.getContext("2d"));
+    fg.fillStyle = "#000"; fg.fillRect(0, 0, film.width, film.height);
+    const im = sh.imgs[Math.min(sh.imgs.length - 1, f > 0.5 ? i + 1 : i)];
+    if (im && im.complete && im.naturalWidth) fg.drawImage(im, 0, 0, film.width, film.height);
+    else { fg.fillStyle = "#888"; fg.fillText(`${sh.id} chưa đo`, 20, 30); }
+    const tg = /** @type {CanvasRenderingContext2D} */ (tim.getContext("2d")), TW = tim.width, TH = tim.height, L = 46, Rr = 10, bar = 26;
+    tg.fillStyle = "#0f141c"; tg.fillRect(0, 0, TW, TH);
+    const X = (/** @type {number} */ T) => L + T / total * (TW - L - Rr), top = bar + 14, bot = TH - 18;
+    const Y = (/** @type {number} */ z) => bot - (z + zmax) / (2 * zmax) * (bot - top);
+    tg.font = "11px sans-serif"; tg.fillStyle = "#8b95a5";
+    for (const z of [zmax, 0, -zmax]) { tg.fillText(`${z > 0 ? "+" : ""}${Math.round(z)} %`, 4, Y(z) + 4); tg.strokeStyle = "#1f2733"; tg.beginPath(); tg.moveTo(L, Y(z)); tg.lineTo(TW - Rr, Y(z)); tg.stroke(); }
+    shots.forEach((x, k) => { const x0 = X(/** @type {any} */ (x).t0), x1 = X(/** @type {any} */ (x).t0 + x.dur);
+      tg.fillStyle = x.color; tg.fillRect(x0 + 1, 4, x1 - x0 - 2, bar);
+      tg.fillStyle = "#e8edf3"; tg.font = "bold 11px sans-serif"; if (x1 - x0 > 26) tg.fillText(x.id, x0 + 5, 21);
+      if (x.m.reliable === false) { tg.setLineDash([4, 4]); }
+      tg.strokeStyle = x.m.reliable === false ? "#8b95a5" : x.color === "#3fbfb0" ? "#4fd1c5" : x.color; tg.lineWidth = 2.5;
+      tg.beginPath(); x.t.forEach((t, j) => { const xx = X(/** @type {any} */ (x).t0 + t), yy = Y(zs[k][j] || 0); j ? tg.lineTo(xx, yy) : tg.moveTo(xx, yy); }); tg.stroke(); tg.setLineDash([]); });
+    tg.strokeStyle = "#fff"; tg.lineWidth = 1.5; tg.beginPath(); tg.moveTo(X(now), 2); tg.lineTo(X(now), TH - 4); tg.stroke();
+    const k = shots.indexOf(sh), zNow = (zs[k][i] || 0) + ((zs[k][Math.min(i + 1, zs[k].length - 1)] || 0) - (zs[k][i] || 0)) * f;
+    tg.fillStyle = "#fff"; tg.beginPath(); tg.arc(X(now), Y(zNow), 4.5, 0, 7); tg.fill();
+    const nb = body.querySelector("#rmc-now"), nm = body.querySelector("#rmc-nowm");
+    if (nb) nb.textContent = `${now.toFixed(2).replace(".", ",")} s · ${sh.id}`;
+    if (nm) nm.textContent = `zoom ${zNow >= 0 ? "+" : ""}${zNow.toFixed(1).replace(".", ",")} % · shot ${lt.toFixed(2).replace(".", ",")} / ${sh.dur.toFixed(2).replace(".", ",")} s · cảnh ${total.toFixed(1).replace(".", ",")} s`;
+  }
+  const btn = /** @type {HTMLButtonElement} */ (body.querySelector("#rmc-play"));
+  const tick = (/** @type {number} */ ts) => { if (!playing || !document.body.contains(tim)) { playing = false; return; }
+    now += (ts - last) / 1000; last = ts; if (now >= total) { now = 0; playing = false; btn.textContent = "▶ Play"; }
+    draw(); if (playing) requestAnimationFrame(tick); };
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "❚❚ Pause" : "▶ Play"; if (playing) { last = performance.now(); requestAnimationFrame(tick); } };
+  const seek = (/** @type {MouseEvent} */ e) => { const rc = tim.getBoundingClientRect(); const x = (e.clientX - rc.left) / rc.width * tim.width;
+    now = Math.min(total - 1e-3, Math.max(0, (x - 46) / (tim.width - 56) * total)); draw(); };
+  tim.onclick = seek; tim.onmousemove = (e) => { if (e.buttons & 1) seek(e); };
+  draw();
+}
+// ---------- Animatic of a Remotion film on the workflow v2 (specs/076 R9): one key frame per shot, voice and temp music ----------
+/** @param {HTMLElement} body @param {any} _s */
+async function doneRmAnimatic(body, _s) {
+  if (!RAIL.data || RAIL.data.rmanimatic === undefined) await railRefresh();
+  const ab = RAIL.data && RAIL.data.rmanimatic;
+  if (!ab || !ab.video) { body.innerHTML = `<p class="muted">${esc((ab && ab.error) || "No animatic yet.")}</p>`; return; }
+  const can = canEdit("animatic");
+  const pin = DONE.rmaPin || null;
+  const notes = Object.values((ab.notes && ab.notes.shots) || {}).flatMap((/** @type {any} */ v) => v.notes || [])
+    .sort((/** @type {any} */ a, /** @type {any} */ b) => a.t - b.t);
+  const total = ab.seconds || 1;
+  body.innerHTML = `<div class="row spread"><span><b>Animatic</b> <span class="muted small">${ab.shots.length} shots · ${ab.seconds} s${ab.voice_seconds ? ` · voice ${ab.voice_seconds.toFixed(1)} s` : ""}</span> ${wfChip(ab.state === "ready" ? "waiting" : ab.state)}
+      ${ab.fresh ? "" : '<span class="warnt small">older than the film: Claude builds it again</span>'}</span></div>
+    ${(ab.problems || []).length ? `<ul class="fail small">${ab.problems.map((/** @type {string} */ p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+    <div id="rma-box"><video id="rma-video" controls preload="metadata" src="${fileUrl(ab.video)}?v=${esc(ab.fingerprint)}" style="width:100%"></video>
+      <div class="rma-strip" id="rma-strip" aria-label="Shots">${ab.shots.map((/** @type {any} */ x, i) => `<button class="rma-shot" data-rmat="${x.t0}" style="left:${x.t0 / total * 100}%;width:${(x.t1 - x.t0) / total * 100}%;background:${RMC_COLORS[i % RMC_COLORS.length]}" title="${esc(x.id)} · ${(x.t1 - x.t0).toFixed(2)} s">${(x.t1 - x.t0) / total > 0.012 ? esc(x.id) : ""}</button>`).join("")}
+        ${notes.filter((/** @type {any} */ n) => !n.done).map((/** @type {any} */ n) => `<span class="rma-mark" style="left:${n.t / total * 100}%" title="${esc(n.shot)} · ${esc(n.text)}"></span>`).join("")}
+        <span class="rma-head" id="rma-head"></span></div>
+      <div class="row"><b id="rma-now"></b>${can ? `<button class="btn" id="rma-note-here">Note at this moment</button><span class="muted small">Pause where the timing is wrong, then write the note: it goes to the shot playing then.</span>` : ""}</div>
+      ${wfPinHtml(pin, notes, "design/note-images", pin ? ` · ${wfTime(pin.t)} · ${esc(pin.shot || "")}` : "")}</div>
+    <div class="hint muted small">One key frame per shot, held for the shot's exact length, with the voice and the temp music: check the pacing and the length before any motion is made.</div>`;
+  const redrawHere = () => doneRmAnimatic(body, _s).then(() => rmanimBar(body));
+  const box = /** @type {HTMLElement} */ (body.querySelector("#rma-box"));
+  const vid = /** @type {HTMLVideoElement} */ (box.querySelector("#rma-video"));
+  DONE.playing = null;
+  const shotAt = (/** @type {number} */ t) => (ab.shots.find((/** @type {any} */ x) => t >= x.t0 && t < x.t1) || ab.shots[ab.shots.length - 1]);
+  const head = /** @type {HTMLElement} */ (box.querySelector("#rma-head")), nowEl = /** @type {HTMLElement} */ (box.querySelector("#rma-now"));
+  const tickUi = () => { const t = vid.currentTime || 0, x = shotAt(t); head.style.left = `${t / total * 100}%`;
+    nowEl.textContent = `${wfTime(t)} · ${x.id} (${(t - x.t0).toFixed(2)} / ${(x.t1 - x.t0).toFixed(2)} s)`;
+    box.querySelectorAll(".rma-shot").forEach((b) => b.classList.toggle("on", Number(/** @type {HTMLElement} */ (b).dataset.rmat) === x.t0)); };
+  vid.addEventListener("timeupdate", tickUi); vid.addEventListener("seeked", tickUi); tickUi();
+  if (pin) vid.addEventListener("loadedmetadata", () => { vid.currentTime = pin.t; }, { once: true });
+  box.querySelectorAll("[data-rmat]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => { vid.currentTime = Number(/** @type {HTMLElement} */ (el).dataset.rmat) + 0.01; }; });
+  box.querySelectorAll("[data-wft]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => { vid.currentTime = Number(/** @type {HTMLElement} */ (el).dataset.wft); vid.pause(); }; });
+  const here = /** @type {HTMLButtonElement | null} */ (box.querySelector("#rma-note-here"));
+  if (here) here.onclick = () => { vid.pause(); const t = Math.round(vid.currentTime * 100) / 100;
+    DONE.rmaPin = { t, shot: shotAt(t).id, x: 50, y: 50, text: "", images: [] };
+    redrawHere().then(() => /** @type {HTMLElement | null} */ (body.querySelector("#wf-pin-note"))?.focus()); };
+  wfPinWire(box, "animatic", ab, () => DONE.rmaPin, (p) => { DONE.rmaPin = p; redrawHere(); },
+    (text, imgs) => sendEdit("animatic", "rmanim-note-add", { t: DONE.rmaPin.t, x: 50, y: 50, text, images: imgs }, ab.notes_base || undefined), "rmanim-note-remove");
+}
+// ---------- Actions of a Remotion film on the workflow v2 (specs/076 R11): one shared way per repeated action ----------
+/** @param {HTMLElement} body @param {any} _s */
+async function doneRmActions(body, _s) {
+  if (!RAIL.data || RAIL.data.rmactions === undefined) await railRefresh();
+  const xb = RAIL.data && RAIL.data.rmactions;
+  if (!xb || !(xb.actions || []).length) { body.innerHTML = `<p class="muted">${esc((xb && xb.error) || "No actions declared yet.")}</p>`; return; }
+  const can = canEdit("actions");
+  const a = xb.actions.find((/** @type {any} */ x) => x.id === DONE.rmxAct) || xb.actions.find((/** @type {any} */ x) => x.state !== "approved") || xb.actions[0];
+  DONE.rmxAct = a.id;
+  const pin = DONE.rmxPin && DONE.rmxPin.action === a.id ? DONE.rmxPin : null;
+  const fi = pin ? pin.frame : Math.min(xb.frames - 1, Math.max(0, DONE.rmxFrame || 0));
+  const notes = wfNotes(xb, "actions", a.id);
+  body.innerHTML = `<div class="board-groups row" role="tablist" aria-label="Actions">${xb.actions.map((/** @type {any} */ x) =>
+      `<button class="chipbtn${x.id === a.id ? " on" : ""}" data-rmxact="${esc(x.id)}" role="tab" aria-selected="${x.id === a.id}">${esc(x.label)} <span class="muted small">${x.shots.length}</span>${x.state === "approved" ? " ✓" : x.state === "stale" ? " ↻" : ""}${x.open_notes ? ' <span class="dot-note"></span>' : ""}</button>`).join("")}</div>
+    <div class="row spread"><span><b>${esc(a.label)}</b> <span class="muted small">${esc(a.id)} · ${a.shots.length} shots · sample ${esc(a.sample || "")}</span> ${wfChip(a.state)}</span>
+      ${can && a.state !== "approved" && a.flip ? `<button class="btn" id="rmx-approve" data-action="${esc(a.id)}" data-base="${esc(a.fingerprint)}" ${(a.problems || []).length ? `disabled title="${esc(a.problems.join("; "))}"` : ""}>Approve ${esc(a.label)}</button>` : ""}</div>
+    <p class="small"><b>How:</b> ${a.how.map((/** @type {string} */ h) => `<code>${esc(h)}</code>`).join(" ")} <span class="muted">· approving it approves how it is done in every shot that has it</span></p>
+    ${(a.problems || []).length ? `<ul class="fail small">${a.problems.map((/** @type {string} */ p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+    <div id="rmx-box">${a.flip ? `<div class="rmx-view">
+        <figure class="rmx-big"><div id="rmx-frame" role="img" aria-label="${esc(a.label)}: frame ${fi + 1} of ${xb.frames}" style="background-image:url('${fileUrl(a.flip)}?v=${esc(a.fingerprint)}');background-size:${(100 * (xb.frames * 388 - 4) / 384).toFixed(3)}% 100%;background-position:${(100 * fi / (xb.frames - 1)).toFixed(3)}% 0"></div>
+          <figcaption class="row spread small"><span><button class="btn small" id="rmx-prev" aria-label="Previous frame">←</button>
+            <b>Frame ${fi + 1} / ${xb.frames}</b> of ${esc(a.sample)}
+            <button class="btn small" id="rmx-next" aria-label="Next frame">→</button>
+            <button class="btn small" id="rmx-play">${DONE.rmxPlay ? "Stop" : "Flip"}</button></span>
+            <span class="muted">${can ? "Click the picture to write a note on this frame" : ""}</span></figcaption></figure>
+        ${a.clip ? `<figure class="rmx-clip"><video controls loop preload="metadata" src="${fileUrl(a.clip)}?v=${esc(a.fingerprint)}"></video>
+          <figcaption class="small muted">${esc(a.sample)} as it plays, with its voice</figcaption></figure>` : '<p class="muted small rmx-clip">No clip yet: Claude draws it with the flipbook.</p>'}</div>
+      <div class="rmx-thumbs" role="tablist" aria-label="Frames">${Array.from({ length: xb.frames }, (_, i) =>
+        `<button class="rmx-thumb${i === fi ? " on" : ""}" data-rmxf="${i}" role="tab" aria-selected="${i === fi}" aria-label="Frame ${i + 1}" style="background-image:url('${fileUrl(a.flip)}?v=${esc(a.fingerprint)}');background-size:${(100 * (xb.frames * 388 - 4) / 384).toFixed(3)}% 100%;background-position:${(100 * i / (xb.frames - 1)).toFixed(3)}% 0"></button>`).join("")}</div>` : '<p class="muted">Not drawn yet.</p>'}
+      <p class="small"><b>Shots:</b> ${a.shots.map((/** @type {string} */ x) => esc(x)).join(", ")}</p>
+      ${wfPinHtml(pin, notes, "design/note-images", pin ? ` · frame ${pin.frame + 1}` : "")}</div>`;
+  const redrawHere = () => doneRmActions(body, _s).then(() => rmactBar(body));
+  body.querySelectorAll("[data-rmxact]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => { DONE.rmxAct = /** @type {HTMLElement} */ (el).dataset.rmxact; DONE.rmxPin = null; redrawHere(); }; });
+  const frameEl = /** @type {HTMLElement | null} */ (body.querySelector("#rmx-frame"));
+  const go = (/** @type {number} */ i) => { DONE.rmxFrame = (i + xb.frames) % xb.frames; if (DONE.rmxPin) DONE.rmxPin = null; redrawHere(); };
+  body.querySelectorAll("[data-rmxf]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => go(Number(/** @type {HTMLElement} */ (el).dataset.rmxf)); });
+  const prevB = body.querySelector("#rmx-prev"), nextB = body.querySelector("#rmx-next"), playB = body.querySelector("#rmx-play");
+  if (prevB) /** @type {HTMLElement} */ (prevB).onclick = () => go(fi - 1);
+  if (nextB) /** @type {HTMLElement} */ (nextB).onclick = () => go(fi + 1);
+  clearInterval(DONE.rmxTimer);
+  if (playB) /** @type {HTMLElement} */ (playB).onclick = () => { DONE.rmxPlay = !DONE.rmxPlay; redrawHere(); };
+  if (DONE.rmxPlay && frameEl && !pin) {          // flip through the frames like a flipbook, on this element only
+    let i = fi;
+    DONE.rmxTimer = setInterval(() => {
+      if (!document.body.contains(frameEl)) { clearInterval(DONE.rmxTimer); return; }
+      i = (i + 1) % xb.frames; DONE.rmxFrame = i;
+      frameEl.style.backgroundPosition = `${(100 * i / (xb.frames - 1)).toFixed(3)}% 0`;
+      body.querySelectorAll("[data-rmxf]").forEach((el, k) => el.classList.toggle("on", k === i));
+    }, 450);
+  }
+  if (frameEl && can) frameEl.onclick = (e) => { const rc = frameEl.getBoundingClientRect();
+    const x = Math.round((e.clientX - rc.left) / rc.width * 1000) / 10, y = Math.round((e.clientY - rc.top) / rc.height * 1000) / 10;
+    DONE.rmxPlay = false;
+    DONE.rmxPin = { action: a.id, frame: DONE.rmxFrame || fi, x, y, text: (DONE.rmxPin && DONE.rmxPin.text) || "", images: (DONE.rmxPin && DONE.rmxPin.images) || [] };
+    redrawHere().then(() => /** @type {HTMLElement | null} */ (body.querySelector("#wf-pin-note"))?.focus()); };
+  const ap = /** @type {HTMLButtonElement | null} */ (body.querySelector("#rmx-approve"));
+  if (ap) ap.onclick = async () => {
+    ap.disabled = true;
+    try { const x = await sendEdit("actions", "rmact-approve", { action: ap.dataset.action, action_base: ap.dataset.base }, xb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); }
+    catch (err) { alert(/** @type {Error} */ (err).message); }
+    wfRedraw();
+  };
+  wfPinWire(/** @type {HTMLElement} */ (body.querySelector("#rmx-box")), "actions", xb, () => DONE.rmxPin, (p) => { DONE.rmxPin = p; redrawHere(); },
+    (text, imgs) => sendEdit("actions", "rmact-note-add", { action: a.id, frame: DONE.rmxPin.frame, x: DONE.rmxPin.x, y: DONE.rmxPin.y, text, images: imgs }, xb.notes_base || undefined), "rmact-note-remove");
+}
+/** Approve and "Send notes to Claude" for the Actions. @param {HTMLElement} body */
+function rmactBar(body) {
+  const xb = RAIL.data && RAIL.data.rmactions;
+  if (!xb) return;
+  const nNotes = Object.values((xb.notes && xb.notes.actions) || {}).reduce((/** @type {number} */ k, /** @type {any} */ v) => k + (v.notes || []).filter((/** @type {any} */ n) => !n.done).length, 0);
+  rmRoundBar(body, "actions", "action", (xb.actions || []).map((/** @type {any} */ x) => ({ id: x.label, state: x.state })), nNotes);
+  const bar = body.querySelector(".approve-bar"), r = pendingFor("actions");
+  const ask = bar && /** @type {HTMLElement | null} */ (bar.querySelector("#ask-changes"));
+  if (r && ask) {
+    const b = document.createElement("button");
+    b.className = "btn"; b.id = "actions-send"; b.disabled = !nNotes;
+    b.textContent = nNotes ? `Send ${nNotes} note${nNotes === 1 ? "" : "s"} to Claude` : "Send notes to Claude";
+    b.onclick = async () => {
+      b.disabled = true;
+      try { await post(`/reviews/${encodeURIComponent(r.id)}/decision`, { value: "revise", note: "" }); route(); }
+      catch (err) { const m = /** @type {HTMLElement} */ (bar.querySelector("#approve-msg")); m.className = "fail small"; m.textContent = /** @type {Error} */ (err).message; b.disabled = false; }
+    };
+    ask.replaceWith(b);
+  }
+  wfStepBar(body);
+}
+/** The approve bar of a step reviewed in rounds (specs/076 R10/R11), with the server's rule (reviews._round).
+ * @param {HTMLElement} body @param {string} pt @param {string} what @param {{id: string, state: string}[]} its @param {number} nNotes */
+function rmRoundBar(body, pt, what, its, nNotes) {
+  const rest = its.filter((x) => x.state === "waiting").map((x) => x.id);
+  const any = its.some((x) => x.state === "approved" || x.state === "waiting");
+  approveBar(body, pt, nNotes ? "Open notes: send them to Claude first." : !any ? `No ${what} was sent for review yet.` : "");
+  const b = /** @type {HTMLButtonElement | null} */ (body.querySelector(".approve-bar #approve"));
+  const why = /** @type {HTMLElement | null} */ (body.querySelector(".approve-bar #approve-why"));
+  if (b && !b.disabled && rest.length) {
+    const all = !its.some((x) => x.state === "approved");
+    b.textContent = all ? `Approve all ${rest.length} ${what}s` : `Approve ${POINT_STEP[pt].toLowerCase()} (also ${rest.slice(0, 6).join(", ")}${rest.length > 6 ? ` and ${rest.length - 6} more` : ""})`;
+    if (why) why.textContent = `This approves every ${what} waiting in this round (${rest.slice(0, 8).join(", ")}${rest.length > 8 ? " …" : ""}); you can still approve them one by one. Later ${what}s come in their own round.`;
+  }
+}
+/** Approve and "Send notes to Claude" for the Animatic. @param {HTMLElement} body */
+function rmanimBar(body) {
+  const ab = RAIL.data && RAIL.data.rmanimatic;
+  if (!ab) return;
+  const nNotes = Object.values((ab.notes && ab.notes.shots) || {}).reduce((/** @type {number} */ k, /** @type {any} */ v) => k + (v.notes || []).filter((/** @type {any} */ n) => !n.done).length, 0);
+  approveBar(body, "animatic", nNotes ? "Open notes: send them to Claude first." : (ab.problems || []).length ? ab.problems[0] : "");
+  const bar = body.querySelector(".approve-bar"), r = pendingFor("animatic");
+  const ask = bar && /** @type {HTMLElement | null} */ (bar.querySelector("#ask-changes"));
+  if (r && ask) {
+    const b = document.createElement("button");
+    b.className = "btn"; b.id = "animatic-send"; b.disabled = !nNotes;
+    b.textContent = nNotes ? `Send ${nNotes} note${nNotes === 1 ? "" : "s"} to Claude` : "Send notes to Claude";
+    b.onclick = async () => {
+      b.disabled = true;
+      try { await post(`/reviews/${encodeURIComponent(r.id)}/decision`, { value: "revise", note: "" }); route(); }
+      catch (err) { const m = /** @type {HTMLElement} */ (bar.querySelector("#approve-msg")); m.className = "fail small"; m.textContent = /** @type {Error} */ (err).message; b.disabled = false; }
+    };
+    ask.replaceWith(b);
+  }
+  wfStepBar(body);
+}
+/** Approve and "Send notes to Claude" for the Camera scenes. @param {HTMLElement} body */
+function rmcamBar(body) {
+  const cb = RAIL.data && RAIL.data.rmcamera;
+  if (!cb) return;
+  const nNotes = Object.values((cb.notes && cb.notes.scenes) || {}).reduce((/** @type {number} */ k, /** @type {any} */ v) => k + (v.notes || []).filter((/** @type {any} */ n) => !n.done).length, 0);
+  // the same rule as the server (reviews._round): one scene approved by you, then "Approve camera" approves the other
+  // scenes sent in this round; scenes of later parts (not drawn or not sent yet) come in their own round
+  rmRoundBar(body, "camera", "scene", (cb.scenes || []).map((/** @type {any} */ x) => ({ id: x.id, state: x.state })), nNotes);
+  const bar = body.querySelector(".approve-bar"), r = pendingFor("camera");
+  const ask = bar && /** @type {HTMLElement | null} */ (bar.querySelector("#ask-changes"));
+  if (r && ask) {
+    const b = document.createElement("button");
+    b.className = "btn"; b.id = "camera-send"; b.disabled = !nNotes;
+    b.textContent = nNotes ? `Send ${nNotes} note${nNotes === 1 ? "" : "s"} to Claude` : "Send notes to Claude";
+    b.onclick = async () => {
+      b.disabled = true;
+      try { await post(`/reviews/${encodeURIComponent(r.id)}/decision`, { value: "revise", note: "" }); route(); }
+      catch (err) { const m = /** @type {HTMLElement} */ (bar.querySelector("#approve-msg")); m.className = "fail small"; m.textContent = /** @type {Error} */ (err).message; b.disabled = false; }
+    };
+    ask.replaceWith(b);
+  }
+  wfStepBar(body);
+}
+const videoBar = (/** @type {HTMLElement} */ body) => wfBar(body, "video");
+async function doneVideo(body, _s) {
+  if (!RAIL.data || RAIL.data.video === undefined) await railRefresh();
+  const vb = RAIL.data && RAIL.data.video;
+  if (!vb || !(vb.parts || []).length) { body.innerHTML = `<p class="muted">${esc((vb && vb.error) || "No part videos yet.")}</p>`; return; }
+  const can = canEdit("video");
+  const p = vb.parts.find((/** @type {any} */ x) => x.id === DONE.videoPart) || vb.parts.find((/** @type {any} */ x) => x.video) || vb.parts[0];
+  DONE.videoPart = p.id;
+  const prev = !!DONE.videoPrev && !!p.prev;
+  const pin = DONE.videoPin && DONE.videoPin.part === p.id ? DONE.videoPin : null;
+  const notes = wfNotes(vb, "parts", p.id);
+  body.innerHTML = `<div class="board-groups row" role="tablist" aria-label="Parts">${vb.parts.map((/** @type {any} */ x) => `<button class="chipbtn${x.id === p.id ? " on" : ""}" data-vpart="${esc(x.id)}" role="tab" aria-selected="${x.id === p.id}" title="${esc(x.title || "")} ${esc(x.state)}">
+      ${esc(x.id)} <span class="muted small">${x.seconds} s</span> ${x.state === "approved" ? "✓" : x.state === "stale" || x.state === "must_run_again" ? "↻" : x.video ? "" : "∅"}${x.open_notes ? ' <span class="dot-note"></span>' : ""}</button>`).join("")}</div>
+    <div class="row spread"><span><b>${esc(p.id)}</b> ${esc(p.title || "")} <span class="muted small">${esc(p.shots)} · ${p.seconds} s · Board ${esc(p.board_state)}</span> ${wfChip(p.state)}
+      ${(p.stale_shots || []).length ? `<span class="warnt small">changed since the video: ${esc(p.stale_shots.join(", "))}</span>` : ""}</span>
+      <span class="row">${p.prev ? `<label class="small"><input type="checkbox" id="video-prev" ${prev ? "checked" : ""}> Watch the previous version</label>` : ""}
+      ${can && p.video && p.state !== "approved" ? `<button class="btn" id="video-approve" data-part="${esc(p.id)}" data-base="${esc(p.fingerprint)}" ${p.open_notes ? 'disabled title="Open notes: send them to Claude first"' : ""}>Approve ${esc(p.id)}</button>` : ""}</span></div>
+    ${p.video ? `<div id="video-box"><div class="video-wrap" style="position:relative"><video id="part-video" controls preload="metadata" src="${fileUrl(prev ? p.prev : p.video)}?v=${esc(p.rendered_at || "")}" style="width:100%"></video>
+        ${pin ? `<span class="pin new" style="left:${pin.x}%;top:${pin.y}%">+</span>` : ""}</div>
+      ${can ? `<div class="row"><button class="btn" id="video-note-here">Note at this moment</button><span class="muted small">Pause, press it, then click the picture to place the pin.</span></div>` : ""}
+      ${wfPinHtml(pin, notes, "out/parts/note-images", pin ? ` · ${wfTime(pin.t)} of ${esc(p.id)}` : "")}</div>`
+      : `<p class="muted">No video of ${esc(p.id)} yet${p.board_state !== "approved" ? ": its Board is not approved." : "."}</p>`}
+    <div class="hint muted small">Watch each part with its sound, note a moment (the shot is found from the second), approve each part; "Send notes to Claude" fixes only the shots with notes and draws that part again (the previous copy is kept).</div>`;
+  const redrawHere = () => doneVideo(body, _s).then(() => videoBar(body));
+  body.querySelectorAll("[data-vpart]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => { DONE.videoPart = /** @type {HTMLElement} */ (el).dataset.vpart; DONE.videoPin = null; DONE.videoPrev = false; redrawHere(); }; });
+  const pv = /** @type {HTMLInputElement | null} */ (body.querySelector("#video-prev"));
+  if (pv) pv.onchange = () => { DONE.videoPrev = pv.checked; redrawHere(); };
+  const ap = /** @type {HTMLButtonElement | null} */ (body.querySelector("#video-approve"));
+  if (ap) ap.onclick = async () => {
+    ap.disabled = true;
+    try { const x = await sendEdit("video", "video-approve", { part: ap.dataset.part, part_base: ap.dataset.base }, vb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); }
+    catch (err) { alert(/** @type {Error} */ (err).message); }
+    wfRedraw();
+  };
+  const box = /** @type {HTMLElement | null} */ (body.querySelector("#video-box"));
+  if (!box) return;
+  const vid = /** @type {HTMLVideoElement} */ (box.querySelector("#part-video"));
+  DONE.playing = null;
+  if (pin && vid) vid.addEventListener("loadedmetadata", () => { vid.currentTime = pin.t; }, { once: true });
+  box.querySelectorAll("[data-wft]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => { vid.currentTime = Number(/** @type {HTMLElement} */ (el).dataset.wft); vid.pause(); }; });
+  const here = /** @type {HTMLButtonElement | null} */ (box.querySelector("#video-note-here"));
+  if (here) here.onclick = () => {
+    vid.pause();
+    DONE.videoPin = { part: p.id, t: Math.round(vid.currentTime * 100) / 100, x: 50, y: 50, text: "", images: [], placing: true };
+    redrawHere();
+  };
+  if (pin && pin.placing && vid) {
+    vid.controls = false; vid.style.cursor = "crosshair";
+    vid.onclick = (e) => {
+      const rc = vid.getBoundingClientRect();
+      Object.assign(DONE.videoPin, { x: Math.round((e.clientX - rc.left) / rc.width * 1000) / 10, y: Math.round((e.clientY - rc.top) / rc.height * 1000) / 10, placing: false });
+      redrawHere();
+    };
+  }
+  wfPinWire(box, "video", vb, () => DONE.videoPin, (q) => { DONE.videoPin = q; redrawHere(); },
+    (text, imgs) => sendEdit("video", "video-note-add", { part: p.id, t: DONE.videoPin.t, x: DONE.videoPin.x, y: DONE.videoPin.y, text, images: imgs }, vb.notes_base || undefined), "video-note-remove");
+}
 /** specs/075: how a part of the Board stands. */
 const PART_STATE = { approved: "approved", stale: "changed: approve again", waiting: "waiting for your review", ready: "not sent yet", not_reached: "no flipbooks yet" };
 const PART_MARK = { approved: "✓", stale: "↻", waiting: "…", ready: "•", not_reached: "∅" };
@@ -1534,14 +2115,68 @@ function flipList(bb, badge, cur, oneGroup = false, gk = "chapter") {
   }
   return `<div class="flip-list strip" aria-label="Shots">${out}</div>`;
 }
+/** A flipbook strip (n frames of 480 px, 4 px apart, a 22 px label row) seen one frame at a time, big, with ▶ to flip.
+ * A click pins a note; pins keep the strip's coordinates (x, y in % of the whole strip), so Claude reads them as before.
+ * @param {HTMLElement} body @param {any} s the open shot @param {any[]} notes open notes @param {any} pin the note being written */
+function flipView(body, s, notes, pin) {
+  const cv = /** @type {HTMLCanvasElement | null} */ (body.querySelector("#flip-canvas"));
+  if (!cv || !s || !s.still) return;
+  const img = new Image();
+  img.src = fileUrl(s.still);
+  img.onload = () => {
+    const W = img.naturalWidth, H = img.naturalHeight, n = Math.max(1, Math.round((W + 4) / 484));
+    const fw = (W - 4 * (n - 1)) / n, fh = n === 1 ? H : H - 22;
+    cv.width = Math.round(fw); cv.height = Math.round(fh);
+    const g = /** @type {CanvasRenderingContext2D} */ (cv.getContext("2d"));
+    const btns = /** @type {HTMLElement} */ (body.querySelector("#flip-btns")), lab = /** @type {HTMLElement} */ (body.querySelector("#flip-lab"));
+    btns.innerHTML = Array.from({ length: n }, (_, i) => `<button class="btn small" data-frame="${i}">${i + 1}</button>`).join("");
+    let at = Math.min(DONE.flipFrame || 0, n - 1), timer = 0;
+    const layer = /** @type {HTMLElement} */ (body.querySelector(".flip-pins"));
+    const frameOf = (/** @type {number} */ x) => Math.min(n - 1, Math.floor((x / 100 * W) / (fw + 4)));
+    const pins = () => { layer.innerHTML = ""; };       // the owner asked for no dots on the picture: the note box is enough
+    const pinFrames = new Set(notes.map((nn) => frameOf(nn.x)));
+    if (pin && pin.shot === s.id) at = frameOf(pin.x);
+    const show = (/** @type {number} */ i) => {
+      at = (i + n) % n; DONE.flipFrame = at;
+      g.drawImage(img, at * (fw + 4), 0, fw, fh, 0, 0, cv.width, cv.height);
+      btns.querySelectorAll("button").forEach((b, k) => b.classList.toggle("has-note", pinFrames.has(k)));
+      pins();
+      btns.querySelectorAll("button").forEach((b, k) => b.classList.toggle("accent", k === at));
+      lab.textContent = `frame ${at + 1} / ${n}`;
+    };
+    const play = /** @type {HTMLButtonElement} */ (body.querySelector("#flip-play"));
+    const stop = () => { if (timer) clearInterval(timer); timer = 0; play.textContent = "▶ Play"; };
+    play.onclick = () => { if (timer) { stop(); return; } play.textContent = "❚❚ Pause"; timer = window.setInterval(() => { if (!cv.isConnected) { stop(); return; } show(at + 1); }, 350); };
+    btns.onclick = (e) => { const b = /** @type {HTMLElement} */ (e.target).closest("[data-frame]"); if (b) { stop(); show(Number(b.getAttribute("data-frame"))); } };
+    cv.onclick = (e) => {
+      stop();
+      if (!canEdit("board")) { show(at + 1); return; }
+      const rc = cv.getBoundingClientRect();
+      const fx = Math.min(1, Math.max(0, (e.clientX - rc.left) / rc.width)), fy = Math.min(1, Math.max(0, (e.clientY - rc.top) / rc.height));
+      const x = (at * (fw + 4) + fx * fw) / W * 100, y = fy * fh / H * 100;
+      const old = /** @type {HTMLTextAreaElement | null} */ (body.querySelector("#board-pin-note"));
+      const was = DONE.boardPin && DONE.boardPin.shot === s.id ? DONE.boardPin.images || [] : [];
+      DONE.boardPin = { shot: s.id, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, text: old ? old.value : "", images: was };
+      DONE.drawn = {}; doneRefresh(true);
+      setTimeout(() => /** @type {HTMLElement | null} */ (document.querySelector("#board-pin-note"))?.focus(), 50);
+    };
+    show(at);
+  };
+}
 /** The approve bar of the Board: a blocking item, an unchecked shot or an open note blocks it. @param {HTMLElement} body */
 function boardBar(body) {
   const bb = RAIL.data && RAIL.data.board;
   if (!bb || !bb.shots.length) return;
   const nNotes = bb.shots.reduce((/** @type {number} */ k, /** @type {any} */ s) => k + (s.open_notes || 0), 0);
   const other = (bb.problems || []).filter((/** @type {string} */ p) => !p.includes("open Board note"));
-  const blocked = other.length ? other[0] : nNotes ? "Open notes: send them to Claude first." : "";
+  // specs/076: a film on the full workflow approves its Board part by part; the review closes once the parts sent are approved
+  const wfParts = RAIL.data && RAIL.data.workflow && (bb.parts || []).length ? bb.parts : null;
+  const waiting = wfParts ? wfParts.filter((/** @type {any} */ p) => p.state === "waiting").map((/** @type {any} */ p) => p.id) : [];
+  const blocked = wfParts ? (waiting.length ? `Approve ${waiting.join(", ")} first (Approve on each part).`
+      : !wfParts.some((/** @type {any} */ p) => p.state === "approved") ? "Approve a part first." : nNotes ? "Open notes: send them to Claude first." : "")
+    : other.length ? other[0] : nNotes ? "Open notes: send them to Claude first." : "";
   approveBar(body, "board", blocked);
+  if (wfParts) { const ap = /** @type {HTMLElement | null} */ (body.querySelector(".approve-bar #approve")); if (ap) ap.textContent = "Approve board parts · go to Video"; }
   const bar = body.querySelector(".approve-bar"), r = pendingFor("board");
   const ask = bar && /** @type {HTMLElement | null} */ (bar.querySelector("#ask-changes"));
   if (r && ask) {
@@ -2379,6 +3014,7 @@ async function editVoice(body) {
   /** @type {any[]} */ let rows = [];
   /** @type {any} */ let checks = {};
   try { rows = await (await fetch(fileUrl("lines.json"), { cache: "no-store" })).json(); } catch { rows = []; }
+  if (!Array.isArray(rows) || !rows.length) return false;   // specs/076: a Remotion film has no lines.json (its voice is per chapter)
   try { checks = await (await fetch(fileUrl("checks.json"), { cache: "no-store" })).json(); } catch { checks = {}; }
   const issues = (((checks.tiers || {}).voice || {}).issues) || [];
   const first = v.narrator_voice || rows.find((r) => r && r.id) || {};   // FR-041: the narrator as the summary shows it
@@ -2570,7 +3206,10 @@ async function pageJob(id) {
     j.links.style && `<a href="#/styles/${esc(j.links.style)}">Style: ${esc(j.links.style)}</a>`,
   ].filter(Boolean).join(" · ");
   const revs = j.reviews.map((r) => `<li class="panel"><a href="#/reviews/${esc(r.id)}">${esc(REVIEW[r.kind])}</a>
-      ${r.decision ? `<span class="muted">${esc(DECISION[r.decision.value])} · via ${esc(SOURCE[r.decision.source])}</span>` : `<span class="badge s-waiting_review">Needs your review</span>`}</li>`).join("");
+      ${r.decision ? `<span class="muted">${esc(DECISION[r.decision.value])} · via ${esc(SOURCE[r.decision.source])}</span>` : `<span class="badge s-waiting_review">Needs your review</span>`}
+      ${r.decision && r.decision.source === "reviewer" && r.decision.value === "approve" && !(r.reviewer && r.reviewer.undone)
+        ? `<button class="small" data-undo-reviewer="${esc(r.id)}" title="Take back this approval: you review the step yourself">Undo reviewer approval</button>` : ""}
+      ${r.reviewer && r.reviewer.state === "done" ? reviewerItems(r.reviewer) : ""}</li>`).join("");
   const open = j.status === "waiting_review" ? j.reviews.find((r) => !r.decision) : null;
   $app.innerHTML = `${back("#/", "Jobs")}
     ${head(esc(KIND[j.kind] || j.kind), `${esc(j.name)} ${badge(j.status)}`, j.usage && j.usage.calls
@@ -2580,7 +3219,7 @@ async function pageJob(id) {
       <div class="md">${open.summary_html}</div>
       <textarea id="answer" maxlength="4000" placeholder="Your answer"></textarea>
       <div class="row" style="margin-top:8px"><button class="primary" id="send-answer">Send</button></div><p id="answer-msg" class="muted" role="status"></p></div>`
-    : open && TAB_POINT[open.kind] ? `<p class="notice">This film is waiting for your ${esc(REVIEW[open.kind].toLowerCase())}: change what you want below, then approve.</p>`
+    : open && TAB_POINT[open.kind] ? `<p class="notice">This film is waiting for your ${esc((REVIEW[open.kind] || `${open.kind} review`).toLowerCase())}: change what you want below, then approve.</p>`
     : open ? `<p class="notice">This job is waiting for your review: <a href="#/reviews/${esc(open.id)}">${open.kind === "treatment" ? "review the treatment" : "open the review"}</a>.</p>` : ""}
     ${j.status === "queued" ? `<p class="notice">${j.step === "Waiting for a Claude account" ? "Waiting for a Claude account: the studio owner needs to sign one in on AI accounts." : `In the queue${j.queue_position ? `: number ${j.queue_position}` : ""}. It starts by itself when the studio is free.`}</p>` : ""}
     ${MODE === "online" && j.status === "done" && j.links.film ? `<p><a class="button primary" href="${API}/films/${encodeURIComponent(j.links.film)}/download">Download the film</a>
@@ -2593,6 +3232,7 @@ async function pageJob(id) {
     ${j.status === "waiting_resume" ? `<p class="notice">You decided, but the Claude session is no longer waiting. Open Claude Code again and say “continue job ${esc(j.name)}”.</p>` : ""}
     ${j.status === "inactive" ? `<p class="notice">No updates for over 10 minutes: the Claude session may have closed or stopped.</p>` : ""}
     ${j.error ? `<p class="error">${esc(j.error)}</p>` : ""}
+    ${j.kind === "film" ? `<div class="panel reviewer-panel" id="reviewer-slot">${reviewerOpenHtml(open)}</div>` : ""}
     ${j.kind === "film" ? `<div class="panel rail-panel" id="rail-slot" hidden></div>` : ""}
     <div class="panel" id="step-panel">${stepHtml(j)}</div>
     ${j.kind === "film" ? `<div class="panel done" id="done-slot" hidden></div>` : ""}
@@ -2620,6 +3260,14 @@ async function pageJob(id) {
     slot.innerHTML = (f.has_video ? `<p class="shot-notes-link"><a class="button" href="#/films/${esc(j.links.film)}">Shot notes</a>
       <span class="muted small">Watch the film shot by shot and write what to fix (specs/029).</span></p>` : "") + tiersHtml(f.tiers);
   }).catch(() => {});
+  if (j.kind === "film") reviewerPanel(j, open);
+  document.querySelectorAll("button[data-undo-reviewer]").forEach((el) => { /** @type {HTMLButtonElement} */ (el).onclick = async () => {
+    const b = /** @type {HTMLButtonElement} */ (el);
+    if (!confirm("Take back the reviewer's approval of this step? You then review it yourself.")) return;
+    b.disabled = true;
+    try { await post(`/reviews/${encodeURIComponent(b.dataset.undoReviewer || "")}/undo-reviewer`); route(); }
+    catch (e) { alert(/** @type {Error} */ (e).message); b.disabled = false; }
+  }; });
   const sendAnswer = /** @type {HTMLButtonElement | null} */ (document.getElementById("send-answer"));
   if (sendAnswer) sendAnswer.onclick = async () => {
     const note = field("answer").value.trim(), msg = document.getElementById("answer-msg");
@@ -2645,6 +3293,52 @@ async function pageJob(id) {
     stop.disabled = true;
     try { await post(`/jobs/${encodeURIComponent(id)}/stop`); } catch (e) { alert(e.message); }
     route();
+  };
+}
+
+// ---------- the reviewer agent (specs/077) ----------
+const RV_GROUP = { tech: "Tech", ux: "UI/UX", craft: "Craft" };
+const RV_MARK = { pass: "✓", fail: "✗", unsure: "?" };
+/** The reviewer's checklist, item by item. @param {any} rv */
+function reviewerItems(rv) {
+  const items = rv.items || [];
+  if (!items.length) return "";
+  const bad = items.filter((/** @type {any} */ i) => i.result !== "pass").length;
+  return `<details class="rv-items"><summary class="small">Reviewer: ${items.length - bad}/${items.length} items pass${rv.summary ? ` · ${esc(rv.summary)}` : ""}</summary>
+    <table class="small"><tbody>${items.map((/** @type {any} */ i) => `<tr class="rv-${esc(i.result)}"><td>${RV_MARK[i.result] || "?"}</td>
+      <td>${esc(RV_GROUP[i.group] || i.group)}</td><td><code>${esc(i.id)}</code></td><td>${esc(i.why)}</td></tr>`).join("")}</tbody></table>
+    ${(rv.notes || []).length ? `<p class="small"><b>Notes sent:</b></p><ul class="small">${rv.notes.map((/** @type {any} */ n) =>
+      `<li><b>${esc(n.target)}</b>${n.at !== undefined ? ` @${Number(n.at).toFixed(1)} s` : ""}: ${esc(n.text)}</li>`).join("")}</ul>` : ""}</details>`;
+}
+/** What the reviewer is doing with the open review. @param {any} open */
+function reviewerOpenHtml(open) {
+  const rv = open && open.reviewer;
+  const head = `<div class="row"><p class="section-title">Reviewer</p><label class="check small"><input id="rv-on" type="checkbox" disabled>
+    <span>Let the reviewer agent approve steps for me</span></label><span class="msg small" id="rv-msg"></span></div>
+    <p class="muted small" id="rv-state">An independent Claude (Opus) looks at each step like you would: tech, UI/UX and film craft. It approves clean steps, sends fixable problems to Claude (2 rounds at most) and asks you when unsure. Credits, exceptions and questions stay yours.</p>`;
+  if (!rv) return head;
+  if (rv.state === "running") return head + `<p class="notice">The reviewer is looking at the ${esc(open.kind)}…</p>`;
+  if (rv.state === "error") return head + `<p class="notice">The reviewer could not review the ${esc(open.kind)} (${esc(rv.error || "error")}): it waits for you.</p>`;
+  if (rv.state === "done" && rv.verdict === "ask") return head + `<div class="notice rv-ask"><p><b>The reviewer asks you about the ${esc(open.kind)}:</b></p>
+    ${(rv.questions || []).map((/** @type {any} */ q) => `<p>${esc(q.text)}</p>${(q.options || []).length ? `<ul class="small">${q.options.map((/** @type {string} */ o) =>
+      `<li>${esc(o)}${q.recommend && o === q.recommend ? " <b>(recommended)</b>" : ""}</li>`).join("")}</ul>` : ""}${q.recommend && !(q.options || []).includes(q.recommend) ? `<p class="small">Recommended: ${esc(q.recommend)}</p>` : ""}`).join("")}
+    <p class="small muted">Decide below with Approve or Send notes to Claude, as usual.</p>${reviewerItems(rv)}</div>`;
+  return head;
+}
+/** The reviewer switch of a film job. @param {any} j @param {any} open */
+async function reviewerPanel(j, open) {
+  const box = /** @type {HTMLInputElement | null} */ (document.getElementById("rv-on"));
+  if (!box) return;
+  let s;
+  try { s = await get(`/jobs/${encodeURIComponent(j.id)}/reviewer`); } catch { return; }
+  box.checked = !!s.on;
+  box.disabled = ["done", "failed", "stopped"].includes(j.status);
+  const st = document.getElementById("rv-state");
+  if (st && s.on && !(open && open.reviewer)) st.textContent = `On for: ${s.steps.join(", ")}.` + (Object.keys(s.undone || {}).length ? ` You review yourself: ${Object.keys(s.undone).join(", ")}.` : "");
+  box.onchange = async () => {
+    const m = document.getElementById("rv-msg");
+    try { await send("PUT", `/jobs/${encodeURIComponent(j.id)}/reviewer`, { on: box.checked }); if (m) m.textContent = box.checked ? "On" : "Off"; }
+    catch (e) { box.checked = !box.checked; if (m) m.textContent = /** @type {Error} */ (e).message; }
   };
 }
 
@@ -3804,6 +4498,12 @@ async function pageNew() {
         <label class="check"><input type="radio" name="engine" value="ae" ${ME.ae && ME.ae.ready ? "" : "disabled"}> <span>After Effects (on this computer)</span></label>
         <label class="check"><input type="radio" name="engine" value="remotion"> <span>Remotion (What If style rigs)</span></label>
         ${ME.ae && !ME.ae.ready ? `<span class="hint">${esc(ME.ae.message || "After Effects is not ready.")}</span>` : ""}</div>
+      <div id="rm-opts" class="form" hidden>
+        <label class="check"><input id="rm-full" type="checkbox" checked> <span>Make it step by step on this page: Script, Voice, Design, Animatic, Camera, Actions, Board and Video by parts, Sound, Master, Publish, each approved here</span></label>
+        <label class="check"><input id="rm-reviewer" type="checkbox"> <span>Let the reviewer agent approve the steps for me (it asks me when unsure; credits stay mine)</span></label>
+        <label>Language <span class="hint">The film's words and voice. A channel's language is used when this is left on Auto.</span>
+          <select id="rm-lang"><option value="">Auto</option><option value="en">English</option><option value="vi">Tiếng Việt</option></select></label>
+        <p class="hint">A style saved from one of your Remotion films (a template) starts the film with its drawings, look and voice.</p></div>
       <label>Your idea <span class="hint">What happens in the film, who is in it, the mood. Up to 2000 characters.</span>
         <textarea id="idea" minlength="3" maxlength="2000" required placeholder="A late-night bánh mì stall in Saigon, told by the old man who runs it.">${topic ? esc(topic.text) : ""}</textarea></label>
       ${topic ? `<p class="muted">From topic #${topic.n} (${esc(topic.verdict)} ${topic.total}/50).</p>` : ""}
@@ -3825,12 +4525,18 @@ async function pageNew() {
     document.querySelectorAll("#f-reviews input").forEach((x) => { /** @type {HTMLInputElement} */ (x).checked = on.includes(/** @type {HTMLInputElement} */ (x).value); });
   };
   if (chSel) { chSel.onchange = fillFromChannel; if (chSel.value) fillFromChannel(); }
+  const rmOpts = /** @type {HTMLElement} */ (document.getElementById("rm-opts"));
+  $app.querySelectorAll("input[name=engine]").forEach((x) => x.addEventListener("change", () => {
+    rmOpts.hidden = /** @type {HTMLInputElement | null} */ ($app.querySelector("input[name=engine]:checked"))?.value !== "remotion"; }));
   onSubmit(async () => {
     const style = /** @type {HTMLInputElement | null} */ ($app.querySelector("input[name=style]:checked"));
     if (!style) throw new Error("Pick a style first.");
     const eng = /** @type {HTMLInputElement | null} */ ($app.querySelector("input[name=engine]:checked"));
     const j = await post("/jobs", { kind: "film", style: style.value, idea: field("idea").value.trim(),
       ...(eng && (eng.value === "ae" || eng.value === "remotion") ? { engine: eng.value } : {}),
+      ...(eng && eng.value === "remotion" && /** @type {HTMLInputElement} */ (document.getElementById("rm-full")).checked ? { workflow: "full" } : {}),
+      ...(eng && eng.value === "remotion" && /** @type {HTMLInputElement} */ (document.getElementById("rm-reviewer")).checked ? { reviewer: true } : {}),
+      ...(eng && eng.value === "remotion" && /** @type {HTMLSelectElement} */ (document.getElementById("rm-lang")).value ? { language: /** @type {HTMLSelectElement} */ (document.getElementById("rm-lang")).value } : {}),
       seconds: Number(field("seconds").value), review_treatment: field("treat").checked, reviews: pointsOf("f-reviews"),
       ...(chSel && chSel.value ? { channel: chSel.value } : {}),
       ...(topic && chSel && chSel.value === params.get("channel") ? { topic: topic.n } : {}) });

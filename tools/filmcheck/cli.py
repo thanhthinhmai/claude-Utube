@@ -14,7 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from filmcheck import anglecli, boardcli, camcli, editor, eleven, report, script, soundcli, speakers, voicecat, voicefx, webfetch  # noqa: E402
+from filmcheck import anglecli, boardcli, camcli, workflowcli, editor, eleven, report, script, soundcli, speakers, voicecat, voicefx, webfetch  # noqa: E402
 
 NORMAL_ROUNDS = 3        # the first review and at most 2 fix rounds (FR-010)
 EDITOR_PASS = 8.0
@@ -1724,10 +1724,23 @@ def cmd_point_approve(a) -> int:
     if getattr(a, "anyway", False) and os.environ.get("STUDIO_JOB"):     # specs/035 FR-010: never Claude inside a job
         print(f"✗ {a.point}: only the owner can approve anyway, on the job page", file=sys.stderr)
         return 1
+    if getattr(a, "part", None) and a.point in ("design", "video"):     # specs/076: one design group, one part video
+        from filmcheck import design, partvideo
+        mod = design if a.point == "design" else partvideo
+        try:
+            code, why = mod.approve(d, a.part.lower() if a.point == "design" else a.part, a.base, a.source, a.by)
+        except (design.DesignError, partvideo.PartError) as e:
+            print(f"✗ {a.point}: {e.message}", file=sys.stderr)
+            return 2
+        for w in why:
+            print(f"✗ {a.point} {a.part}: {w}", file=sys.stderr)
+        if not code:
+            print(f"✓ {a.point} {a.part} approved ({a.source})")
+        return code
     if getattr(a, "part", None):                                         # specs/075: one part of the Board
         from filmcheck import board, boardparts
         if a.point != "board":
-            print("✗ --part goes with the board point", file=sys.stderr)
+            print("✗ --part goes with the board, design or video point", file=sys.stderr)
             return 2
         try:
             code, why = boardparts.approve(d, a.part, a.base, a.source, a.by)
@@ -2457,7 +2470,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--by", default="local")
     s.add_argument("--review", default=None)
     s.add_argument("--anyway", action="store_true", help="animatic: approve with more silence than the limit (owner only)")
-    s.add_argument("--part", help="board: approve one part of a film in parts (specs/075)")
+    s.add_argument("--part", help="board or video: one part (specs/075, 076); design: one group (cast, sets, props)")
     s.add_argument("--json", action="store_true")
     s = pt.add_parser("gate")
     s.add_argument("film")
@@ -2668,6 +2681,7 @@ def parser() -> argparse.ArgumentParser:
     camcli.add_parser(sub)                                       # specs/039
     anglecli.add_parser(sub)                                     # specs/043
     boardcli.add_parser(sub)                                     # specs/045
+    workflowcli.add_parser(sub)                                  # specs/076
     fm = sub.add_parser("film", help="the film's video (specs/029)").add_subparsers(dest="cmd", required=True)
     s = fm.add_parser("replace", help="put a new video in place, keeping one previous")
     s.add_argument("film"); s.add_argument("video"); s.add_argument("--shots"); s.add_argument("--dir")
@@ -2722,6 +2736,7 @@ COMMANDS.update(soundcli.COMMANDS)
 COMMANDS.update(camcli.COMMANDS)
 COMMANDS.update(anglecli.COMMANDS)
 COMMANDS.update(boardcli.COMMANDS)
+COMMANDS.update(workflowcli.COMMANDS)
 
 
 def main(argv=None) -> int:

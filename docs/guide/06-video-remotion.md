@@ -115,6 +115,48 @@ Tập What If đi theo template 8 bước. Tri thức nằm ở `tools/remotion/
 
 Tập dài hơn 60 giây là **một phim nhiều chương**. Bài [Quy trình một tập dài như thousand-days](07-quy-trinh-thousand-days.md) đi qua từng bước với số liệu thật.
 
+## Quy trình đầy đủ trên app (specs/076)
+
+Phim Remotion bật quy trình đầy đủ thì đi hết các bước ngay trên trang việc của app, trong chính phim đó. Không cần dựng phim nháp riêng như `coin-flip-sheet`. Bước nào cũng có cùng một cách làm: xem, ghim ghi chú (dán được ảnh chụp bằng Ctrl+V), bấm "Send notes to Claude" hoặc duyệt. Bước sau chỉ mở khi bước trước đã duyệt.
+
+1. **Script**, 2. **Voice**: như mọi phim.
+3. **Design**: ba nhóm bảng mẫu. **Characters** là các nhân vật đứng cạnh nhau, có góc chính diện, ¾, nghiêng, sau lưng và các biểu cảm. **Sets** là mỗi bối cảnh một ảnh, có cả bản đêm nếu phim dùng. **Props** là các đạo cụ lặp lại. Mỗi nhóm có nút duyệt riêng. Bảng mẫu vẽ bằng chính mã mà các shot dùng, nên sửa một nhân vật ở đây thì cả phim đổi theo. Nhóm đã duyệt mà hình không đổi thì không phải duyệt lại.
+4. **Animatic**: cả phim, mỗi shot một khung chính đứng yên đúng độ dài của shot, có giọng và nhạc tạm. Xem để bắt lỗi nhịp, shot quá dài hay quá ngắn. Bấm "Note at this moment" để ghi chú ngay giây đó.
+5. **Camera**: theo cảnh, mỗi lần các cảnh của phần sắp dựng. Claude viết máy quay bằng lời ("máy giữ ngang mắt cả nhà rồi đẩy chậm vào mẹ khi mẹ giơ đồng xu"), xưởng đo máy thật của phim và viết bằng lời bên cạnh. Hai bên lệch thì nút duyệt bị khoá. Phim 2D có bảng bố cục 2D vẽ khung máy di chuyển; phim máy 3D có bảng máy 4 ô (đường máy nhìn từ trên, bố cục 3D, phim, độ cao theo thời gian). Cảnh đã duyệt được ghi vào sổ máy `camera-book/` để các phim sau học cách đặt máy.
+6. **Actions**: mỗi động tác lặp lại (tung xu, ngồi xuống, đi, cầm đồ) là một ảnh lật 5 khung lấy từ một shot mẫu của chính phim. Duyệt một lần là duyệt cách làm động tác đó cho mọi shot có nó. Claude sửa cách làm thì động tác phải duyệt lại, và Board báo các shot dùng động tác chưa duyệt.
+
+Bước 4–6 mở ở phim mở bằng New film → Remotion trên app (ô "Make it step by step on this page"), hoặc `sh bin/studio remotion workflow on <phim> --v2`. Phim đã bật quy trình trước đó vẫn ghi "soon" ở ba bước này.
+7. **Board theo phần**: mặc định mỗi chương một phần, 45–90 giây, khoảng 30 shot. Chương dài hơn 2 phút thì tách ở chỗ đổi bối cảnh.
+8. **Video theo phần**: mỗi phần dựng riêng một video có tiếng. Bạn xem, bấm "Note at this moment" để ghi chú ngay giây đó (app tự biết là shot nào), hoặc bật "Watch the previous version" để so với bản trước. Mỗi phần có nút duyệt riêng.
+9. **Sound → Master → Publish**: master được ghép từ video các phần đã duyệt, khớp từng khung, không dựng lại hình.
+
+Lệnh:
+
+- Bật quy trình: `sh bin/studio remotion workflow on <phim>`. Lệnh này cũng đề xuất cách chia phần.
+- Xem trạng thái: `sh bin/studio workflow status <phim>`.
+- Bước Design: `sh bin/studio design suggest <phim> --write` (tự tìm nhân vật, bối cảnh, đạo cụ), `design build <phim>`, `design status <phim>`.
+- Bước Animatic, Camera, Actions: `sh bin/studio remotion animatic build <phim>`, `remotion camera measure <phim> K01`, `remotion actions suggest|build <phim>`.
+- Bước Video: `sh bin/studio remotion part <phim> <phần>` (chỉ chạy trên GPU), rồi `video status <phim>`.
+- Ghép master: `sh bin/studio remotion master <phim> --from-parts`.
+- Phim đã duyệt nhân vật và bối cảnh ở một phim nháp riêng thì thêm `--from <phim nháp> --map Characters=cast,Sets=sets` khi bật. Nhóm nào có hình khớp với phần đã duyệt thì được giữ duyệt; nhóm khác hình thì chờ bạn duyệt lại.
+- Việc đang làm bằng chat muốn chuyển sang app (để worker của app trả lời "Send notes to Claude"): `sh bin/studio job adopt <mã việc>`. Lệnh in kế hoạch rồi dừng; chỉ làm thật khi thêm `--yes`, và chỉ khi chủ xưởng đồng ý.
+
+## Agent duyệt thay bạn (specs/077)
+
+Bạn không muốn tự duyệt từng bước thì bật agent duyệt. Có ba cách bật:
+
+- tick ô "Let the reviewer agent approve the steps for me" ở New film → Remotion;
+- tick ô "Let the reviewer agent approve steps for me" ở khung **Reviewer** trên trang việc;
+- chạy `sh bin/studio reviewer on <phim> [--steps camera,actions,board,video]`.
+
+Agent là một lượt Claude Opus riêng. Nó không phải Claude đang làm phim và không thấy lý lẽ của Claude đó. Mỗi khi một bước gửi duyệt, agent tự xem bằng chứng: ảnh, ảnh lật, khung trích từ video, số đo, lời máy quay. Rồi nó chấm theo bảng kiểm của bước đó (`tools/runner/checklists/`), chia ba nhóm: kỹ thuật, UI/UX, tay nghề làm video. Kết quả là một trong ba việc:
+
+- **Đạt**: agent tự duyệt. Danh sách Reviews ghi "via the reviewer", kèm điểm từng mục.
+- **Lỗi sửa được**: agent ghim ghi chú "Reviewer: …" lên đúng cảnh, shot hay phần rồi gửi Claude sửa. Agent gửi tối đa 2 vòng cho một bước. Lần thứ ba nó chuyển cho bạn.
+- **Nghi, hoặc là chuyện khẩu vị** (nội dung, giọng, tiêu đề): bước vẫn chờ bạn. Khung Reviewer hiện câu hỏi của agent, các lựa chọn và lựa chọn agent đề xuất.
+
+Agent **không bao giờ** tiêu credit ElevenLabs, miễn luật qc, trả lời câu hỏi Claude gửi bạn, hay merge. Agent không được nghe tiếng, nên âm thanh chỉ được chấm bằng số đo. Quyết định của bạn luôn thắng. Bạn duyệt trước thì kết quả của agent bị bỏ. Bấm "Undo reviewer approval" để huỷ lần duyệt của agent; bước đó quay về chờ bạn duyệt. Xem tình trạng bằng `sh bin/studio reviewer status <phim>`.
+
 ## Đọc tiếp
 
 - [Làm một video](05-lam-mot-video.md)

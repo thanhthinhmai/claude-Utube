@@ -5,18 +5,28 @@ from pathlib import Path
 
 from filmcheck import points, report, tiers
 
-STEPS = ["Treatment", "Script", "Cast", "Camera", "Board", "Voice", "Animatic", "Look", "Picture", "Shots", "Mix", "Render", "Self-check",
+STEPS = ["Treatment", "Script", "Cast", "Camera", "Design", "Board", "Voice", "Animatic", "Look", "Picture", "Shots", "Video", "Mix", "Render", "Self-check",
          "Publish"]
-GRAPH = {"Script": ["Cast", "Voice"], "Cast": ["Camera", "Board", "Picture", "Animatic"], "Camera": ["Board", "Animatic"], "Board": ["Animatic"], "Voice": ["Animatic", "Picture", "Mix"],
+GRAPH = {"Design": ["Board", "Video"], "Video": ["Mix"], "Script": ["Cast", "Voice", "Design"], "Cast": ["Camera", "Board", "Picture", "Animatic"], "Camera": ["Board", "Animatic"], "Board": ["Animatic", "Video"], "Voice": ["Animatic", "Picture", "Mix"],
          "Animatic": ["Mix", "Render"], "Look": ["Picture"], "Picture": ["Shots"], "Shots": ["Render"], "Mix": ["Self-check"],
          "Render": ["Self-check"], "Self-check": ["Publish"], "Publish": []}
-POINT_STEP = {"script": "Script", "cast": "Cast", "camera": "Camera", "board": "Board", "voice": "Voice", "animatic": "Animatic", "shots": "Shots", "mix": "Mix",
+POINT_STEP = {"script": "Script", "cast": "Cast", "camera": "Camera", "design": "Design", "video": "Video", "board": "Board", "voice": "Voice", "animatic": "Animatic", "actions": "Board", "shots": "Shots", "mix": "Mix",
               "publish": "Publish"}
 STEP_POINT = {v: k for k, v in POINT_STEP.items()}
 AE_ONLY = ("Cast", "Camera", "Board", "Animatic")   # web page films have none of them (specs/034, 035, 039, 045)
 WEB_ONLY = ("Look", "Picture", "Shots")             # AE films draw in After Effects and review the animatic
+WORKFLOW = ("Design", "Video")                      # specs/076: only Remotion films in the full workflow
 AE_LABEL = {"Mix": "Sound", "Render": "Final render"}
 AE_GRAPH = {**GRAPH, "Mix": ["Render", "Self-check"]}   # AE films: the Sound comes before the final render (specs/037)
+
+
+WORKFLOW_ORDER = ["Treatment", "Script", "Voice", "Design", "Board", "Video", "Look", "Picture", "Shots", "Mix", "Render",
+                  "Self-check", "Publish"]   # specs/076: the full workflow's order (voice before the pictures)
+
+
+def order(film_dir) -> list:
+    """The steps in this film's order: a Remotion film on the full workflow has Voice before Design and Board."""
+    return WORKFLOW_ORDER if film_dir is not None and points.is_workflow(Path(film_dir)) else STEPS
 
 
 def hidden(film_dir) -> tuple:
@@ -24,12 +34,14 @@ def hidden(film_dir) -> tuple:
     or old ones turned on, specs/045 R13)."""
     d = Path(film_dir)
     if not points.is_ae(d):
-        return AE_ONLY
+        if points.is_workflow(d):
+            return tuple(x for x in AE_ONLY if x != "Board") + ("Shots",)
+        return AE_ONLY + WORKFLOW
     try:
         board = "board" in points.load(d)["on"]
     except Exception:                             # noqa: BLE001 — no points file yet
         board = False
-    return WEB_ONLY if board else WEB_ONLY + ("Board",)
+    return (WEB_ONLY if board else WEB_ONLY + ("Board",)) + WORKFLOW
 
 
 def after(step: str, film_dir=None) -> list:
@@ -45,8 +57,8 @@ def after(step: str, film_dir=None) -> list:
             seen.add(s)
             todo += g.get(s, [])
     if film_dir is not None:
-        return [s for s in STEPS if s in seen and s not in hide]
-    return [s for s in STEPS if s in seen]
+        return [s for s in order(film_dir) if s in seen and s not in hide]
+    return [s for s in STEPS if s in seen and s not in WORKFLOW]     # specs/076 steps belong to workflow films only
 
 
 def impact(point: str, film_dir=None) -> list:
@@ -127,8 +139,8 @@ def camera_state(d: Path) -> tuple:
 def board_state(d: Path) -> tuple:
     """Board step (AE films, specs/045): skipped (point off: films made before the What If method) · todo (stills
     missing or not every shot checked, or a blocking item fails) · stale (a still is older than its shot) · done."""
-    if not points.is_ae(d):
-        return ("skipped", "not an After Effects film")
+    if not (points.is_ae(d) or points.is_remotion(d)):       # specs/073: a Remotion film has a Board too
+        return ("skipped", "not an After Effects or Remotion film")
     if "board" not in points.load(d)["on"]:
         return ("skipped", "Board off for this film")
     from filmcheck import board
@@ -144,6 +156,19 @@ def board_state(d: Path) -> tuple:
         return ("done", "")
     bad = [k for k, r in s["shots"].items() if r["state"] != "clean"]
     return ("todo", f"{len(bad)} shot(s) to draw, check or fix" if bad else "")
+
+
+def workflow_state(d: Path, sid: str) -> tuple:
+    """Design and Video steps (specs/076, a Remotion film on the full workflow): todo · stale · done."""
+    from filmcheck import workflow
+    try:
+        if not workflow.is_workflow(d):
+            return ("skipped", "not on the full workflow")
+        from filmcheck import design, partvideo
+        st = (design if sid == "design" else partvideo).overall(d)
+    except Exception as e:                           # noqa: BLE001 — a broken file: say why on the rail
+        return ("stale", str(getattr(e, "message", e))[:120])
+    return {"approved": ("done", ""), "stale": ("stale", "changed since it was approved")}.get(st, ("todo", ""))
 
 
 def animatic_state(d: Path) -> tuple:
@@ -173,6 +198,8 @@ def base_states(film_dir: Path) -> dict:
     out["Cast"] = cast_state(d)
     out["Camera"] = camera_state(d)
     out["Board"] = board_state(d)
+    out["Design"] = workflow_state(d, "design")
+    out["Video"] = workflow_state(d, "video")
     out["Animatic"] = animatic_state(d) if points.is_ae(d) else ("skipped", "not an After Effects film")
     out["Look"] = ("done", "") if (d / "index.html").is_file() else ("todo", "")
     out["Picture"] = (_tier_state(d, "plan", fp) or "todo", "")
@@ -221,7 +248,7 @@ def status(film_dir: Path, job_step: str = None, pending: set = frozenset(), bus
     out = []
     ae = points.is_ae(d)
     hide = hidden(d)
-    for name in STEPS:
+    for name in order(d):
         if name in hide:
             continue                     # each kind of film shows only its own steps (specs/034, 035)
         state, note = base[name]

@@ -77,6 +77,91 @@ def cmd_ui(a):
 
 
 # ---------- job ----------
+ADOPT_SKIP = (".rm", "*.lock", ".pulled", ".work-*", "busy.json", "__pycache__", "node_modules")
+
+
+def job_adopt(a) -> int:
+    """specs/076 FR-030: a film job of the chat flow becomes the app's: pull the app's edits, push the film to the app,
+    copy the whole film into the job's own folder of the app, and hand the open review to the app's worker."""
+    import shutil
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from filmcheck import appsync
+    from studio import store
+    if not HOST:
+        print("✗ job adopt needs the app running for this project (sh bin/studio app start)", file=sys.stderr)
+        return 2
+    j = jobs.load(a.id)
+    film = (j.get("input") or {}).get("film") or (j.get("links") or {}).get("film")   # a chat job keeps it in links
+    if j.get("kind") != "film" or not film:
+        print("✗ only a film job can move to the app", file=sys.stderr)
+        return 2
+    if j.get("source") != "chat":
+        print(f"✗ {a.id} is already the app's job" + (f" (adopted {j['adopted_at']})" if j.get("adopted_at") else ""), file=sys.stderr)
+        return 2
+    if j["status"] in jobs.FINAL:
+        print(f"✗ {a.id} is {j['status']}", file=sys.stderr)
+        return 2
+    src = PROJECT / "films" / film
+    dst = Path(HOST["data"]) / "jobs" / a.id / "films" / film
+    open_rv = [rid for rid in j.get("review_ids") or [] if not reviews.poll(rid)]
+    plan = [f"job adopt {a.id} ({film}):",
+            f"  1. film pull {film}: the app's edits come into the project (refused when both sides changed)",
+            f"  2. film push {film}: the video, episode/ and public/ go to the app's film",
+            f"  3. the whole film is copied into the job's folder of the app: {dst}",
+            "  4. the job becomes the app's: \"Send notes to Claude\" is answered by the app's worker (a new Claude session)",
+            f"  5. the open review{'s' if len(open_rv) != 1 else ''} ({', '.join(open_rv) or 'none'}) move to the app; a chat `review wait` stops",
+            "  Approvals and notes are kept. The project copy is no longer the one the app edits."]
+    if not a.yes:
+        out(*plan, "Nothing done: run again with --yes when the owner agrees.")
+        return 1
+    try:
+        from studio import host
+        owner = host.owner_id(Path(HOST["data"]))
+        lib = Path(HOST["data"]) / "accounts" / owner / "films" / film if owner else None
+        st = appsync.find_store(film, app_film=lambda _n: lib if lib and lib.is_dir() else None)
+        r = appsync.pull(src, st)
+        out(f"✓ pulled {len(r['files'])} file(s) from {r['store']}")
+        appsync.push(src, st)
+        out("✓ pushed to the app")
+    except appsync.SyncError as e:
+        print(f"✗ {e}", file=sys.stderr)
+        return 4 if e.code == 1 else e.code
+    if dst.exists():
+        print(f"✗ {dst} exists already", file=sys.stderr)
+        return 2
+
+    def link_or_copy(x, y):
+        if str(x).endswith((".mp4", ".wav", ".mp3")):
+            try:
+                os.link(x, y)                  # read only for the job: renders write new files, never through these
+                return y
+            except OSError:
+                pass
+        return shutil.copy2(x, y)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(src, dst, copy_function=link_or_copy, ignore=shutil.ignore_patterns(*ADOPT_SKIP), symlinks=False)
+    out(f"✓ copied the film into {dst}")
+    now = store.now_iso()
+
+    def f(x):
+        x["source"], x["adopted_at"], x["adopted_from"] = "app", now, str(src)
+        x["film_dir"] = str(dst.resolve())
+        x.setdefault("charged", 0)                     # the worker resumes only its own jobs (they have "charged")
+        x["input"] = {**(x.get("input") or {}), "film": film}
+        for k, v in (("agent_session", None), ("cost_usd", 0.0), ("queue_seq", time.time_ns()), ("run_count", 0),
+                     ("failure_kind", None), ("restarts", 0), ("qa", None)):
+            x.setdefault(k, v)                         # the fields of a worker job (jobs.build, queued)
+        x["log"].append(jobs._line("Moved from the chat to the app (job adopt): the app's worker answers the notes"))
+    jobs.update(a.id, f)
+    for rid in open_rv:
+        rv = reviews.load(rid)
+        rv.pop("decision", None)
+        rv["moved_to_app"] = now
+        store.doc_put("review", rid, rv)
+    out(f"✓ {a.id} is the app's job now")
+    return 0
+
+
 def cmd_job(a):
     if a.action == "start":
         # specs/025: where the film is made, so the job page can show the parts already done
@@ -112,6 +197,8 @@ def cmd_job(a):
         if HOST and a.film:
             link_film(a.film)
         return 0
+    if a.action == "adopt":
+        return job_adopt(a)
     if a.action == "fail":
         jobs.finish(a.id, "failed", error=a.text)
         return 0
@@ -443,6 +530,9 @@ def cmd_review(a):
     if a.action == "wait":
         deadline = time.time() + a.timeout
         while True:
+            if (reviews.load(a.id) or {}).get("moved_to_app"):      # specs/076 FR-030: the app's worker answers it now
+                out("→ this job moved to the app (job adopt): the app's worker carries on; stop waiting here")
+                return 5
             d = reviews.poll(a.id)
             if d:
                 reviews.resume(a.id, d)
@@ -483,6 +573,8 @@ def main(argv=None) -> int:
     s.add_argument("--by", choices=["studio", "customer"], help="online: who caused the failure (FR-006a)")
     s = js.add_parser("stop"); s.add_argument("id")
     s = js.add_parser("show"); s.add_argument("id")
+    s = js.add_parser("adopt", help="specs/076: move a chat film job to the app (owner's consent: --yes)")
+    s.add_argument("id"); s.add_argument("--yes", action="store_true")
     j.set_defaults(fn=cmd_job)
 
     r = sub.add_parser("review", help="yêu cầu duyệt")

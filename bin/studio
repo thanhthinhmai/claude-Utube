@@ -670,7 +670,8 @@ case ${1:-} in
   blender) shift; cmd_blender "$@" ;;
   config) if [ "${2:-}" = ae ]; then shift 2; cmd_ae config "$@"; else cmd_filmcheck "$@"; fi ;;
   ui | job | review | admin | app) cmd_studio "$@" ;;
-  script | web | qc | publish | eleven | channel | lesson | topics | kit | point | edit | people | shots | notes | film | cast | animatic | sound | camera | angles | board) cmd_filmcheck "$@" ;;
+  reviewer) shift; py=python3; [ -x "$VENV/bin/python" ] && py="$VENV/bin/python"; STUDIO_ROOT="${STUDIO_ROOT:-$ROOT}" exec "$py" "$ROOT/tools/filmcheck/reviewerset.py" "$@" ;;
+  script | web | qc | publish | eleven | channel | lesson | topics | kit | point | edit | people | shots | notes | film | cast | animatic | sound | camera | angles | board | design | video | workflow | rmcam | rmanim | rmact | camera-book) cmd_filmcheck "$@" ;;
   help | -h | --help) usage ;;
   '') usage >&2; exit 2 ;;
   *) echo "✗ lệnh lạ: $1" >&2; usage >&2; exit 2 ;;
