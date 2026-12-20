@@ -149,6 +149,14 @@ class SamePicture(unittest.TestCase):                                        # F
         self.assertTrue(boardparts.gate(self.d, ["S4"]))
         self.assertEqual(boardparts.state(self.d, "P2"), "stale")          # the answer is remembered, not recomputed
 
+    def test_resent_after_a_change_can_be_approved(self):              # coin-flip 2026-12-20: C01 stuck as "stale"
+        self.redraw((200, 40, 40))
+        self.assertEqual(boardparts.state(self.d, "P2"), "stale")
+        boardparts.send(self.d, "P2")
+        self.assertEqual(boardparts.state(self.d, "P2"), "waiting")
+        self.assertEqual(boardparts.approve(self.d, "P2")[0], 0)
+        self.assertEqual(boardparts.state(self.d, "P2"), "approved")
+
     def test_changed_check_or_note_asks_again(self):
         self.redraw((240, 200, 40))
         board.record(self.d, "S4", "light", False, "no light source")
