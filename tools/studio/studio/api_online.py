@@ -177,6 +177,7 @@ class JobIn(BaseModel):
     engine: Optional[Literal["page", "ae", "remotion"]] = None     # specs/032, 044: who draws the picture (After Effects needs the desktop app)
     workflow: Optional[Literal["full"]] = None    # specs/076 T041: a Remotion film made step by step on the app (workflow v2)
     language: Optional[str] = Field(default=None, pattern=r"^[a-z]{2}(-[A-Za-z]{2})?$")
+    reviewer: bool = False                        # specs/077: the reviewer agent reviews the steps for the owner
     revise_of: Optional[str] = Field(default=None, max_length=60)
     note: Optional[str] = Field(default=None, max_length=2000)
     # learn
@@ -294,6 +295,8 @@ def make_job(body: JobIn, a) -> dict:
         inp["workflow"] = "full"
     if body.language:
         inp["language"] = body.language
+    if body.reviewer:
+        inp["reviewer"] = True
     if slug:
         inp["channel"] = slug
     if body.topic is not None:                         # a topic of the channel's queue (specs/013 FR-009)
