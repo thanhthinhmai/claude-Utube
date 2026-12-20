@@ -17,7 +17,7 @@ POINT_KINDS = ("script", "cast", "camera", "design", "board", "voice", "animatic
                "publish")   # review points (specs/026, 034, 035, 039, 076)
 VALUES = {"approve", "revise", "accept_anyway", "stop"}
 LABEL = {"approve": "Approve", "revise": "Request changes", "accept_anyway": "Accept anyway", "stop": "Stop"}   # = DECISION in web/app.js
-SOURCES = {"ui", "chat", "api", "reviewer"}   # reviewer: the reviewer agent (specs/077)
+SOURCES = {"ui", "chat", "api", "reviewer", "autopilot"}   # reviewer: the reviewer agent (specs/077)
 ID = re.compile(r"^r-\d{8}-\d{6}-[0-9a-f]{4}$")
 RESUME_AFTER = 60       # decided, but nobody waited for this long → the job waits to be resumed
 MAX_SUMMARY = 200_000
@@ -228,18 +228,18 @@ def point_decision(r: dict, value: str, note: str, source: str, base, by, anyway
         points.reject(d, r["kind"], note, by or r.get("owner") or "local")
         return
     if r["kind"] == "board" and points.is_workflow(d):
-        if source == "reviewer":                    # specs/077: the reviewer approves the clean parts it looked at
+        if source in ("reviewer", "autopilot"):     # specs/077/078: approve the clean parts it looked at
             from filmcheck import boardparts
-            boardparts.approve_clean(d, "reviewer", by or "reviewer")
+            boardparts.approve_clean(d, source, by or source)
         _parts_round(d)                             # specs/076: a Board in parts is approved part by part
         return
     if r["kind"] == "camera" and points.rm_camera(d):
         from filmcheck import rmcamera              # specs/076 R10: Camera scene by scene, in rounds
-        _round(d, rmcamera, "scene", by, "reviewer" if source == "reviewer" else "ui")
+        _round(d, rmcamera, "scene", by, source if source in ("reviewer", "autopilot") else "ui")
         return
     if r["kind"] == "actions" and points.rm_camera(d):
         from filmcheck import rmactions             # specs/076 R11: action by action, in rounds
-        _round(d, rmactions, "action", by, "reviewer" if source == "reviewer" else "ui")
+        _round(d, rmactions, "action", by, source if source in ("reviewer", "autopilot") else "ui")
         return
     code, why = points.approve(d, r["kind"], base, "api" if source == "api" else source, by or r.get("owner") or "local", r["id"],
                                anyway=anyway and source == "ui")
@@ -305,13 +305,15 @@ def decide(rid: str, value: str, note: str = None, source: str = "ui", base: str
     d = {"value": value, "note": note, "source": source, "at": store.now_iso()}
     if not store.doc_create("decision", rid, {**d, "owner": r.get("owner", "local")}):
         raise StudioError("already_decided", "yêu cầu này đã được duyệt", 409)
-    where = {"ui": "UI", "reviewer": "the reviewer"}.get(source, "chat")
-    if r["kind"] in POINT_KINDS and source != "reviewer":     # specs/077: the owner decided, the reviewer's rounds restart
+    where = {"ui": "UI", "reviewer": "the reviewer", "autopilot": "the autopilot"}.get(source, "chat")
+    if r["kind"] in POINT_KINDS:                    # specs/077/078: the reviewer's rounds and the autopilot's count
         try:
             from filmcheck import reviewerset
             fd = film_folder(jobs.load(r["job_id"]))
-            if fd is not None:
+            if fd is not None and source != "reviewer":
                 reviewerset.reset_rounds(fd, r["kind"])
+            if fd is not None and value == "approve":
+                reviewerset.approved(fd, r["kind"])
         except Exception:   # noqa: BLE001 - the reviewer's book never blocks a decision
             pass
     jobs.log(r["job_id"], f"{KINDS[r['kind']].capitalize()}: {LABEL[value]} (via {where})" + (f": {note[:200]}" if note else ""))

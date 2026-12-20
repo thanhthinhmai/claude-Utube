@@ -55,6 +55,7 @@ WRITE_ROLES = {"customer", "admin"}            # a token limited to reading (any
 
 class ReviewerIn(BaseModel):                                                  # specs/077
     on: bool
+    autopilot: Optional[bool] = None                                          # specs/078
     steps: Optional[list[Literal["script", "cast", "camera", "design", "voice", "animatic", "actions", "board", "video",
                                  "shots", "mix", "publish"]]] = Field(default=None, max_length=12)
 
@@ -438,10 +439,11 @@ def create_app() -> FastAPI:
         if d is None:
             raise StudioError("not_found", "this job has no film folder yet", 404)
         try:
-            s = reviewerset.set_on(d, body.on, body.steps)
+            s = reviewerset.set_on(d, body.on, body.steps, body.autopilot)
         except reviewerset.ReviewerError as e:
             raise StudioError("invalid", e.message, 422) from None
-        jobs.log(job_id, f"Reviewer: {'on' if s['on'] else 'off'} ({', '.join(s['steps'])})")
+        jobs.log(job_id, f"Reviewer: {'on' if s['on'] else 'off'}, autopilot {'on' if s['autopilot'] else 'off'} "
+                         f"({', '.join(s['steps'])})")
         return reviewerset.status(d, j)
 
     @app.post(api + "/reviews/{rid}/undo-reviewer")
@@ -453,8 +455,8 @@ def create_app() -> FastAPI:
             raise StudioError("forbidden", "only the owner, from the page, undoes the reviewer", 403)
         r = reviews.load(rid, owner(request))
         dec = r["decision"] or {}
-        if dec.get("source") != "reviewer" or dec.get("value") != "approve":
-            raise StudioError("not_allowed", "this review was not approved by the reviewer", 409)
+        if dec.get("source") not in ("reviewer", "autopilot") or dec.get("value") != "approve":
+            raise StudioError("not_allowed", "this review was not approved by the reviewer or the autopilot", 409)
         j = jobs.load(r["job_id"])
         d = donesofar.film_dir(j)
         if d is None:

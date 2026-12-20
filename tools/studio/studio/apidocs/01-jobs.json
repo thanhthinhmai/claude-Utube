@@ -79,7 +79,7 @@
     },
     "PUT /api/v1/jobs/{job_id}/reviewer": {
       "summary": "Turn the reviewer agent on or off for a film job",
-      "description": "`on` true or false and optionally `steps` (script, cast, camera, design, voice, animatic, actions, board, video, shots, mix, publish; default all). Written in the film's film.json. The reviewer never answers questions, never spends credits and never excepts a check: those stay with the owner.",
+      "description": "`on` true or false, optionally `autopilot` (specs/078: decide the reviewer's questions for the owner with its recommendation, at most 3 times per step since its last approval) and `steps` (script, cast, camera, design, voice, animatic, actions, board, video, shots, mix, publish; default all). Written in the film's film.json. The reviewer never answers questions, never spends credits and never excepts a check: those stay with the owner.",
       "access": "member"
     },
     "POST /api/v1/jobs/{job_id}/stop": {

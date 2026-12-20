@@ -157,6 +157,13 @@ Agent là một lượt Claude Opus riêng. Nó không phải Claude đang làm 
 
 Agent **không bao giờ** tiêu credit ElevenLabs, miễn luật qc, trả lời câu hỏi Claude gửi bạn, hay merge. Agent không được nghe tiếng, nên âm thanh chỉ được chấm bằng số đo. Quyết định của bạn luôn thắng. Bạn duyệt trước thì kết quả của agent bị bỏ. Bấm "Undo reviewer approval" để huỷ lần duyệt của agent; bước đó quay về chờ bạn duyệt. Xem tình trạng bằng `sh bin/studio reviewer status <phim>`.
 
+**Autopilot** (specs/078): bạn muốn phim tự chạy tới cuối mà không phải trả lời agent duyệt thì bật ô "Autopilot: decide the reviewer's questions for me" ở khung Reviewer, hoặc chạy `sh bin/studio reviewer autopilot on <phim>`.
+
+- Agent duyệt hỏi mà mọi mục đã đạt và nó đề xuất duyệt: autopilot duyệt.
+- Các trường hợp khác: autopilot gửi lại Claude kèm mục trượt, câu hỏi và lựa chọn agent đề xuất. Claude được dặn dựng lại các bước phía trước đã stale trước.
+- Mỗi bước, autopilot quyết tối đa 3 lần kể từ lần duyệt gần nhất. Quá 3 lần thì bước đó chờ bạn.
+- Autopilot không trả lời câu hỏi của Claude (credit ElevenLabs), không miễn luật qc và không thay phim trên app.
+
 ## Đọc tiếp
 
 - [Làm một video](05-lam-mot-video.md)
