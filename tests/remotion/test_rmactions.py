@@ -134,6 +134,26 @@ class Actions(unittest.TestCase):
             self.assertEqual(reviews._round(d, rmactions, "action"), ["coin-flip"])
             self.assertEqual(rmactions.state(d, "coin-flip"), "approved")
 
+    def test_reviewer_pins_and_approves_actions(self):            # specs/077
+        sys.path.insert(0, str(ROOT / "tools" / "studio"))
+        sys.path.insert(0, str(ROOT / "tools" / "runner"))
+        import reviewer
+        from filmcheck import reviewerset
+        from studio import reviews
+        with tempfile.TemporaryDirectory() as t:
+            d = act_film(Path(t))
+            rmactions.build(d, draw=fake_draw, clip=lambda *_: False, say=quiet)
+            rmactions.send(d)
+            self.assertTrue(reviewer.pin(d, "actions", {"target": "coin-flip", "text": "The hand floats above the coin"}))
+            self.assertFalse(reviewer.pin(d, "actions", {"target": "nope", "text": "x"}))
+            n = [n for _, n in rmactions.NOTES.all_notes(rmactions.NOTES.load(d))]
+            self.assertEqual([(x["by"], x["text"]) for x in n], [("reviewer", "Reviewer: The hand floats above the coin")])
+            for _, x in rmactions.NOTES.all_notes(rmactions.NOTES.load(d)):
+                rmactions.note_remove(d, x["id"])
+            self.assertEqual(reviews._round(d, rmactions, "action", "reviewer", "reviewer"), ["coin-flip"])
+            self.assertEqual(reviewerset.undo(d, "actions"), ["actions@coin-flip"])
+            self.assertNotEqual(rmactions.state(d, "coin-flip"), "approved")
+
     def test_v2_step_is_built(self):
         with tempfile.TemporaryDirectory() as t:
             d = act_film(Path(t))

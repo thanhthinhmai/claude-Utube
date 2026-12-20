@@ -53,6 +53,12 @@ class SoundNoteIn(BaseModel):                  # specs/037 US3: a Sound note on 
 WRITE_ROLES = {"customer", "admin"}            # a token limited to reading (any other role) may not change notes
 
 
+class ReviewerIn(BaseModel):                                                  # specs/077
+    on: bool
+    steps: Optional[list[Literal["script", "cast", "camera", "design", "voice", "animatic", "actions", "board", "video",
+                                 "shots", "mix", "publish"]]] = Field(default=None, max_length=12)
+
+
 class PointsIn(BaseModel):
     on: list[Literal["script", "cast", "camera", "design", "board", "voice", "animatic", "actions", "shots", "video", "mix", "publish"]] = Field(max_length=12)
 
@@ -413,6 +419,51 @@ def create_app() -> FastAPI:
             raise StudioError("point_locked", str(e), 409) from None
         jobs.log(job_id, f"Review points: {', '.join(on) or 'none'}")
         return {"on": on}
+
+    # ---------- the reviewer agent (specs/077) ----------
+    @app.get(api + "/jobs/{job_id}/reviewer")
+    def job_reviewer(job_id: str, request: Request):
+        from filmcheck import reviewerset
+        j = _film_job(job_id, request)
+        d = donesofar.film_dir(j)
+        if d is None:
+            return {**reviewerset.settings(Path("/nonexistent"), j), "rounds": {}, "undone": {}, "last": []}
+        return reviewerset.status(d, j)
+
+    @app.put(api + "/jobs/{job_id}/reviewer")
+    def job_reviewer_set(job_id: str, body: ReviewerIn, request: Request):
+        from filmcheck import reviewerset
+        j = _film_job(job_id, request)
+        d = donesofar.film_dir(j)
+        if d is None:
+            raise StudioError("not_found", "this job has no film folder yet", 404)
+        try:
+            s = reviewerset.set_on(d, body.on, body.steps)
+        except reviewerset.ReviewerError as e:
+            raise StudioError("invalid", e.message, 422) from None
+        jobs.log(job_id, f"Reviewer: {'on' if s['on'] else 'off'} ({', '.join(s['steps'])})")
+        return reviewerset.status(d, j)
+
+    @app.post(api + "/reviews/{rid}/undo-reviewer")
+    def undo_reviewer(rid: str, request: Request):
+        """The owner takes back an approval the reviewer made: the step's approvals by the reviewer are removed and
+        the reviewer leaves this content to the owner (FR-011)."""
+        from filmcheck import reviewerset
+        if getattr(request.state, "token", None) is not None:
+            raise StudioError("forbidden", "only the owner, from the page, undoes the reviewer", 403)
+        r = reviews.load(rid, owner(request))
+        dec = r["decision"] or {}
+        if dec.get("source") != "reviewer" or dec.get("value") != "approve":
+            raise StudioError("not_allowed", "this review was not approved by the reviewer", 409)
+        j = jobs.load(r["job_id"])
+        d = donesofar.film_dir(j)
+        if d is None:
+            raise StudioError("not_found", "the film folder of this job is gone", 404)
+        removed = reviewerset.undo(d, r["kind"], owner(request) or "owner")
+        store.doc_update("review", rid, lambda x: x.update(reviewer={**(x.get("reviewer") or {}), "undone": store.now_iso()}))
+        jobs.log(r["job_id"], f"The owner undid the reviewer's approval of {r['kind']} ({len(removed)} approval(s)); "
+                              f"it waits for the owner's review")
+        return {"removed": removed}
 
     # ---------- reviews ----------
     def _review_out(r: dict) -> dict:

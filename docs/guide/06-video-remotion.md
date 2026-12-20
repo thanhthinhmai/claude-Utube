@@ -141,6 +141,22 @@ Lệnh:
 - Phim đã duyệt nhân vật và bối cảnh ở một phim nháp riêng thì thêm `--from <phim nháp> --map Characters=cast,Sets=sets` khi bật. Nhóm nào có hình khớp với phần đã duyệt thì được giữ duyệt; nhóm khác hình thì chờ bạn duyệt lại.
 - Việc đang làm bằng chat muốn chuyển sang app (để worker của app trả lời "Send notes to Claude"): `sh bin/studio job adopt <mã việc>`. Lệnh in kế hoạch rồi dừng; chỉ làm thật khi thêm `--yes`, và chỉ khi chủ xưởng đồng ý.
 
+## Agent duyệt thay bạn (specs/077)
+
+Bạn không muốn tự duyệt từng bước thì bật agent duyệt. Có ba cách bật:
+
+- tick ô "Let the reviewer agent approve the steps for me" ở New film → Remotion;
+- tick ô "Let the reviewer agent approve steps for me" ở khung **Reviewer** trên trang việc;
+- chạy `sh bin/studio reviewer on <phim> [--steps camera,actions,board,video]`.
+
+Agent là một lượt Claude Opus riêng. Nó không phải Claude đang làm phim và không thấy lý lẽ của Claude đó. Mỗi khi một bước gửi duyệt, agent tự xem bằng chứng: ảnh, ảnh lật, khung trích từ video, số đo, lời máy quay. Rồi nó chấm theo bảng kiểm của bước đó (`tools/runner/checklists/`), chia ba nhóm: kỹ thuật, UI/UX, tay nghề làm video. Kết quả là một trong ba việc:
+
+- **Đạt**: agent tự duyệt. Danh sách Reviews ghi "via the reviewer", kèm điểm từng mục.
+- **Lỗi sửa được**: agent ghim ghi chú "Reviewer: …" lên đúng cảnh, shot hay phần rồi gửi Claude sửa. Agent gửi tối đa 2 vòng cho một bước. Lần thứ ba nó chuyển cho bạn.
+- **Nghi, hoặc là chuyện khẩu vị** (nội dung, giọng, tiêu đề): bước vẫn chờ bạn. Khung Reviewer hiện câu hỏi của agent, các lựa chọn và lựa chọn agent đề xuất.
+
+Agent **không bao giờ** tiêu credit ElevenLabs, miễn luật qc, trả lời câu hỏi Claude gửi bạn, hay merge. Agent không được nghe tiếng, nên âm thanh chỉ được chấm bằng số đo. Quyết định của bạn luôn thắng. Bạn duyệt trước thì kết quả của agent bị bỏ. Bấm "Undo reviewer approval" để huỷ lần duyệt của agent; bước đó quay về chờ bạn duyệt. Xem tình trạng bằng `sh bin/studio reviewer status <phim>`.
+
 ## Đọc tiếp
 
 - [Làm một video](05-lam-mot-video.md)

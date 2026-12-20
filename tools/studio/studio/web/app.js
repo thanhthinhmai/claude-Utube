@@ -16,7 +16,7 @@ let MODE = "local";
 /** @type {any} */
 let ME = null;
 const DECISION = { approve: "Approve", revise: "Request changes", accept_anyway: "Accept anyway", stop: "Stop" };
-const SOURCE = { ui: "the studio", chat: "the chat", api: "the API" };
+const SOURCE = { ui: "the studio", chat: "the chat", api: "the API", reviewer: "the reviewer" };
 
 // ---------- helpers ----------
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -3206,7 +3206,10 @@ async function pageJob(id) {
     j.links.style && `<a href="#/styles/${esc(j.links.style)}">Style: ${esc(j.links.style)}</a>`,
   ].filter(Boolean).join(" · ");
   const revs = j.reviews.map((r) => `<li class="panel"><a href="#/reviews/${esc(r.id)}">${esc(REVIEW[r.kind])}</a>
-      ${r.decision ? `<span class="muted">${esc(DECISION[r.decision.value])} · via ${esc(SOURCE[r.decision.source])}</span>` : `<span class="badge s-waiting_review">Needs your review</span>`}</li>`).join("");
+      ${r.decision ? `<span class="muted">${esc(DECISION[r.decision.value])} · via ${esc(SOURCE[r.decision.source])}</span>` : `<span class="badge s-waiting_review">Needs your review</span>`}
+      ${r.decision && r.decision.source === "reviewer" && r.decision.value === "approve" && !(r.reviewer && r.reviewer.undone)
+        ? `<button class="small" data-undo-reviewer="${esc(r.id)}" title="Take back this approval: you review the step yourself">Undo reviewer approval</button>` : ""}
+      ${r.reviewer && r.reviewer.state === "done" ? reviewerItems(r.reviewer) : ""}</li>`).join("");
   const open = j.status === "waiting_review" ? j.reviews.find((r) => !r.decision) : null;
   $app.innerHTML = `${back("#/", "Jobs")}
     ${head(esc(KIND[j.kind] || j.kind), `${esc(j.name)} ${badge(j.status)}`, j.usage && j.usage.calls
@@ -3229,6 +3232,7 @@ async function pageJob(id) {
     ${j.status === "waiting_resume" ? `<p class="notice">You decided, but the Claude session is no longer waiting. Open Claude Code again and say “continue job ${esc(j.name)}”.</p>` : ""}
     ${j.status === "inactive" ? `<p class="notice">No updates for over 10 minutes: the Claude session may have closed or stopped.</p>` : ""}
     ${j.error ? `<p class="error">${esc(j.error)}</p>` : ""}
+    ${j.kind === "film" ? `<div class="panel reviewer-panel" id="reviewer-slot">${reviewerOpenHtml(open)}</div>` : ""}
     ${j.kind === "film" ? `<div class="panel rail-panel" id="rail-slot" hidden></div>` : ""}
     <div class="panel" id="step-panel">${stepHtml(j)}</div>
     ${j.kind === "film" ? `<div class="panel done" id="done-slot" hidden></div>` : ""}
@@ -3256,6 +3260,14 @@ async function pageJob(id) {
     slot.innerHTML = (f.has_video ? `<p class="shot-notes-link"><a class="button" href="#/films/${esc(j.links.film)}">Shot notes</a>
       <span class="muted small">Watch the film shot by shot and write what to fix (specs/029).</span></p>` : "") + tiersHtml(f.tiers);
   }).catch(() => {});
+  if (j.kind === "film") reviewerPanel(j, open);
+  document.querySelectorAll("button[data-undo-reviewer]").forEach((el) => { /** @type {HTMLButtonElement} */ (el).onclick = async () => {
+    const b = /** @type {HTMLButtonElement} */ (el);
+    if (!confirm("Take back the reviewer's approval of this step? You then review it yourself.")) return;
+    b.disabled = true;
+    try { await post(`/reviews/${encodeURIComponent(b.dataset.undoReviewer || "")}/undo-reviewer`); route(); }
+    catch (e) { alert(/** @type {Error} */ (e).message); b.disabled = false; }
+  }; });
   const sendAnswer = /** @type {HTMLButtonElement | null} */ (document.getElementById("send-answer"));
   if (sendAnswer) sendAnswer.onclick = async () => {
     const note = field("answer").value.trim(), msg = document.getElementById("answer-msg");
@@ -3281,6 +3293,52 @@ async function pageJob(id) {
     stop.disabled = true;
     try { await post(`/jobs/${encodeURIComponent(id)}/stop`); } catch (e) { alert(e.message); }
     route();
+  };
+}
+
+// ---------- the reviewer agent (specs/077) ----------
+const RV_GROUP = { tech: "Tech", ux: "UI/UX", craft: "Craft" };
+const RV_MARK = { pass: "✓", fail: "✗", unsure: "?" };
+/** The reviewer's checklist, item by item. @param {any} rv */
+function reviewerItems(rv) {
+  const items = rv.items || [];
+  if (!items.length) return "";
+  const bad = items.filter((/** @type {any} */ i) => i.result !== "pass").length;
+  return `<details class="rv-items"><summary class="small">Reviewer: ${items.length - bad}/${items.length} items pass${rv.summary ? ` · ${esc(rv.summary)}` : ""}</summary>
+    <table class="small"><tbody>${items.map((/** @type {any} */ i) => `<tr class="rv-${esc(i.result)}"><td>${RV_MARK[i.result] || "?"}</td>
+      <td>${esc(RV_GROUP[i.group] || i.group)}</td><td><code>${esc(i.id)}</code></td><td>${esc(i.why)}</td></tr>`).join("")}</tbody></table>
+    ${(rv.notes || []).length ? `<p class="small"><b>Notes sent:</b></p><ul class="small">${rv.notes.map((/** @type {any} */ n) =>
+      `<li><b>${esc(n.target)}</b>${n.at !== undefined ? ` @${Number(n.at).toFixed(1)} s` : ""}: ${esc(n.text)}</li>`).join("")}</ul>` : ""}</details>`;
+}
+/** What the reviewer is doing with the open review. @param {any} open */
+function reviewerOpenHtml(open) {
+  const rv = open && open.reviewer;
+  const head = `<div class="row"><p class="section-title">Reviewer</p><label class="check small"><input id="rv-on" type="checkbox" disabled>
+    <span>Let the reviewer agent approve steps for me</span></label><span class="msg small" id="rv-msg"></span></div>
+    <p class="muted small" id="rv-state">An independent Claude (Opus) looks at each step like you would: tech, UI/UX and film craft. It approves clean steps, sends fixable problems to Claude (2 rounds at most) and asks you when unsure. Credits, exceptions and questions stay yours.</p>`;
+  if (!rv) return head;
+  if (rv.state === "running") return head + `<p class="notice">The reviewer is looking at the ${esc(open.kind)}…</p>`;
+  if (rv.state === "error") return head + `<p class="notice">The reviewer could not review the ${esc(open.kind)} (${esc(rv.error || "error")}): it waits for you.</p>`;
+  if (rv.state === "done" && rv.verdict === "ask") return head + `<div class="notice rv-ask"><p><b>The reviewer asks you about the ${esc(open.kind)}:</b></p>
+    ${(rv.questions || []).map((/** @type {any} */ q) => `<p>${esc(q.text)}</p>${(q.options || []).length ? `<ul class="small">${q.options.map((/** @type {string} */ o) =>
+      `<li>${esc(o)}${q.recommend && o === q.recommend ? " <b>(recommended)</b>" : ""}</li>`).join("")}</ul>` : ""}${q.recommend && !(q.options || []).includes(q.recommend) ? `<p class="small">Recommended: ${esc(q.recommend)}</p>` : ""}`).join("")}
+    <p class="small muted">Decide below with Approve or Send notes to Claude, as usual.</p>${reviewerItems(rv)}</div>`;
+  return head;
+}
+/** The reviewer switch of a film job. @param {any} j @param {any} open */
+async function reviewerPanel(j, open) {
+  const box = /** @type {HTMLInputElement | null} */ (document.getElementById("rv-on"));
+  if (!box) return;
+  let s;
+  try { s = await get(`/jobs/${encodeURIComponent(j.id)}/reviewer`); } catch { return; }
+  box.checked = !!s.on;
+  box.disabled = ["done", "failed", "stopped"].includes(j.status);
+  const st = document.getElementById("rv-state");
+  if (st && s.on && !(open && open.reviewer)) st.textContent = `On for: ${s.steps.join(", ")}.` + (Object.keys(s.undone || {}).length ? ` You review yourself: ${Object.keys(s.undone).join(", ")}.` : "");
+  box.onchange = async () => {
+    const m = document.getElementById("rv-msg");
+    try { await send("PUT", `/jobs/${encodeURIComponent(j.id)}/reviewer`, { on: box.checked }); if (m) m.textContent = box.checked ? "On" : "Off"; }
+    catch (e) { box.checked = !box.checked; if (m) m.textContent = /** @type {Error} */ (e).message; }
   };
 }
 
@@ -4442,6 +4500,7 @@ async function pageNew() {
         ${ME.ae && !ME.ae.ready ? `<span class="hint">${esc(ME.ae.message || "After Effects is not ready.")}</span>` : ""}</div>
       <div id="rm-opts" class="form" hidden>
         <label class="check"><input id="rm-full" type="checkbox" checked> <span>Make it step by step on this page: Script, Voice, Design, Animatic, Camera, Actions, Board and Video by parts, Sound, Master, Publish, each approved here</span></label>
+        <label class="check"><input id="rm-reviewer" type="checkbox"> <span>Let the reviewer agent approve the steps for me (it asks me when unsure; credits stay mine)</span></label>
         <label>Language <span class="hint">The film's words and voice. A channel's language is used when this is left on Auto.</span>
           <select id="rm-lang"><option value="">Auto</option><option value="en">English</option><option value="vi">Tiếng Việt</option></select></label>
         <p class="hint">A style saved from one of your Remotion films (a template) starts the film with its drawings, look and voice.</p></div>
@@ -4476,6 +4535,7 @@ async function pageNew() {
     const j = await post("/jobs", { kind: "film", style: style.value, idea: field("idea").value.trim(),
       ...(eng && (eng.value === "ae" || eng.value === "remotion") ? { engine: eng.value } : {}),
       ...(eng && eng.value === "remotion" && /** @type {HTMLInputElement} */ (document.getElementById("rm-full")).checked ? { workflow: "full" } : {}),
+      ...(eng && eng.value === "remotion" && /** @type {HTMLInputElement} */ (document.getElementById("rm-reviewer")).checked ? { reviewer: true } : {}),
       ...(eng && eng.value === "remotion" && /** @type {HTMLSelectElement} */ (document.getElementById("rm-lang")).value ? { language: /** @type {HTMLSelectElement} */ (document.getElementById("rm-lang")).value } : {}),
       seconds: Number(field("seconds").value), review_treatment: field("treat").checked, reviews: pointsOf("f-reviews"),
       ...(chSel && chSel.value ? { channel: chSel.value } : {}),

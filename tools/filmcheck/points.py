@@ -586,8 +586,8 @@ def approve(film_dir: Path, point: str, base: str = None, source: str = "chat", 
     anyway: approve the animatic with more silence than the limit (only the owner, FR-010)."""
     d = Path(film_dir)
     check_point(point)
-    if source not in ("ui", "chat", "api"):
-        raise PointError("source: ui, chat or api")
+    if source not in ("ui", "chat", "api", "reviewer"):
+        raise PointError("source: ui, chat, api or reviewer")
     fp = fingerprint(d, point)
     if base is not None and base != fp:
         return 4, [f"the {point} changed since it was shown (now {fp}, shown {base}): reload"]
