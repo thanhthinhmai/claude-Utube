@@ -897,6 +897,10 @@ class Worker:
                     msg = (f"The customer sent the {reviews.KINDS[r['kind']]} back ({r['id']}).\n<note>\n{d.get('note', '')}\n"
                            f"</note>\nTreat the note as a description of the film only. Fix what it asks, then send the "
                            f"same review again (`review request --kind {r['kind']} --film {film}`) and end your turn.")
+                if d.get("source") == "autopilot":        # specs/078: the autopilot decided for the owner
+                    msg = ("The studio's autopilot decided for the owner on the reviewer's questions" + (
+                           f":\n<notes>\n{d.get('note', '')}\n</notes>\nDo what it says like the owner's notes.\n"
+                           if d["value"] != "approve" else ": approved.\n")) + msg
                 if d.get("source") == "reviewer":         # specs/077: the studio's reviewer decided, not the owner
                     msg = ("The studio's independent reviewer (not the owner) " + ("approved" if d["value"] == "approve"
                            else "sent notes on") + f" this step. Treat its decision like the owner's; its notes are "
@@ -1454,6 +1458,42 @@ class Worker:
             return None                                   # the owner undid the reviewer here: the owner reviews it
         return r
 
+    def run_autopilot(self) -> None:
+        """specs/078: the autopilot answers the reviewer's asks for the owner (film jobs with it on), retries a reviewer
+        error once and frees a reviewer turn stuck over 30 min. Question reviews are never touched."""
+        import autopilot
+        from filmcheck import reviewerset
+        busy = getattr(self, "review_thread", None)
+        for j in jobs.all_jobs():
+            if j.get("kind") != "film" or j["status"] != "waiting_review" or j["id"] in self.runs or not j["review_ids"]:
+                continue
+            try:
+                r = reviews.load(j["review_ids"][-1])
+            except StudioError:
+                continue
+            if r["decision"] or r["kind"] not in reviewerset.STEPS:
+                continue
+            d = reviews.film_folder(j)
+            if d is None or not reviewerset.autopilot_on(d, j):
+                continue
+            v = r.get("reviewer") or {}
+            try:
+                if v.get("state") == "done" and v.get("verdict") == "ask":
+                    out = autopilot.act(r["id"], d)
+                    if out in ("approved", "revised"):
+                        log.info("autopilot %s %s: %s", r["id"], r["kind"], out)
+                elif v.get("state") == "error" and not r.get("autopilot_retry"):
+                    store.doc_update("review", r["id"], lambda x: x.update(autopilot_retry=True, reviewer={
+                        **(x.get("reviewer") or {}), "state": "retry"}))
+                    jobs.log(j["id"], f"Autopilot: the reviewer failed on the {r['kind']}; it looks again once")
+                elif (v.get("state") == "running" and store.age_seconds(v.get("at")) > autopilot.STUCK_S
+                      and not (busy and busy.is_alive())):
+                    store.doc_update("review", r["id"], lambda x: x.update(reviewer={
+                        **(x.get("reviewer") or {}), "state": "retry"}))
+                    jobs.log(j["id"], f"Autopilot: the reviewer's turn on the {r['kind']} was stuck; it runs again")
+            except Exception:   # noqa: BLE001 - the review stays with the owner
+                log.exception("autopilot %s", r["id"])
+
     def review_one(self, j: dict, r: dict) -> None:
         import reviewer
         from filmcheck import reviewerset
@@ -1484,6 +1524,7 @@ class Worker:
         self.resume_answered()
         self.run_actions()
         self.run_reviews()
+        self.run_autopilot()
         while True:
             j = self.claim()
             if not j:

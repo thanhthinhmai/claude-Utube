@@ -12,6 +12,7 @@ from pathlib import Path
 
 STEPS = ("script", "cast", "camera", "design", "voice", "animatic", "actions", "board", "video", "shots", "mix",
          "publish")
+MAX_AUTOPILOT = 3       # specs/078: autopilot decisions on one step since its last approval, then the owner
 MAX_ROUNDS = 2          # FR-007: notes sent twice on one step, the third verdict goes to the owner
 BY = "reviewer"
 LOG_KEEP = 200
@@ -41,11 +42,17 @@ def settings(d: Path, job: dict = None) -> dict:
         s = book(d).get("settings")                       # a film with no film.json (a page film) keeps it here
     if isinstance(s, dict):
         steps = [k for k in (s.get("steps") or STEPS) if k in STEPS]
-        return {"on": bool(s.get("on")), "steps": steps, "from": "film"}
-    inp = ((job or {}).get("input") or {}).get("reviewer")
-    if inp:
-        return {"on": True, "steps": list(STEPS), "from": "job"}
-    return {"on": False, "steps": list(STEPS), "from": "default"}
+        return {"on": bool(s.get("on")), "steps": steps, "from": "film", "autopilot": bool(s.get("autopilot"))}
+    inp = (job or {}).get("input") or {}
+    if inp.get("reviewer"):
+        return {"on": True, "steps": list(STEPS), "from": "job", "autopilot": bool(inp.get("autopilot"))}
+    return {"on": False, "steps": list(STEPS), "from": "default", "autopilot": False}
+
+
+def autopilot_on(d: Path, job: dict = None) -> bool:
+    """specs/078: the autopilot answers the reviewer's asks; it needs the reviewer on."""
+    s = settings(d, job)
+    return s["on"] and s["autopilot"]
 
 
 def enabled(d: Path, kind: str, job: dict = None) -> bool:
@@ -53,7 +60,7 @@ def enabled(d: Path, kind: str, job: dict = None) -> bool:
     return s["on"] and kind in s["steps"]
 
 
-def set_on(d: Path, on: bool, steps=None) -> dict:
+def set_on(d: Path, on: bool, steps=None, autopilot: bool = None) -> dict:
     d = Path(d)
     p = d / "film.json"
     if not d.is_dir():
@@ -63,7 +70,8 @@ def set_on(d: Path, on: bool, steps=None) -> dict:
         if bad:
             raise ReviewerError(f"unknown step(s) {', '.join(bad)} (one of {', '.join(STEPS)})")
     cur = settings(d)
-    new = {"on": bool(on), "steps": list(steps if steps is not None else cur["steps"])}
+    new = {"on": bool(on), "steps": list(steps if steps is not None else cur["steps"]),
+           "autopilot": bool(cur["autopilot"] if autopilot is None else autopilot)}
     if p.is_file():
         fj = _film_json(d)
         fj["reviewer"] = new
@@ -86,7 +94,8 @@ def book(d: Path) -> dict:
         b = json.loads(_book_path(d).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         b = {}
-    out = {"log": list(b.get("log") or []), "rounds": dict(b.get("rounds") or {}), "undone": dict(b.get("undone") or {})}
+    out = {"log": list(b.get("log") or []), "rounds": dict(b.get("rounds") or {}), "undone": dict(b.get("undone") or {}),
+           "autopilot": dict(b.get("autopilot") or {})}
     if isinstance(b.get("settings"), dict):
         out["settings"] = b["settings"]
     return out
@@ -119,7 +128,28 @@ def record(d: Path, review: str, kind: str, verdict: str, fp: str, failed=(), no
     elif verdict == "approve":
         b["rounds"].pop(kind, None)
         b["undone"].pop(kind, None)
+        b["autopilot"].pop(kind, None)
     _write(d, b)
+
+
+def autopilot_count(d: Path, kind: str) -> int:
+    return int(book(d)["autopilot"].get(kind) or 0)
+
+
+def autopilot_record(d: Path, review: str, kind: str, value: str, note: str = "") -> None:
+    b = book(d)
+    b["autopilot"][kind] = int(b["autopilot"].get(kind) or 0) + 1
+    b["log"].append({"review": review, "kind": kind, "verdict": f"autopilot-{value}", "at": now(),
+                     **({"note": note[:300]} if note else {})})
+    _write(d, b)
+
+
+def approved(d: Path, kind: str) -> None:
+    """A step was approved (by anyone): the autopilot's count on it starts again."""
+    b = book(d)
+    if kind in b["autopilot"]:
+        b["autopilot"].pop(kind)
+        _write(d, b)
 
 
 def rounds(d: Path, kind: str) -> int:
@@ -148,7 +178,7 @@ def undo(d: Path, kind: str, by: str = "owner") -> list:
     def f(rv):
         for k in list(rv["approved"]):
             a = rv["approved"][k] or {}
-            if a.get("by") == BY and (k == kind or k.startswith(kind + "@")):
+            if a.get("by") in (BY, "autopilot") and (k == kind or k.startswith(kind + "@")):
                 rv["approved"].pop(k)
                 removed.append(k)
     points._save(d, f)
@@ -185,7 +215,8 @@ def frames(video: Path, every: float = 2.0, out: Path = None, width: int = 640, 
 
 def status(d: Path, job: dict = None) -> dict:
     b = book(d)
-    return {**settings(d, job), "rounds": b["rounds"], "undone": b["undone"], "last": b["log"][-10:]}
+    return {**settings(d, job), "rounds": b["rounds"], "undone": b["undone"], "autopilot_count": b["autopilot"],
+            "last": b["log"][-10:]}
 
 
 def main(argv=None) -> int:
@@ -197,11 +228,23 @@ def main(argv=None) -> int:
         p.add_argument("film")
         if c == "on":
             p.add_argument("--steps", help="comma list of steps (default all: " + ",".join(STEPS) + ")")
+    p = sub.add_parser("autopilot", help="answer the reviewer's asks for the owner (specs/078)")
+    p.add_argument("state", choices=["on", "off"])
+    p.add_argument("film")
     p = sub.add_parser("frames", help="pictures of a video for the reviewer (read-only, no sound)")
     p.add_argument("video")
     p.add_argument("--every", type=float, default=2.0)
     p.add_argument("--out")
     a = ap.parse_args(argv)
+    if a.cmd == "autopilot":
+        d = Path(a.film) if Path(a.film).is_dir() else Path("films") / a.film
+        if not d.is_dir():
+            print(f"no film {a.film}", file=sys.stderr)
+            return 2
+        cur = settings(d)
+        s = set_on(d, cur["on"] or a.state == "on", None, a.state == "on")
+        print(f"reviewer: {'on' if s['on'] else 'off'} · autopilot: {'on' if s['autopilot'] else 'off'}")
+        return 0
     if a.cmd == "frames":
         try:
             for f in frames(Path(a.video), a.every, Path(a.out) if a.out else None):
@@ -226,7 +269,8 @@ def main(argv=None) -> int:
     except ReviewerError as e:
         print(e.message, file=sys.stderr)
         return e.code
-    print(f"reviewer: {'on' if s['on'] else 'off'} ({s['from']}) · steps: {', '.join(s['steps'])}")
+    print(f"reviewer: {'on' if s['on'] else 'off'} ({s['from']}) · autopilot: {'on' if s['autopilot'] else 'off'} · "
+          f"steps: {', '.join(s['steps'])}")
     if a.cmd == "status":
         for k, n in s["rounds"].items():
             print(f"  notes rounds on {k}: {n}/{MAX_ROUNDS}")

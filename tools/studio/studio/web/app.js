@@ -16,7 +16,7 @@ let MODE = "local";
 /** @type {any} */
 let ME = null;
 const DECISION = { approve: "Approve", revise: "Request changes", accept_anyway: "Accept anyway", stop: "Stop" };
-const SOURCE = { ui: "the studio", chat: "the chat", api: "the API", reviewer: "the reviewer" };
+const SOURCE = { ui: "the studio", chat: "the chat", api: "the API", reviewer: "the reviewer", autopilot: "the autopilot" };
 
 // ---------- helpers ----------
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -3207,7 +3207,7 @@ async function pageJob(id) {
   ].filter(Boolean).join(" · ");
   const revs = j.reviews.map((r) => `<li class="panel"><a href="#/reviews/${esc(r.id)}">${esc(REVIEW[r.kind])}</a>
       ${r.decision ? `<span class="muted">${esc(DECISION[r.decision.value])} · via ${esc(SOURCE[r.decision.source])}</span>` : `<span class="badge s-waiting_review">Needs your review</span>`}
-      ${r.decision && r.decision.source === "reviewer" && r.decision.value === "approve" && !(r.reviewer && r.reviewer.undone)
+      ${r.decision && ["reviewer", "autopilot"].includes(r.decision.source) && r.decision.value === "approve" && !(r.reviewer && r.reviewer.undone)
         ? `<button class="small" data-undo-reviewer="${esc(r.id)}" title="Take back this approval: you review the step yourself">Undo reviewer approval</button>` : ""}
       ${r.reviewer && r.reviewer.state === "done" ? reviewerItems(r.reviewer) : ""}</li>`).join("");
   const open = j.status === "waiting_review" ? j.reviews.find((r) => !r.decision) : null;
@@ -3314,7 +3314,9 @@ function reviewerItems(rv) {
 function reviewerOpenHtml(open) {
   const rv = open && open.reviewer;
   const head = `<div class="row"><p class="section-title">Reviewer</p><label class="check small"><input id="rv-on" type="checkbox" disabled>
-    <span>Let the reviewer agent approve steps for me</span></label><span class="msg small" id="rv-msg"></span></div>
+    <span>Let the reviewer agent approve steps for me</span></label>
+    <label class="check small" title="Answers the reviewer's questions with its recommendation, so the film goes on to the end. Never spends credits."><input id="rv-auto" type="checkbox" disabled>
+    <span>Autopilot: decide the reviewer's questions for me</span></label><span class="msg small" id="rv-msg"></span></div>
     <p class="muted small" id="rv-state">An independent Claude (Opus) looks at each step like you would: tech, UI/UX and film craft. It approves clean steps, sends fixable problems to Claude (2 rounds at most) and asks you when unsure. Credits, exceptions and questions stay yours.</p>`;
   if (!rv) return head;
   if (rv.state === "running") return head + `<p class="notice">The reviewer is looking at the ${esc(open.kind)}…</p>`;
@@ -3331,8 +3333,19 @@ async function reviewerPanel(j, open) {
   if (!box) return;
   let s;
   try { s = await get(`/jobs/${encodeURIComponent(j.id)}/reviewer`); } catch { return; }
+  const auto = /** @type {HTMLInputElement | null} */ (document.getElementById("rv-auto"));
   box.checked = !!s.on;
   box.disabled = ["done", "failed", "stopped"].includes(j.status);
+  if (auto) {
+    auto.checked = !!s.autopilot;
+    auto.disabled = box.disabled;
+    auto.onchange = async () => {
+      const m = document.getElementById("rv-msg");
+      try { await send("PUT", `/jobs/${encodeURIComponent(j.id)}/reviewer`, { on: box.checked || auto.checked, autopilot: auto.checked });
+        if (auto.checked) box.checked = true; if (m) m.textContent = auto.checked ? "Autopilot on" : "Autopilot off"; }
+      catch (e) { auto.checked = !auto.checked; if (m) m.textContent = /** @type {Error} */ (e).message; }
+    };
+  }
   const st = document.getElementById("rv-state");
   if (st && s.on && !(open && open.reviewer)) st.textContent = `On for: ${s.steps.join(", ")}.` + (Object.keys(s.undone || {}).length ? ` You review yourself: ${Object.keys(s.undone).join(", ")}.` : "");
   box.onchange = async () => {
