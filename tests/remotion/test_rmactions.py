@@ -134,6 +134,25 @@ class Actions(unittest.TestCase):
             self.assertEqual(reviews._round(d, rmactions, "action"), ["coin-flip"])
             self.assertEqual(rmactions.state(d, "coin-flip"), "approved")
 
+    def test_resent_after_a_change_can_be_approved(self):         # coin-flip 2026-12-20: stuck as "stale"
+        sys.path.insert(0, str(ROOT / "tools" / "studio"))
+        from studio import reviews
+        with tempfile.TemporaryDirectory() as t:
+            d = act_film(Path(t))
+            rmactions.build(d, draw=fake_draw, clip=lambda *_: False, say=quiet)
+            rmactions.send(d)
+            self.assertEqual(reviews._round(d, rmactions, "action"), ["coin-flip"])
+            p = d / "episode" / "actions.json"                            # Claude changes how it is done
+            a = json.loads(p.read_text())
+            a["actions"]["coin-flip"]["label"] = "tung xu nhanh"
+            p.write_text(json.dumps(a))
+            self.assertEqual(rmactions.state(d, "coin-flip"), "stale")
+            rmactions.build(d, draw=fake_draw, clip=lambda *_: False, say=quiet)
+            rmactions.send(d)
+            self.assertEqual(rmactions.state(d, "coin-flip"), "waiting")
+            self.assertEqual(reviews._round(d, rmactions, "action"), ["coin-flip"])
+            self.assertEqual(rmactions.state(d, "coin-flip"), "approved")
+
     def test_reviewer_pins_and_approves_actions(self):            # specs/077
         sys.path.insert(0, str(ROOT / "tools" / "studio"))
         sys.path.insert(0, str(ROOT / "tools" / "runner"))
