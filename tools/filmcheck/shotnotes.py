@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 
-MAX_SHOTS = 300
+MAX_SHOTS = 1500           # long films in parts: coin-flip has 315 shots (specs/076)
 MAX_TEXT = 2000
 MAX_IMAGES = 4
 MAX_IMAGE_BYTES = 10 * 1024 * 1024

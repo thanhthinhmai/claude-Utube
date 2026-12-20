@@ -239,14 +239,16 @@ class LoadShots(unittest.TestCase):
         self.assertEqual(len(r["shots"]), 40)
         self.assertEqual(r["shots"][36], {"n": 37, "id": "S37", "set": "", "t0": 27.0, "t1": 27.75})
         self.assertEqual((r["source"], r["fps"], r["duration"]), ("ae", 30, 30.0))
-        self.assertTrue(self.load(even_rows(300, 30.0))["valid"])
+        from filmcheck import shotnotes
+        self.assertEqual(shotnotes.MAX_SHOTS, 1500)                    # coin-flip has 315 shots (specs/076)
+        self.assertTrue(self.load(even_rows(315, 30.0))["valid"])
         rows = even_rows(3, 30.0)
         rows[1][0] += 0.02                                   # within one frame (1/30 s)
         rows[2][1] = 30.03
         self.assertTrue(self.load(rows)["valid"])
 
     def test_each_rule(self):
-        self.assertIn("count", self.rules(even_rows(301, 30.0)))
+        self.assertIn("count", self.rules(even_rows(1501, 3000.0)))
         self.assertIn("count", self.rules([]))
         rows = even_rows(3, 30.0); rows[0][0] = 0.5
         self.assertIn("start", self.rules(rows))
