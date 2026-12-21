@@ -233,6 +233,10 @@ def point_decision(r: dict, value: str, note: str, source: str, base, by, anyway
             boardparts.approve_clean(d, source, by or source)
         _parts_round(d)                             # specs/076: a Board in parts is approved part by part
         return
+    if r["kind"] == "video" and points.is_workflow(d):
+        from filmcheck import partvideo             # specs/076: part videos in rounds; later parts come in later rounds
+        _round(d, partvideo, "part video", by, source if source in ("reviewer", "autopilot") else "ui")
+        return
     if r["kind"] == "camera" and points.rm_camera(d):
         from filmcheck import rmcamera              # specs/076 R10: Camera scene by scene, in rounds
         _round(d, rmcamera, "scene", by, source if source in ("reviewer", "autopilot") else "ui")
