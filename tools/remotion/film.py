@@ -279,18 +279,32 @@ def _words(text: str, names) -> set:
     return set(_TOKEN.findall(text)) & set(names)
 
 
+_HELPERS: dict = {}          # {episode dir: (files' names and text, result)}: the job page asks ~100 times a view
+
+
 def helpers(doc: dict) -> dict:
     """specs/054: the film's helper files (every episode/*.ts(x) but shots, index, parts) by top-level declaration.
-    {"decls": {name: hash}, "deps": {name: names it uses}, "shared": text whose change touches every shot}."""
+    {"decls": {name: hash}, "deps": {name: names it uses}, "shared": text whose change touches every shot}.
+    Remembered while the helper files read the same (reading is cheap, parsing is not); callers get their own copy."""
+    files = [(f.name, f.read_text(encoding="utf-8")) for f in code_files(doc)
+             if f.name not in CORE_CODE and f.name != DESIGN_FILE]
+    hit = _HELPERS.get(str(doc["dir"]))
+    if hit and hit[0] == files:
+        h = hit[1]
+    else:
+        h = _helpers(files)
+        _HELPERS[str(doc["dir"])] = (files, h)
+    return {"decls": dict(h["decls"]), "deps": {n: set(v) for n, v in h["deps"].items()}, "shared": h["shared"]}
+
+
+def _helpers(files: list) -> dict:
     blocks, shared = {}, []
-    for f in code_files(doc):
-        if f.name in CORE_CODE or f.name == DESIGN_FILE:
-            continue
-        decls, other = _split_top(f.read_text(encoding="utf-8"))
-        shared.append(f"== {f.name}\n" + "".join(other))
+    for fname, src in files:
+        decls, other = _split_top(src)
+        shared.append(f"== {fname}\n" + "".join(other))
         for name, text in decls:
             if name in blocks:                       # declared twice: the whole film depends on both
-                shared.append(f"== {f.name} {name}\n{text}")
+                shared.append(f"== {fname} {name}\n{text}")
             blocks[name] = blocks.get(name, "") + text
     names = sorted(blocks)
     shared.append("names " + " ".join(names))
