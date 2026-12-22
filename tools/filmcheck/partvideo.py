@@ -149,7 +149,8 @@ def state(d: Path, pid: str, b: dict = None, sigs: dict = None, pp: dict = None,
             pics = _key_frames(d, row, pp[pid]["shots"], Path(tmp))
             if picapprove.carry(d, KEY.format(pid), _snap_path(d, pid), pics, _aux(d, pid), fp):
                 return "approved"
-        return "waiting" if pending else "stale"
+        # approved before, changed since: "waiting" once it was sent again as it is now (a resent round), else stale
+        return "waiting" if pending or row.get("sent_fp") == fp else "stale"
     if pending or (row.get("sent_fp") and row.get("sent_fp") == fp):
         return "waiting"
     return "ready"

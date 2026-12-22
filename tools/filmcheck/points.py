@@ -255,14 +255,34 @@ def _with_ae(film_dir: Path, on: list, off: list) -> list:
     return [p for p in POINTS if p in on]
 
 
-def load(film_dir: Path) -> dict:
+_REVIEWS: dict = {}          # {checks.json: (its bytes, its "reviews")}: a job page view asks ~1000 times
+
+
+def _reviews(film_dir: Path) -> dict:
+    """checks.json's "reviews", parsed again only when the file's bytes change (reading is cheap, parsing is not)."""
+    p = Path(film_dir) / "checks.json"
+    try:
+        raw = p.read_bytes()
+    except OSError:
+        raw = None
+    hit = _REVIEWS.get(str(p))
+    if raw is not None and hit and hit[0] == raw:
+        return hit[1]
     r = report.load(Path(film_dir)).get("reviews") or {}
+    if raw is not None:
+        _REVIEWS[str(p)] = (raw, r)
+    return r
+
+
+def load(film_dir: Path) -> dict:
+    r = _reviews(film_dir)
     on = r.get("on")
     off = list(r.get("off") or [])
     return {"on": _with_ae(Path(film_dir), list(DEFAULT_ON) if on is None else list(on), off), "off": off,
             "from": r.get("from") or ("studio default" if on is None else None),
-            "approved": dict(r.get("approved") or {}), "skipped": dict(r.get("skipped") or {}),
-            "rejected": dict(r.get("rejected") or {})}
+            "approved": {k: dict(v) if isinstance(v, dict) else v for k, v in (r.get("approved") or {}).items()},
+            "skipped": {k: dict(v) if isinstance(v, dict) else v for k, v in (r.get("skipped") or {}).items()},
+            "rejected": {k: dict(v) if isinstance(v, dict) else v for k, v in (r.get("rejected") or {}).items()}}
 
 
 def _save(film_dir: Path, fn) -> dict:

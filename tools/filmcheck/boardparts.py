@@ -182,7 +182,10 @@ def state(d: Path, pid: str, pp: dict = None, doc: dict = None) -> str:
     if a:
         if a.get("fingerprint") == fp:
             return "approved"
-        return "approved" if _carry(d, pid, shots, doc or board.film(d), b, fp) else "stale"
+        if _carry(d, pid, shots, doc or board.film(d), b, fp):
+            return "approved"
+        # approved before, changed since: "waiting" once it was sent again as it is now (a resent round), else stale
+        return "waiting" if ((b.get("parts") or {}).get(pid) or {}).get("sent_fp") == fp else "stale"
     if not any((b["shots"].get(s) or {}).get("still") for s in shots):
         return "not_reached"
     sent = (b.get("parts") or {}).get(pid) or {}

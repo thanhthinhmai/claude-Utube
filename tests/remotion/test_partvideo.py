@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -115,6 +116,38 @@ class PartVideo(unittest.TestCase):
             self.assertEqual(partvideo.state(d, "P1"), "stale")
             self.assertEqual(partvideo.stale_shots(d, "P1"), ["S2"])
             self.assertTrue(partvideo.gate(d))
+
+    def test_resent_after_a_change_can_be_approved(self):            # coin-flip 2026-12-20: C03 stuck as "stale"
+        with tempfile.TemporaryDirectory() as t:
+            d = wf(Path(t))
+            approve_board(d, "P1")
+            partvideo.render(d, "P1", say=quiet, draw=fake_draw(d, "P1"))
+            self.assertEqual(partvideo.approve(d, "P1")[0], 0)
+            time.sleep(1.1)                                         # rendered_at is to the second
+            partvideo.render(d, "P1", force=True, say=quiet, draw=fake_draw(d, "P1", "red"))   # a new picture
+            self.assertEqual(partvideo.state(d, "P1"), "stale")
+            partvideo.send(d, "P1")
+            self.assertEqual(partvideo.state(d, "P1"), "waiting")
+            self.assertEqual(partvideo.approve(d, "P1")[0], 0)
+            self.assertEqual(partvideo.state(d, "P1"), "approved")
+
+    def test_video_review_closes_with_the_parts_sent(self):        # coin-flip 2026-12-21: C07+ had no video yet
+        sys.path.insert(0, str(ROOT / "tools" / "studio"))
+        from studio import reviews
+        from studio.store import StudioError
+        with tempfile.TemporaryDirectory() as t:
+            d = wf(Path(t))
+            r = {"kind": "video", "job_id": "j-test", "id": "r-test"}
+            with mock.patch.object(reviews, "film_folder", lambda _j: d), \
+                    mock.patch.object(reviews.jobs, "load", lambda _id: {}):
+                with self.assertRaises(StudioError):               # nothing sent yet
+                    reviews.point_decision(r, "approve", "", "ui", None, "owner")
+                approve_board(d, "P1")
+                partvideo.render(d, "P1", say=quiet, draw=fake_draw(d, "P1"))
+                partvideo.send(d, "P1")
+                reviews.point_decision(r, "approve", "", "ui", None, "owner")      # P2 has no video: left alone
+            self.assertEqual(partvideo.state(d, "P1"), "approved")
+            self.assertEqual(partvideo.state(d, "P2"), "not_reached")
 
     def test_note_at_a_second_names_the_shot(self):
         with tempfile.TemporaryDirectory() as t:
