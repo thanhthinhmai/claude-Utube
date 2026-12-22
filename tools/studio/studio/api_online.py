@@ -689,9 +689,12 @@ def job_usage(job_id: str) -> dict:
     """Calls and tokens of one job from the Call table (specs/008 US4 #1)."""
     with db.read() as con:
         r = con.execute("SELECT count(*), coalesce(sum(tokens_in), 0), coalesce(sum(tokens_out), 0), "
-                        f"{TOKENS_SQL} FROM call WHERE job_id = ?", (job_id,)).fetchone()
+                        f"{TOKENS_SQL} FROM call WHERE job_id = ? AND via NOT LIKE '%+reviewer'", (job_id,)).fetchone()
+        rv = con.execute(f"SELECT count(*), {TOKENS_SQL} FROM call WHERE job_id = ? AND via LIKE '%+reviewer'",
+                         (job_id,)).fetchone()
         via = [x[0] for x in con.execute("SELECT DISTINCT via FROM call WHERE job_id = ? ORDER BY via", (job_id,))]
-    return {"calls": r[0], "tokens_in": r[1], "tokens_out": r[2], "tokens": r[3], "via": via}
+    return {"calls": r[0], "tokens_in": r[1], "tokens_out": r[2], "tokens": r[3], "via": via,
+            "reviewer_calls": rv[0], "reviewer_tokens": rv[1]}
 
 
 @router.post("/jobs/{job_id}/stop")
@@ -699,6 +702,16 @@ def stop_job(job_id: str, request: Request):
     a = me(request)
     jobs.load(job_id, None if a["role"] == "admin" else a["id"])
     return view(jobs.finish(job_id, "stopped", error="Stopped by the customer"), a)
+
+
+@router.post("/jobs/{job_id}/resume")
+def resume_job(job_id: str, request: Request):
+    """specs/079: the owner resumes a failed or stopped film job (same session, no new charge)."""
+    a = me(request)
+    if a["role"] != "admin":
+        raise StudioError("forbidden", "only the studio owner can resume a job", 403)
+    jobs.load(job_id)
+    return view(reviews.resume_job(job_id, a["id"]), a)
 
 
 @router.post("/jobs/{job_id}/cast/resend")

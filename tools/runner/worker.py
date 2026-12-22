@@ -1302,7 +1302,8 @@ class Worker:
             if j["status"] in jobs.FINAL:
                 self.purge(j)
                 work = self.work_dir(j["id"])
-                if work.exists() and store.age_seconds(j["updated_at"]) > 3600 and not (
+                # specs/079: a film job's work stays until the owner deletes the job (coin-flip lost 3 days, 2026-12-21)
+                if work.exists() and j["kind"] != "film" and store.age_seconds(j["updated_at"]) > 3600 and not (
                         store.age_seconds(j["updated_at"]) < s["review_timeout_days"] * 86400 and cast_resendable(j, work)):
                     shutil.rmtree(work, ignore_errors=True)
             elif j["status"] == "waiting_review" and j["review_ids"]:

@@ -3213,7 +3213,7 @@ async function pageJob(id) {
   const open = j.status === "waiting_review" ? j.reviews.find((r) => !r.decision) : null;
   $app.innerHTML = `${back("#/", "Jobs")}
     ${head(esc(KIND[j.kind] || j.kind), `${esc(j.name)} ${badge(j.status)}`, j.usage && j.usage.calls
-      ? `Claude: ${num(j.usage.calls, 0)} call${j.usage.calls === 1 ? "" : "s"} · ${num(j.usage.tokens_in, 0)} tokens in · ${num(j.usage.tokens_out, 0)} out · ${num(j.usage.tokens, 0)} in total${j.cost_usd ? ` · ${usd(j.cost_usd)} through the API key` : ""}` : "")}
+      ? `Claude: ${num(j.usage.calls, 0)} call${j.usage.calls === 1 ? "" : "s"} · ${num(j.usage.tokens_in, 0)} tokens in · ${num(j.usage.tokens_out, 0)} out · ${num(j.usage.tokens, 0)} in total${j.usage.reviewer_tokens ? ` · reviewer ${num(j.usage.reviewer_tokens, 0)} (not counted in the limit)` : ""}${j.cost_usd ? ` · ${usd(j.cost_usd)} through the API key` : ""}` : "")}
     <div class="split"><div>
     ${open && open.kind === "question" ? `<div class="panel decide" id="answer-box"><p class="section-title">The studio has a question</p>
       <div class="md">${open.summary_html}</div>
@@ -3250,6 +3250,8 @@ async function pageJob(id) {
       <dt>Updated</dt><dd>${when(j.updated_at)}</dd></dl>
       ${MODE === "online" && !["done", "failed", "stopped"].includes(j.status) ? `<p style="margin-top:14px"><button class="danger" id="stop">Stop this job</button></p>
         <p class="muted" style="font-size:13px">Stopping keeps the film credit used.</p>` : ""}
+      ${MODE === "online" && ME && ME.role === "admin" && j.kind === "film" && ["failed", "stopped"].includes(j.status) ? `<p style="margin-top:14px"><button class="primary" id="resume-job">Resume this job</button></p>
+        <p class="muted" style="font-size:13px">Goes on from where it stopped, in the same session, with no new charge. Stopped at the token limit? Raise it in Settings first.</p>` : ""}
       ${links ? `<p class="section-title" style="margin-top:18px">Results</p><p style="display:grid;gap:4px;margin:0">${links.replaceAll(" · ", "")}</p>` : ""}
     </aside></div>`;
   if (j.status === "done" && j.links.film && j.qa && j.qa.publish) fillPublish(j.links.film, j.qa.publish);
@@ -3286,6 +3288,12 @@ async function pageJob(id) {
       const nj = await post("/jobs", { kind: "film", revise_of: j.links.film, note, ...(les && les.checked ? { lesson: true } : {}) });
       await loadMe(); location.hash = `#/jobs/${nj.id}`;
     } catch (e) { msg.className = "fail"; msg.textContent = e.message; sendChanges.disabled = false; }
+  };
+  const resume = /** @type {HTMLButtonElement | null} */ (document.getElementById("resume-job"));      // specs/079
+  if (resume) resume.onclick = async () => {
+    resume.disabled = true;
+    try { await post(`/jobs/${encodeURIComponent(id)}/resume`, {}); } catch (e) { alert(e.message); resume.disabled = false; return; }
+    route();
   };
   const stop = /** @type {HTMLButtonElement | null} */ (document.getElementById("stop"));
   if (stop) stop.onclick = async () => {

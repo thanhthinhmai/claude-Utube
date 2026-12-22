@@ -68,9 +68,12 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def issue(job_id: str) -> str:
-    """A new token for one run of a job (32 random bytes; only the hash is kept)."""
-    token = "sk-job-" + secrets.token_urlsafe(32)
+REVIEWER_PREFIX = "sk-job-rv-"     # specs/079: the reviewer's calls are recorded apart, not against the job's limit
+
+
+def issue(job_id: str, reviewer: bool = False) -> str:
+    """A new token for one run of a job (32 random bytes; only the hash is kept); reviewer: the reviewer agent's."""
+    token = (REVIEWER_PREFIX if reviewer else "sk-job-") + secrets.token_urlsafe(32)
     with db.tx() as con:
         con.execute("INSERT INTO job_tokens VALUES (?, ?, ?, NULL, ?)", (_hash(token), job_id, store.now_iso(), time.time()))
     return token
@@ -198,12 +201,13 @@ def usage_of_stream(chunks: list) -> tuple:
 
 
 def charge(job: dict, via: str, model: str, usage: dict) -> None:
-    """Record the call and stop the job past its token cap (FR-116)."""
-    t = quotas.record_call(job["id"], via, model, usage)
+    """Record the call and stop the job past its token cap (FR-116); the reviewer's calls never count (specs/079)."""
+    rv = bool(job.get("_reviewer"))
+    t = quotas.record_call(job["id"], via + ("+reviewer" if rv else ""), model, usage, count=not rv)
     s = quotas.settings()
-    log.info("job %s via %s model %s tokens %s (job %s) cost $%.4f", job["id"], via, model, quotas.tokens_of(usage),
-             t["tokens"], t["cost_usd"])
-    if t["tokens"] >= s["job_token_cap"]:
+    log.info("job %s via %s%s model %s tokens %s (job %s) cost $%.4f", job["id"], via, " reviewer" if rv else "", model,
+             quotas.tokens_of(usage), t["tokens"], t["cost_usd"])
+    if not rv and t["tokens"] >= s["job_token_cap"]:
         over_cap(job["id"])
 
 
@@ -372,8 +376,10 @@ def create_app() -> FastAPI:
 
     async def forward(request: Request, path: str, metered: bool):
         job, h = job_of(request)
+        if _token(request).startswith(REVIEWER_PREFIX):
+            job = {**job, "_reviewer": True}
         s = quotas.settings()
-        if metered and (job.get("tokens") or 0) >= s["job_token_cap"]:
+        if metered and not job.get("_reviewer") and (job.get("tokens") or 0) >= s["job_token_cap"]:
             over_cap(job["id"])
             return _anthropic_error(429, "rate_limit_error", "job token limit reached")
         body = await request.body()

@@ -200,7 +200,7 @@ def tokens_of(usage: dict) -> int:
     return int(sum((usage.get(k) or 0) for k in TOKEN_FIELDS))
 
 
-def record_call(job_id, via: str, model: str, usage: dict) -> dict:
+def record_call(job_id, via: str, model: str, usage: dict, count: bool = True) -> dict:
     """One Claude call (specs/008 data-model: Call): a row in `call`, the job's tokens, and cost only through the
     API key (`via` = "api"; a plan call costs nothing per call). Returns the job's totals {tokens, cost_usd}."""
     usd = cost_of(model or "", usage) if via == "api" else 0.0
@@ -212,7 +212,10 @@ def record_call(job_id, via: str, model: str, usage: dict) -> dict:
             if r:
                 j = json.loads(r[0])
                 owner = j["owner"]
-                j["tokens"] = int(j.get("tokens") or 0) + n
+                if count:
+                    j["tokens"] = int(j.get("tokens") or 0) + n
+                else:                                   # specs/079: the reviewer's tokens, shown apart
+                    j["reviewer_tokens"] = int(j.get("reviewer_tokens") or 0) + n
                 j["cost_usd"] = round((j.get("cost_usd") or 0.0) + usd, 6)
                 if usage.get("web_search_requests"):
                     j["web_searches"] = int(j.get("web_searches") or 0) + int(usage["web_search_requests"])
