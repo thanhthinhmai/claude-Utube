@@ -521,7 +521,7 @@ function stepHtml(j) {
     ${pct !== null ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ""}`;
 }
 /** The kind of the review the person opened from the list: the job page opens that step (specs/081). @type {string | null} */
-let WANT_REVIEW = null;
+let WANT_REVIEW = null, WANT_SCROLL = false;
 /** @type {any} */
 const DONE = { job: null, data: null, tab: null, group: 0, respelled: false, sheet: 1, shotMode: "sheet", shotCount: 24,
   lines: null, dur: null, labels: null, audio: null, playing: null, drawn: {}, flipFrame: 0, rmcScene: null, rmcPin: null, rmaPin: null, rmxAct: null, rmxPin: null, rmxFrame: 0, rmxPlay: false, rmxTimer: 0 };
@@ -538,7 +538,8 @@ async function doneOpen(j) {
   RAIL.editing = {}; RAIL.last = {};
   await railRefresh();
   const rv = RAIL.data && RAIL.data.review;
-  if (rv && !rv.decision) DONE.tab = rv.kind;            // open on the step that waits for this person
+  if (rv && !rv.decision && !WANT_REVIEW) WANT_REVIEW = rv.kind;   // open on the step that waits for this person (its section:
+                                                       // rmanimatic, rmcamera, rmactions on a Remotion film)
   await doneRefresh();
 }
 /** @param {boolean} [clicked] a click on a step: always draw it (live updates leave a playing section alone) */
@@ -558,7 +559,8 @@ async function doneRefresh(clicked = false) {
     if (tab) { DONE.tab = tab; opened = true; }
   }
   if (!DONE.tab || !d.sections[DONE.tab]) DONE.tab = usable.length ? usable[0].key : null;
-  if (opened) requestAnimationFrame(() => slot.scrollIntoView({ behavior: "smooth", block: "start" }));
+  if (opened && WANT_SCROLL) requestAnimationFrame(() => slot.scrollIntoView({ behavior: "smooth", block: "start" }));
+  WANT_SCROLL = false;
   if (!slot.querySelector("#done-steps")) {
     slot.innerHTML = `<p class="section-title">Done so far</p><ul class="stages" id="done-steps" role="tablist"></ul><div id="done-body"></div>`;
   }
@@ -1400,6 +1402,8 @@ async function doneCamera(body, _s) {
   }; });
   if (cb.notes && cb.notes.lot) setTimeout(() => { if (DONE.tab === "camera" && !DONE.camPin) { railRefresh().then(redraw); } }, 5000);
 }
+/** The Board opens the next part still to approve after an approval. */
+const NEXT_PART = "\u0000next";
 /** specs/045: the Board, one key frame per shot with its 11-item check and pinned notes. @param {HTMLElement} body @param {any} _s */
 async function doneBoard(body, _s) {
   if (!RAIL.data || RAIL.data.board === undefined) await railRefresh();
@@ -1411,6 +1415,10 @@ async function doneBoard(body, _s) {
   const inParts = rm && (bb.parts || []).length > 0;                 // specs/075: a film in parts groups by part
   const gk = inParts ? "part" : "chapter";
   const groups = !rm ? [] : inParts ? bb.parts : (bb.chapters || []);
+  if (DONE.boardGroup === NEXT_PART) {                 // after a part's approval: the next part still to approve
+    const nx = groups.find((/** @type {any} */ g) => g.state && !["approved", "not_reached"].includes(g.state));
+    DONE.boardGroup = nx ? nx.id : null; DONE.boardShot = null;
+  }
   if (DONE.boardGroup && !groups.some((/** @type {any} */ g) => g.id === DONE.boardGroup)) DONE.boardGroup = null;
   const list = DONE.boardGroup ? bb.shots.filter((/** @type {any} */ x) => x[gk] === DONE.boardGroup) : bb.shots;
   const s = list.find((/** @type {any} */ x) => x.id === DONE.boardShot) || (rm ? list[0] : bb.shots.find((/** @type {any} */ x) => x.id === DONE.boardShot));
@@ -1514,7 +1522,7 @@ async function doneBoard(body, _s) {
     pa.disabled = true;
     try {
       const x = await sendEdit("board", "board-part-approve", { part: pa.dataset.part, part_base: pa.dataset.base }, bb.notes_base || undefined);
-      if (x.status !== "done") alert(editMsg(x));
+      if (x.status !== "done") alert(editMsg(x)); else { DONE.boardGroup = NEXT_PART; DONE.boardPin = null; }
     } catch (err) { alert(/** @type {Error} */ (err).message); }
     railRefresh().then(redraw);
   };
@@ -1703,7 +1711,8 @@ async function doneDesign(body, _s) {
   if (!db || !Object.keys(db.groups || {}).length) { body.innerHTML = `<p class="muted">${esc((db && db.error) || "No Design sheets yet.")}</p>`; return; }
   const can = canEdit("design");
   const gids = Object.keys(db.groups);
-  if (!DONE.designGroup || !db.groups[DONE.designGroup]) DONE.designGroup = gids[0];
+  if (!DONE.designGroup || !db.groups[DONE.designGroup])           // after an approval: the next group still to approve
+    DONE.designGroup = gids.find((k) => db.groups[k].state !== "approved") || gids[0];
   const g = db.groups[DONE.designGroup];
   const sh = g.sheets.find((/** @type {any} */ x) => x.id === DONE.designSheet) || g.sheets[0];
   const pin = DONE.designPin && sh && DONE.designPin.sheet === sh.id ? DONE.designPin : null;
@@ -1734,7 +1743,7 @@ async function doneDesign(body, _s) {
   const ap = /** @type {HTMLButtonElement | null} */ (body.querySelector("#design-approve"));
   if (ap) ap.onclick = async () => {
     ap.disabled = true;
-    try { const x = await sendEdit("design", "design-approve", { group: ap.dataset.group, group_base: ap.dataset.base }, db.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); }
+    try { const x = await sendEdit("design", "design-approve", { group: ap.dataset.group, group_base: ap.dataset.base }, db.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); else { DONE.designGroup = null; DONE.designSheet = null; DONE.designPin = null; } }
     catch (err) { alert(/** @type {Error} */ (err).message); }
     wfRedraw();
   };
@@ -1835,7 +1844,7 @@ async function doneRmCamera(body, _s) {
   const ap = /** @type {HTMLButtonElement | null} */ (body.querySelector("#rmc-approve"));
   if (ap) ap.onclick = async () => {
     ap.disabled = true;
-    try { const x = await sendEdit("camera", "rmcam-approve", { scene: ap.dataset.scene, scene_base: ap.dataset.base }, cb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); }
+    try { const x = await sendEdit("camera", "rmcam-approve", { scene: ap.dataset.scene, scene_base: ap.dataset.base }, cb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); else { DONE.rmcScene = null; DONE.rmcPin = null; } }
     catch (err) { alert(/** @type {Error} */ (err).message); }
     wfRedraw();
   };
@@ -2028,7 +2037,7 @@ async function doneRmActions(body, _s) {
   const ap = /** @type {HTMLButtonElement | null} */ (body.querySelector("#rmx-approve"));
   if (ap) ap.onclick = async () => {
     ap.disabled = true;
-    try { const x = await sendEdit("actions", "rmact-approve", { action: ap.dataset.action, action_base: ap.dataset.base }, xb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); }
+    try { const x = await sendEdit("actions", "rmact-approve", { action: ap.dataset.action, action_base: ap.dataset.base }, xb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); else { DONE.rmxAct = null; DONE.rmxPin = null; } }
     catch (err) { alert(/** @type {Error} */ (err).message); }
     wfRedraw();
   };
@@ -2120,7 +2129,8 @@ async function doneVideo(body, _s) {
   const vb = RAIL.data && RAIL.data.video;
   if (!vb || !(vb.parts || []).length) { body.innerHTML = `<p class="muted">${esc((vb && vb.error) || "No part videos yet.")}</p>`; return; }
   const can = canEdit("video");
-  const p = vb.parts.find((/** @type {any} */ x) => x.id === DONE.videoPart) || vb.parts.find((/** @type {any} */ x) => x.video) || vb.parts[0];
+  const p = vb.parts.find((/** @type {any} */ x) => x.id === DONE.videoPart) || vb.parts.find((/** @type {any} */ x) => x.video && x.state !== "approved")
+    || vb.parts.find((/** @type {any} */ x) => x.video) || vb.parts[0];
   DONE.videoPart = p.id;
   const prev = !!DONE.videoPrev && !!p.prev;
   const pin = DONE.videoPin && DONE.videoPin.part === p.id ? DONE.videoPin : null;
@@ -2144,7 +2154,7 @@ async function doneVideo(body, _s) {
   const ap = /** @type {HTMLButtonElement | null} */ (body.querySelector("#video-approve"));
   if (ap) ap.onclick = async () => {
     ap.disabled = true;
-    try { const x = await sendEdit("video", "video-approve", { part: ap.dataset.part, part_base: ap.dataset.base }, vb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); }
+    try { const x = await sendEdit("video", "video-approve", { part: ap.dataset.part, part_base: ap.dataset.base }, vb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); else { DONE.videoPart = null; DONE.videoPin = null; DONE.videoPrev = false; } }
     catch (err) { alert(/** @type {Error} */ (err).message); }
     wfRedraw();
   };
@@ -3548,7 +3558,7 @@ function metricRows(c) {
 async function pageReview(id) {
   const r = await get(`/reviews/${encodeURIComponent(id)}`);
   if (TAB_POINT[r.kind]) {                          // specs/026: a review point is edited and approved on the job page
-    WANT_REVIEW = r.kind;                             // … on its own step's section, not the top of the page
+    WANT_REVIEW = r.kind; WANT_SCROLL = true;         // … on its own step's section, not the top of the page
     location.replace(`#/jobs/${encodeURIComponent(r.job_id)}`);
     return;
   }
