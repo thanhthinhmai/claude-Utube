@@ -69,6 +69,13 @@ Each fault comes with its shot or line id, the second, and how to fix it. Fix an
   when `window.CLEAN` is true.
 - **Voice step**, right after the voice is made: `sh STUDIO/bin/studio voice asr <name>` (the studio's speech model;
   never call `asr_check.py` yourself), then `sh STUDIO/bin/studio qc voice <name>`. Redo only the lines it names.
+- **Word times are measured, never typed.** Do not edit `words.json` (or `voices/words.json`, `align.json`) by hand
+  to make a check pass: the studio's tools write them from the voice. A plan check that does not fit the voice is
+  fixed in the picture (shots, cuts, tail), not in the word times.
+- **An approved voice is the customer's.** Once the Voice step is approved, do not change the voice audio, its word
+  times or the read lines (no trimming pauses, no re-assembly, no new take, even with no credits) without asking
+  first: `review request <id> --kind question` with what you would change and why, and what else could be done.
+  Only after they say yes, change it and send the Voice review again.
 - **Picture step**, before any full render: `sh STUDIO/bin/studio qc plan <name>` (seconds; rhythm, shot lengths,
   subtitles, cards), then `sh STUDIO/bin/studio qc shots <name>` (one frame per shot; look at
   `.check/shots/sheet-1.jpg` once; `qc shots` also asks an independent Claude run to label shot scales and angles, counted in the job,
