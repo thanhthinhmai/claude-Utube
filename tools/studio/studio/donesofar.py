@@ -19,7 +19,7 @@ ALLOWED = re.compile(r"^(SCRIPT\.md|SOURCES\.md|lines\.json|checks\.json|CHECKS\
                      r"|cast/voices/[a-z0-9-]{1,32}/[123]\.wav"
                      r"|animatic/(draft(\.prev)?\.mp4|clips/S\d{1,4}\.mp4|frames/S\d{1,4}\.jpg)|camera/stills/S\d{1,4}-o[1-9]\.jpg|board/S\d{1,4}\.jpg|board/clips/S\d{1,4}\.mp4|board/note-images/img-[0-9a-f]{12}\.(png|jpg|webp)"
                      r"|animatic/animatic\.mp4|actions/[a-z0-9][a-z0-9-]{0,39}\.(jpg|mp4)|camera/board/K\d{2,3}\.mp4|camera/frames/S\d{1,4}-([ab]|\d)\.jpg|design/D\d{1,3}\.png|design/small/D\d{1,3}\.jpg|design/note-images/img-[0-9a-f]{12}\.(png|jpg|webp)"
-                     r"|out/parts/[A-Za-z0-9_-]{1,24}(\.prev)?\.mp4|public/voice\.wav|out/parts/note-images/img-[0-9a-f]{12}\.(png|jpg|webp))$")   # 076: Design sheets, part videos   # 039: camera stills   # 035: the animatic   # 036: voice samples of a character   # 034: cast sheets       # 026: scene table, mix settings, publish pack
+                     r"|out/parts/[A-Za-z0-9_-]{1,24}(\.prev)?\.mp4|public/voice\.wav|episode/(words|episode)\.json|out/parts/note-images/img-[0-9a-f]{12}\.(png|jpg|webp))$")   # 076: Design sheets, part videos   # 039: camera stills   # 035: the animatic   # 036: voice samples of a character   # 034: cast sheets       # 026: scene table, mix settings, publish pack
 # Never listed nor served, even if the allow list grows (specs/029 contracts/files.md): shot notes' pictures, the
 # small-picture cache, the previous video and its shot marks
 EXCLUDED = re.compile(r"^(shot-notes/|\.shots/|shots\.prev\.json$|[^/]*\.prev\.mp4$)")
