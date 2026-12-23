@@ -5659,6 +5659,19 @@ function askNotify() {
   $app.prepend(p);
 }
 
+let JOB_POLL = false;
+// specs/081: a running job also refreshes every 5 s, because Claude can work for minutes without a log line (a Board
+// check per shot writes no event), and the Now panel and the step being worked on must still move.
+setInterval(() => {
+  const m = (location.hash || "").match(/^#\/jobs\/([^/]+)$/);
+  if (!m || document.hidden || !DONE.job || DONE.job.status !== "running" || !document.getElementById("done-slot")) return;
+  const editing = document.activeElement && ["note", "answer", "change-note"].includes(document.activeElement.id)
+    || /** @type {HTMLDetailsElement | null} */ (document.getElementById("changes"))?.open;
+  if (editing || JOB_POLL) return;
+  JOB_POLL = true;                                   // one refresh at a time when the server is slow
+  refreshJob(decodeURIComponent(m[1])).finally(() => { JOB_POLL = false; });
+}, 5000);
+
 let timer = null;
 function onChange() {           // coalesce bursts of events into one refresh
   clearTimeout(timer);
