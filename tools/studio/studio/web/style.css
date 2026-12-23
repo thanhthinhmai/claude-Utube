@@ -504,6 +504,7 @@ table.lessons tr.l-draft td:nth-child(2) { color: var(--warn, #b26b00); font-wei
 .done .chunks i.r { background: var(--info); border-color: var(--info); animation: pulse 1.2s ease-in-out infinite; }
 .done-zoom { position: fixed; inset: 0; background: rgba(0, 0, 0, .82); display: grid; place-items: center; padding: 20px; z-index: 50; cursor: zoom-out; }
 .done-zoom img { max-width: 100%; max-height: 100%; border-radius: 8px; }
+.pub-thumb { cursor: zoom-in; }
 @media (prefers-reduced-motion: reduce) { .done .stages .st-running .dot, .done .chunks i.r { animation: none; } }
 
 /* specs/026: step rail, review gates, edits */

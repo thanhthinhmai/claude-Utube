@@ -597,7 +597,7 @@ async function doneRefresh(clicked = false) {
   DONE.drawn.key = key;
   railMarks();                                        // "If you change …" follows the step shown
   stopAudio();
-  await ({ script: doneScript, cast: doneCast, camera: doneCamera, rmcamera: doneRmCamera, rmanimatic: doneRmAnimatic, rmactions: doneRmActions, board: doneBoard, design: doneDesign, video: doneVideo, voice: doneVoice, animatic: doneAnimatic, shots: doneShots, mix: doneMix, render: doneRender }[DONE.tab] || (() => {}))(body, sec);
+  await ({ script: doneScript, cast: doneCast, camera: doneCamera, rmcamera: doneRmCamera, rmanimatic: doneRmAnimatic, rmactions: doneRmActions, board: doneBoard, design: doneDesign, video: doneVideo, voice: doneVoice, animatic: doneAnimatic, shots: doneShots, mix: doneMix, render: doneRender, publish: donePublish }[DONE.tab] || (() => {}))(body, sec);
   await editPanel(body);
 }
 /** specs/026: the edit part of the open section. @param {HTMLElement} body */
@@ -619,6 +619,7 @@ async function editPanel(body) {
   if (pt === "design") { designBar(body); return; }
   if (pt === "video") { videoBar(body); return; }
   if (pt === "mix" && RAIL.data.sound) { editSound(body); return; }
+  if (pt === "mix" && DONE.data && DONE.data.sections.mix && DONE.data.sections.mix.video) { approveBar(body, "mix"); return; }   // specs/081: Remotion
   const edit = { script: async () => { const sc = body.querySelector(".script"); if (sc) sc.remove(); await editScript(body); },
     voice: async () => { body.querySelectorAll(".tbl, .done-actions").forEach((x) => x.remove()); if (await editVoice(body) === false) approveBar(body, "voice"); },
     mix: async () => editMix(body),
@@ -773,11 +774,17 @@ async function doneShots(body, s) {
 
 /** @param {HTMLElement} body @param {any} s */
 function doneMix(body, s) {
-  body.innerHTML = facts([s.seconds ? `Length ${b(mmss(s.seconds))}` : "", "Voice + music + sound"])
-    + `<audio controls preload="metadata" src="${fileUrl("out/mix.wav")}"></audio>`;
-  const a = body.querySelector("audio");
+  body.innerHTML = facts([s.seconds ? `Length ${b(mmss(s.seconds))}` : "", s.video ? "The final film: voice + music + sound" : "Voice + music + sound"])
+    + (s.video ? `<video class="done-video" controls preload="metadata" playsinline style="width:100%" src="${fileUrl(s.video)}?v=${esc(s.version)}"></video>`
+      : `<audio controls preload="metadata" src="${fileUrl("out/mix.wav")}"></audio>`);
+  const a = /** @type {HTMLMediaElement} */ (body.querySelector("video, audio"));
   a.onplay = () => { DONE.playing = a; };
   a.onpause = () => { if (DONE.playing === a) DONE.playing = null; };
+}
+
+/** specs/081: the Publish tab; the edit panel below lists the titles with their thumbnails. @param {HTMLElement} body @param {any} s */
+function donePublish(body, s) {
+  body.innerHTML = facts([`${b(s.titles)} title${s.titles === 1 ? "" : "s"} with a thumbnail each`, "Pick one, then approve"]);
 }
 
 /** @param {HTMLElement} body @param {any} s */
@@ -3351,11 +3358,20 @@ async function editPublish(body) {
   box.className = "edit-publish";
   box.innerHTML = `<div class="titles">${pk.titles.map((/** @type {any} */ t, /** @type {number} */ i) => `<label class="title-pick${i + 1 === chosen ? " on" : ""}">
       <input type="radio" name="pub-title" value="${i + 1}" ${i + 1 === chosen ? "checked" : ""} ${ed ? "" : "disabled"}>
-      <img src="${fileUrl(`publish/thumbnail-${i + 1}.png`)}" alt="Thumbnail ${i + 1}" onerror="this.onerror=null;this.src=this.src.replace('.png','.jpg')">
+      <img class="pub-thumb" title="Click to see it big" src="${fileUrl(`publish/thumbnail-${i + 1}.png`)}" alt="Thumbnail ${i + 1}" onerror="this.onerror=null;this.src=this.src.replace('.png','.jpg')">
       <span><b>${esc(t.text)}</b><span class="muted small">${esc(t.angle)} · on the picture: “${esc((t.thumb || {}).text || "")}”</span></span></label>`).join("")}</div>
     <label class="small muted" for="pub-desc">Description</label><textarea id="pub-desc" maxlength="4000" ${ed ? "" : "disabled"}>${esc(pk.summary || "")}</textarea>
     <label class="small muted" for="pub-tags">Hashtags (3–5, comma between)</label><input id="pub-tags" value="${esc((pk.hashtags || []).join(", "))}" ${ed ? "" : "disabled"}>
     <div class="row done-actions"><button class="primary" id="pub-save" ${ed ? "" : "disabled"}>Save and check</button><span class="msg small">${esc(RAIL.msg.publish || "")}</span></div>`;
+  box.querySelectorAll(".pub-thumb").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = (e) => {   // specs/081: see it big
+    e.preventDefault(); e.stopPropagation();                // a look is not a pick
+    const lb = document.createElement("div"); lb.className = "done-zoom"; lb.setAttribute("role", "dialog");
+    lb.setAttribute("aria-label", /** @type {HTMLImageElement} */ (el).alt);
+    lb.innerHTML = `<img src="${/** @type {HTMLImageElement} */ (el).src}" alt="${esc(/** @type {HTMLImageElement} */ (el).alt)}">`;
+    const close = () => { lb.remove(); document.removeEventListener("keydown", esc_); };
+    const esc_ = (/** @type {KeyboardEvent} */ k) => { if (k.key === "Escape") close(); };
+    lb.onclick = close; document.addEventListener("keydown", esc_); document.body.append(lb);
+  }; });
   box.querySelectorAll("input[name=pub-title]").forEach((el) => { /** @type {HTMLInputElement} */ (el).onchange = () => {
     chosen = Number(/** @type {HTMLInputElement} */ (el).value);
     box.querySelectorAll(".title-pick").forEach((x) => x.classList.toggle("on", x.contains(el)));

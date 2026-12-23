@@ -12,7 +12,7 @@ from .store import StudioError
 STEPS = [("script", "Script"), ("voice", "Voice"), ("shots", "Shots"), ("mix", "Mix"), ("render", "Render"),
          ("selfcheck", "Self-check"), ("publish", "Publish")]
 ALLOWED = re.compile(r"^(SCRIPT\.md|SOURCES\.md|lines\.json|checks\.json|CHECKS\.md|voices/[lL]\d{2,4}\.wav|voices/dur\.json"
-                     r"|out/mix\.wav|out/render\.mp4|\.check/review-r\d+\.json|\.check/labels\.json"
+                     r"|out/mix\.wav|out/render\.mp4|out/[a-z0-9][a-z0-9-]{0,80}-final\.mp4|\.check/review-r\d+\.json|\.check/labels\.json"
                      r"|\.check/shots/(sheet|label-sheet)-\d+\.jpg|\.check/shots/S\d{2,4}(~[A-Za-z0-9._~-]+)?\.jpg"
                      r"|scenes\.json|mix\.json|publish/pack\.json|publish/thumbnail-[123]\.(png|jpg)"
                      r"|cast/sheets/[a-z0-9-]{1,32}(\.prev)?/([a-z0-9-]{1,40}\.jpg|walk\.mp4|sheet\.json)"
@@ -256,6 +256,13 @@ def summary(job: dict) -> dict:
         st["mix"] = "running" if busy else "done"
         if not busy:
             sections["mix"] = {"version": _mtime(mix), "seconds": _wav_seconds(mix)}
+    elif _rmp.is_remotion(d) and (d / "out" / f"{name}-final.mp4").is_file():
+        # specs/081: a Remotion film has no mix.wav; its sound is the final film (voice + music + sound effects)
+        fin = d / "out" / f"{name}-final.mp4"
+        busy = "Mix" in running_steps and time.time() - fin.stat().st_mtime < STILL_FOR
+        st["mix"] = "running" if busy else "done"
+        if not busy:
+            sections["mix"] = {"version": _mtime(fin), "seconds": None, "video": f"out/{name}-final.mp4"}
     else:
         st["mix"] = "running" if "Mix" in running_steps else "waiting"
 
@@ -277,6 +284,13 @@ def summary(job: dict) -> dict:
     st["selfcheck"] = "done" if tiers.get("final") else "running" if "Self-check" in running_steps else "waiting"
     st["publish"] = "done" if (d / "publish" / "pack.json").is_file() and checks.get("publish") else \
         "running" if "Publish" in running_steps else "waiting"
+    pack = d / "publish" / "pack.json"
+    if pack.is_file():                             # specs/081: the Publish tab (pick a title + thumbnail, then approve)
+        try:
+            n = len(json.loads(pack.read_text(encoding="utf-8")).get("titles") or [])
+        except (OSError, ValueError):
+            n = 0
+        sections["publish"] = {"version": _mtime(pack, *sorted((d / "publish").glob("thumbnail-*"))), "titles": n}
 
     order = list(STEPS)
     try:                                           # specs/034: an AE film's characters, between Script and Voice
