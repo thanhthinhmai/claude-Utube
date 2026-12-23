@@ -44,3 +44,10 @@ workflow bar (Script → … → Publish). Only the last is the film's real orde
 - FR-008: the Done-so-far tabs list only sections that can be opened, in the workflow's order.
 - FR-009: "Stop for my review at" lists the workflow's steps; "If you change X" lists the later steps already made.
 - Other films keep the page as before.
+
+## Fix (2026-12-23): Camera stays approved when acting is added
+The Camera approval of a scene hashed every shot's code, so the Actions step (acting written into shots.tsx) made an
+approved Camera stale with the same camera. A scene's fingerprint is now its words, the camera the studio measured
+on each shot (in steps a viewer sees: zoom 5 %, drift 25 px, travel 0.5 m) and the shots' lengths; a measure older
+than the shots keeps the scene stale until it is measured again. Approvals made with the old fingerprint hold while
+nothing changed. Test: tests/remotion/test_rmcamera.py::test_acting_keeps_the_camera_approved.

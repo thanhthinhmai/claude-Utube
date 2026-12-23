@@ -124,6 +124,25 @@ class Approve(unittest.TestCase):
         self.assertIn("kitchen", (self.home / "camera-book" / "INDEX.md").read_text())
         self.assertTrue(camerabook.find("family kitchen coin"))
 
+    def test_acting_keeps_the_camera_approved(self):
+        """specs/081: the Actions step writes acting into a shot after Camera was approved. The scene is stale until
+        it is measured again; the same measured camera (a few px of tracking noise) is approved again by itself; a
+        camera that moves differently is stale. An approval made with the fingerprint before 081 still holds."""
+        d = self.film()
+        rmcamera.approve(d, "K01")
+        shots = d / "episode" / "shots.tsx"
+        shots.write_text(shots.read_text().replace("<rect x={t} />", "<rect x={t} /><circle r={t} />"))   # S2 acts
+        self.assertEqual(rmcamera.scene_state(d, "K01"), "stale")            # not measured on the shots as they are
+        rmcammeasure.run(d, ["K01"], draw=fake_draw, track=track_of(9.0, (3, 0)), say=quiet)
+        self.assertEqual(rmcamera.scene_state(d, "K01"), "approved")         # same camera, a little noise
+        rmcammeasure.run(d, ["K01"], draw=fake_draw, track=track_of(30.0), say=quiet)
+        self.assertEqual(rmcamera.scene_state(d, "K01"), "stale")            # the camera itself changed
+        rmcammeasure.run(d, ["K01"], draw=fake_draw, track=track_of(8.0), say=quiet)
+        old = rmcamera.fingerprint(d, "K01", legacy=True)
+        from filmcheck import report
+        report.update(d, lambda x: x["reviews"]["approved"][rmcamera.KEY.format("K01")].__setitem__("fingerprint", old))
+        self.assertEqual(rmcamera.scene_state(d, "K01"), "approved")         # approved before 081, unchanged
+
     def test_round_sends_only_scenes_with_words(self):
         d = self.film()
         self.assertEqual(rmcamera.send(d), {"K01": 1})

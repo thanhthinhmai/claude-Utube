@@ -5,6 +5,7 @@ plus the signatures of its shots, so editing one scene leaves the others approve
 its plan is incomplete, its measure is missing or old, the measure contradicts the plan, a 3D camcheck row blocks one
 of its shots, or a note is open. Approving writes a page of the studio's camera book (camerabook.py, FR-018c)."""
 import hashlib
+import math
 import json
 from pathlib import Path
 
@@ -34,16 +35,47 @@ def _sigs(d: Path) -> dict:
     return board.rm_sigs(board.film(Path(d)))
 
 
-def fingerprint(d: Path, k: str = None, plan: dict = None, sigs: dict = None) -> str:
-    """One scene's fingerprint, or (k None) the step's: every scene's."""
+def _camera_of(m: dict) -> dict:
+    """What a measure says the camera does, in steps a viewer sees (a hand that moves shifts the tracked points a
+    little: zoom 13 % → 14 %, drift 47 → 49 px is the same camera): move, direction, height, look, whether it could be
+    read, zoom in steps of 5 %, drift in steps of 25 px, travel and lift in steps of 0.5 m."""
+    if not m or m.get("error"):
+        return {"error": bool(m and m.get("error"))}
+    step = lambda x, q: None if x is None else round(float(x) / q) * q        # noqa: E731
+    return {"move": m.get("move"), "dir": m.get("dir"), "height": m.get("height"), "look": m.get("look"),
+            "reliable": m.get("reliable"), "zoom": step(m.get("zoom_pct"), 5),
+            "drift": step(math.hypot(*m["drift_px"]), 25) if m.get("drift_px") else None,
+            "travel": step(m.get("travel_m"), 0.5), "dy": step(m.get("dy_m"), 0.5)}
+
+
+def fingerprint(d: Path, k: str = None, plan: dict = None, sigs: dict = None, meas: dict = None, legacy: bool = False) -> str:
+    """One scene's fingerprint, or (k None) the step's: every scene's. It is the scene's words, the camera the studio
+    measured on each shot and the shots' lengths (specs/081): acting written into a shot after the camera was
+    approved (Actions, Board, Video) keeps the approval while the measured camera is the same. A measure older than
+    the shots makes the scene stale until it is measured again (scene_state). legacy: the fingerprint before 081
+    (the words and every shot's code), so approvals made then still hold while nothing changed."""
     plan = plan if plan is not None else rmcamplan.load(d)
-    sigs = sigs if sigs is not None else _sigs(d)
     keys = [k] if k else sorted(plan["scenes"])
     h = hashlib.sha256()
+    if legacy:
+        sigs = sigs if sigs is not None else _sigs(d)
+        for x in keys:
+            sc = plan["scenes"].get(x) or {}
+            h.update(json.dumps(sc, sort_keys=True, ensure_ascii=False).encode())
+            h.update("".join(f"|{s}:{sigs.get(s)}" for s in sc.get("shots") or []).encode())
+        return h.hexdigest()[:16]
+    meas = meas if meas is not None else rmcammeasure.load(d)
+    try:
+        lens = rmcammeasure._timeline(Path(d))["shots"]
+    except Exception:                             # noqa: BLE001 — no timeline yet: lengths unknown
+        lens = {}
     for x in keys:
         sc = plan["scenes"].get(x) or {}
+        rows = ((meas.get("scenes") or {}).get(x) or {}).get("shots") or {}
         h.update(json.dumps(sc, sort_keys=True, ensure_ascii=False).encode())
-        h.update("".join(f"|{s}:{sigs.get(s)}" for s in sc.get("shots") or []).encode())
+        for s in sc.get("shots") or []:
+            ln = (lens.get(s) or {}).get("len")
+            h.update(f"|{s}:{ln}:".encode() + json.dumps(_camera_of(rows.get(s)), sort_keys=True).encode())
     return h.hexdigest()[:16]
 
 
@@ -100,8 +132,10 @@ def scene_state(d: Path, k: str, plan: dict = None, sigs: dict = None, pending: 
     fp = fingerprint(d, k, plan, sigs)
     a = _approved(d).get(KEY.format(k))
     if a:
-        if a.get("fingerprint") == fp:
-            return "approved"
+        if a.get("fingerprint") == fp and rmcammeasure.fresh(d, k):
+            return "approved"                       # the same measured camera, measured on the shots as they are
+        if a.get("fingerprint") == fingerprint(d, k, plan, sigs, legacy=True):
+            return "approved"                       # approved before specs/081, nothing changed since
         # approved before, changed since: "waiting" once it was sent again as it is now (a resent round), else stale
         return "waiting" if pending or (_rounds(d).get(k) or {}).get("sent_fp") == fp else "stale"
     sc = plan["scenes"].get(k) or {}
