@@ -498,12 +498,30 @@ async function fillPublish(film, sum) {
 
 // ---------- the parts of a film already done (specs/025) ----------
 /** @param {any} j */
+/** "3 min", "40 s" from seconds. @param {number} s */
+const ageText = (s) => (s < 60 ? `${Math.max(1, Math.round(s))} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
+/** What the studio is doing now, in plain words (specs/081). @param {any} j */
+function nowHtml(j) {
+  const n = j.now;
+  const ago = (/** @type {string} */ t) => (Date.now() - new Date(t).getTime()) / 1000;
+  const quiet = n.quiet_s !== null && n.quiet_s !== undefined && n.quiet_s > 300;
+  return `<div class="row spread"><p class="section-title">Now</p><span class="muted small">updates by itself</span></div>
+    <div class="now-box"><span class="now-dot${quiet ? " quiet" : ""}" aria-hidden="true"></span><div>
+      <p class="step-name">${n.stage ? `${esc(n.stage)}` : esc(j.step || "Working")}</p>
+      <p class="now-doing">${quiet ? `No new activity for ${ageText(n.quiet_s)}: Claude may be thinking through a long step.`
+        : n.doing ? `${esc(n.doing)}<span class="muted"> · for ${ageText(ago(n.since))}</span>` : "Starting…"}</p>
+      ${(n.recent || []).length ? `<p class="muted small now-recent">Just before: ${n.recent.map((/** @type {any} */ r) =>
+        `${esc(r.doing)} <span class="num">(${ageText(ago(r.at))} ago)</span>`).join(" · ")}</p>` : ""}</div></div>`;
+}
 function stepHtml(j) {
+  if (j.status === "running" && j.now) return nowHtml(j);
   const pct = j.progress && j.progress.total ? Math.round((100 * j.progress.done) / j.progress.total) : null;
   return `<p class="section-title">Current step</p>
     <div class="step-row"><p class="step-name">${esc(j.step)}</p>${pct !== null ? `<span class="muted num">${j.progress.done}/${j.progress.total}</span>` : ""}</div>
     ${pct !== null ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ""}`;
 }
+/** The kind of the review the person opened from the list: the job page opens that step (specs/081). @type {string | null} */
+let WANT_REVIEW = null;
 /** @type {any} */
 const DONE = { job: null, data: null, tab: null, group: 0, respelled: false, sheet: 1, shotMode: "sheet", shotCount: 24,
   lines: null, dur: null, labels: null, audio: null, playing: null, drawn: {}, flipFrame: 0, rmcScene: null, rmcPin: null, rmaPin: null, rmxAct: null, rmxPin: null, rmxFrame: 0, rmxPlay: false, rmxTimer: 0 };
@@ -533,7 +551,14 @@ async function doneRefresh(clicked = false) {
   if (!d.film) { slot.hidden = true; return; }
   slot.hidden = false;
   const usable = d.steps.filter((/** @type {any} */ s) => d.sections[s.key]);
+  let opened = false;
+  if (WANT_REVIEW) {                                  // came from a review in the list: open its step's section
+    const tab = Object.keys(TAB_POINT).find((t) => TAB_POINT[t] === WANT_REVIEW && d.sections[t]);
+    WANT_REVIEW = null;
+    if (tab) { DONE.tab = tab; opened = true; }
+  }
   if (!DONE.tab || !d.sections[DONE.tab]) DONE.tab = usable.length ? usable[0].key : null;
+  if (opened) requestAnimationFrame(() => slot.scrollIntoView({ behavior: "smooth", block: "start" }));
   if (!slot.querySelector("#done-steps")) {
     slot.innerHTML = `<p class="section-title">Done so far</p><ul class="stages" id="done-steps" role="tablist"></ul><div id="done-body"></div>`;
   }
@@ -1617,8 +1642,9 @@ function wfStepBar(body) {
   const wf = RAIL.data && RAIL.data.workflow;
   if (!wf || !wf.steps || !wf.steps.length) return;
   const el = document.createElement("ol"); el.className = "wf-steps row"; el.setAttribute("aria-label", "Steps of the film");
-  el.innerHTML = wf.steps.map((/** @type {any} */ s, i) => `<li class="wf-${esc(s.state)}${s.id === wf.next ? " on" : ""}" title="${esc(s.state)}">
-    ${i + 1}. ${esc(s.label)} ${s.state === "approved" ? "✓" : s.passed ? '✓ <span class="muted small">so far</span>' : s.state === "soon" ? '<span class="muted small">soon</span>' : s.open ? "" : '<span class="muted small">locked</span>'}</li>`).join("");
+  const working = DONE.job && DONE.job.status === "running";        // specs/081: the step Claude works on now
+  el.innerHTML = wf.steps.map((/** @type {any} */ s, i) => `<li class="wf-${esc(s.state)}${s.id === wf.next ? " on" : ""}" title="${esc(s.id === wf.next && working ? "Working on it now" : s.state)}">
+    ${s.id === wf.next && working ? '<span class="now-dot" aria-label="working now"></span>' : ""}${i + 1}. ${esc(s.label)} ${s.state === "approved" ? "✓" : s.passed ? '✓ <span class="muted small">so far</span>' : s.state === "soon" ? '<span class="muted small">soon</span>' : s.open ? "" : '<span class="muted small">locked</span>'}</li>`).join("");
   body.prepend(el);
 }
 async function doneDesign(body, _s) {
@@ -3284,7 +3310,7 @@ async function refreshJob(id) {
   if (!old || old.id !== id || old.status !== j.status || (old.review_ids || []).length !== (j.review_ids || []).length) return route();
   DONE.job = j;
   const sp = document.getElementById("step-panel"); if (sp) sp.innerHTML = stepHtml(j);
-  const pr = document.getElementById("job-progress"); if (pr) pr.textContent = j.progress ? `${j.progress.done}/${j.progress.total}` : "—";
+  const pr = document.getElementById("job-progress"); if (pr) pr.textContent = j.progress ? `${j.progress.done}/${j.progress.total}` : j.now && j.now.stage ? `On ${j.now.stage}` : "—";
   const lg = document.getElementById("job-log");
   if (lg) lg.textContent = j.log.map((/** @type {any} */ l) => `${new Date(l.t).toLocaleTimeString("en-GB")}  ${l.line}`).join("\n") || "No lines yet.";
   await railRefresh();
@@ -3340,7 +3366,7 @@ async function pageJob(id) {
     </div><aside class="aside panel"><p class="section-title">Summary</p><dl class="kv">
       <dt>Type</dt><dd>${esc(KIND[j.kind] || j.kind)}</dd>
       <dt>Status</dt><dd>${esc(STATUS[j.status] || j.status)}</dd>
-      <dt>Progress</dt><dd id="job-progress">${pct !== null ? `${j.progress.done}/${j.progress.total}` : "—"}</dd>
+      <dt>Progress</dt><dd id="job-progress">${pct !== null ? `${j.progress.done}/${j.progress.total}` : j.now && j.now.stage ? `On ${esc(j.now.stage)}` : "—"}</dd>
       <dt>Started</dt><dd>${when(j.started_at)}</dd>
       <dt>Updated</dt><dd>${when(j.updated_at)}</dd></dl>
       ${MODE === "online" && !["done", "failed", "stopped"].includes(j.status) ? `<p style="margin-top:14px"><button class="danger" id="stop">Stop this job</button></p>
@@ -3472,6 +3498,7 @@ function metricRows(c) {
 async function pageReview(id) {
   const r = await get(`/reviews/${encodeURIComponent(id)}`);
   if (TAB_POINT[r.kind]) {                          // specs/026: a review point is edited and approved on the job page
+    WANT_REVIEW = r.kind;                             // … on its own step's section, not the top of the page
     location.replace(`#/jobs/${encodeURIComponent(r.job_id)}`);
     return;
   }

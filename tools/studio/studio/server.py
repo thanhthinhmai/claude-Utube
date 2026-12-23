@@ -262,6 +262,11 @@ def create_app() -> FastAPI:
             a = request.state.account
             j = view(jobs.load(job_id, None if a["role"] == "admin" else a["id"]), a)
             j["usage"] = job_usage(job_id)              # specs/008 US4: calls and tokens of this job
+            try:                                         # specs/081: what the studio is doing now, in plain words
+                from . import activity, db
+                j["now"] = activity.now(jobs.load(job_id), db.data_dir() / "jobs" / job_id)   # the raw job: its film folder
+            except Exception:                            # noqa: BLE001 — the page goes on without it
+                j["now"] = None
         else:
             j = reviews.job_view(jobs.load(job_id))
         j["reviews"] = [_review_out(reviews.load(r)) for r in j["review_ids"]]
