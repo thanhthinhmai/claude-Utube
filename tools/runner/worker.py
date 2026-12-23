@@ -1246,6 +1246,15 @@ class Worker:
                 why = None
                 if j.get("publish_cut"):            # the proxy stopped it at the token limit during Publish
                     why = j["publish_cut"]
+                elif quiet > self.watchdog and j["status"] == "waiting_review" and \
+                        (self.work_dir(job_id) / ".review_pending").exists():
+                    # specs/079: Claude asked for a review and ended its turn, but its process did not exit
+                    # (coin-flip 2026-12-23): end the run as a finished turn, the job waits for the review
+                    self.runner.kill(run.handle)
+                    del self.runs[job_id]
+                    jobs.log(job_id, "Claude's process did not exit after it asked for a review: ended, the review waits")
+                    self.finished(job_id, EXIT_REVIEW)
+                    continue
                 elif quiet > self.watchdog:
                     why = f"Claude did not answer for {int(self.watchdog // 60) or 1} minutes."
                 elif now - run.started > self.run_limit:

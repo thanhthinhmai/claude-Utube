@@ -243,6 +243,12 @@ def main() -> int:
     msg = json.loads((WORK / ".resume.json").read_text())["message"] if resumed else ""
     if resumed:
         studio("job", "log", JOB, "answer: " + msg[:160].replace("\n", " "))
+    if "[ask-hang]" in idea and not resumed:     # specs/079: asks, ends its turn, but the process never exits
+        q = WORK / "question.md"
+        q.write_text("Question: should the fox be orange or grey?")
+        studio("review", "request", JOB, "--kind", "question", "--summary", str(q))
+        while True:
+            time.sleep(0.2)
     # questions: [ask] one, [ask N] up to N; a refused request (over the limit) is logged and the film goes on
     m = re.search(r"\[ask(?: (\d+))?\]", idea)
     asks, asked_file = (int(m.group(1) or 1) if m and not inp.get("revise_of") else 0), WORK / ".asked"
