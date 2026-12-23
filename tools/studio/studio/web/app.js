@@ -3028,10 +3028,84 @@ function toneBox(r, made, ed) {
   return `<span class="tone small muted">${sel("emo-in", EMOTION_NAMES, emo, "Emotion")} ${sel("fx-in", FX_NAMES, fx, "Effect")}${not}</span>`;
 }
 
+/** A Remotion film's Voice panel: one voice track (public/voice.wav) with word marks (episode/words.json). Each line
+ * plays its own part of the track; a new voice or speed is sent to Claude, who reads the film again the Remotion way.
+ * @param {HTMLElement} body @param {any} v @param {any[]} words */
+async function editRmVoice(body, v, words) {
+  /** @type {any[]} */ let rows = [];
+  /** @type {any} */ let ep = {};
+  try { rows = await (await fetch(fileUrl("lines.json"), { cache: "no-store" })).json(); } catch { rows = []; }
+  try { ep = await (await fetch(fileUrl("episode/episode.json"), { cache: "no-store" })).json(); } catch { ep = {}; }
+  if (!Array.isArray(rows) || !rows.length) {        // no lines: the sentences of the script
+    rows = ((ep.script || []).map((/** @type {any} */ b, /** @type {number} */ i) => ({ id: b.id || `P${i + 1}`, text: String(b.text || "") })));
+  }
+  const norm = (/** @type {string} */ t) => String(t || "").toLowerCase().replace(/[^a-z0-9']+/g, " ").trim().split(/\s+/).filter(Boolean);
+  let k = 0;                                          // walk the word marks in order, line by line
+  const timed = rows.filter((r) => r && r.text).map((r) => {
+    let s = null, e = null;
+    for (const t of norm(r.text)) {
+      for (let j = k; j < Math.min(k + 4, words.length); j++) {
+        if (norm(words[j].w)[0] === t) { if (s === null) s = words[j].s; e = words[j].e; k = j + 1; break; }
+      }
+    }
+    return { id: r.id, text: r.text, s, e };
+  });
+  const vo = ep.voice || {};
+  const el = String(vo.model || "").startsWith("eleven");
+  const cur = vo.id ? (el ? `el:${vo.id}` : String(vo.id)) : "";
+  const sp = String((vo.settings && vo.settings.speed) || vo.speed || 1);
+  const speeds = ["0.85", "0.9", "0.95", "1", "1.05", "1.1", "1.15"];
+  const pend = pendingFor("voice");
+  const fmt = (/** @type {number} */ x) => `${Math.floor(x / 60)}:${(x % 60).toFixed(1).padStart(4, "0")}`;
+  const box = document.createElement("div");
+  box.className = "edit-voice";
+  box.innerHTML = `<div class="row done-actions"><label>Voice <select id="v-voice">${voiceOptions(v, cur)}</select></label>${LISTEN_BTN}
+      <label>Speed <select id="v-speed">${(speeds.includes(sp) ? speeds : [sp, ...speeds]).map((x) => `<option${x === sp ? " selected" : ""}>${x}</option>`).join("")}</select></label>
+      <span class="muted small" id="v-confirm"></span></div>
+    <p class="muted small">Remotion film: one voice track. ▶ plays each line from it. A new voice or speed goes to Claude, who reads the film again.</p>
+    <audio id="rmv-audio" preload="auto" src="${fileUrl("public/voice.wav")}?v=${Date.now()}"></audio>
+    <div class="vlines">${timed.map((r) => `<div class="vline" data-id="${esc(r.id)}">${r.s !== null
+      ? `<button class="play" data-from="${r.s}" data-to="${r.e}" aria-label="Play ${esc(r.id)}">▶</button>` : `<span class="muted small" title="No word marks for this line">–</span>`}
+      <div class="vtxt"><div><code>${esc(r.id)}</code> ${esc(r.text)}</div>${r.s !== null ? `<span class="muted small">${fmt(r.s)}–${fmt(r.e)}</span>` : ""}</div></div>`).join("")}</div>`;
+  const a = /** @type {HTMLAudioElement} */ (box.querySelector("#rmv-audio"));
+  let stopAt = 0; /** @type {HTMLElement | null} */ let on = null;
+  const stop = () => { a.pause(); stopAt = 0; if (on) { on.textContent = "▶"; on.classList.remove("on"); on = null; } };
+  a.ontimeupdate = () => { if (stopAt && a.currentTime >= stopAt) stop(); };
+  box.querySelectorAll(".play[data-from]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => {
+    const was = on === el; stop(); if (was) return;
+    const e = /** @type {HTMLElement} */ (el);
+    a.currentTime = Number(e.dataset.from); stopAt = Number(e.dataset.to) + 0.05;
+    on = e; e.textContent = "❚❚"; e.classList.add("on"); a.play().catch(stop);
+  }; });
+  const ask = () => {
+    const c = /** @type {HTMLElement} */ (box.querySelector("#v-confirm"));
+    const sel = /** @type {HTMLSelectElement} */ (box.querySelector("#v-voice")), voice = sel.value;
+    const name = sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : voice;
+    const speed = /** @type {HTMLSelectElement} */ (box.querySelector("#v-speed")).value;
+    const chars = timed.reduce((n, r) => n + r.text.length, 0);
+    const cost = voiceProvider(voice) === "elevenlabs" ? ` ElevenLabs: about ${chars} characters (Claude asks for the credit first).` : " Kokoro is free.";
+    if (!pend) { c.textContent = "Claude can read it again when the Voice step waits for your review."; return; }
+    c.innerHTML = `Claude reads the whole film again with this voice.${esc(cost)} <button class="btn small" id="v-go">Send to Claude</button> <button class="btn small" id="v-no">Cancel</button>`;
+    /** @type {HTMLElement} */ (c.querySelector("#v-no")).onclick = () => { c.textContent = ""; };
+    /** @type {HTMLElement} */ (c.querySelector("#v-go")).onclick = async () => {
+      const note = `Read the narration again with the voice ${name} (${voice}) at speed ${speed} (chosen in the Voice panel).`;
+      try { await post(`/reviews/${encodeURIComponent(pend.id)}/decision`, { value: "revise", note }); route(); }
+      catch (err) { c.textContent = /** @type {Error} */ (err).message; }
+    };
+  };
+  /** @type {HTMLElement} */ (box.querySelector("#v-voice")).onchange = ask;
+  /** @type {HTMLElement} */ (box.querySelector("#v-speed")).onchange = ask;
+  body.append(box);
+  approveBar(body, "voice");
+  return true;
+}
+
 /** Voice panel: play each line, fix how a word is said ("say"), make one line again, or change the voice or speed
  * of the whole film after a confirmation on the page (US3). The written words come from the script only. @param {HTMLElement} body */
 async function editVoice(body) {
   const v = RAIL.data;
+  const rmWords = await fetch(fileUrl("episode/words.json"), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (rmWords) return editRmVoice(body, v, Array.isArray(rmWords) ? rmWords : (rmWords.words || []));
   /** @type {any[]} */ let rows = [];
   /** @type {any} */ let checks = {};
   try { rows = await (await fetch(fileUrl("lines.json"), { cache: "no-store" })).json(); } catch { rows = []; }

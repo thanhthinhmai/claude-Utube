@@ -236,13 +236,13 @@ def summary(job: dict) -> dict:
     has_voices = voices.is_dir() and any(voices.glob("l*.wav"))
     st["voice"] = "none" if not narr else "done" if (tiers.get("voice") or {}).get("pass") else \
         "running" if "Voice" in running_steps or has_voices else "waiting"
-    if narr and (lines or has_voices):
+    from filmcheck import points as _rmp
+    rm_track = narr and (d / "public" / "voice.wav").is_file() and _rmp.is_remotion(d)
+    if rm_track:                         # specs/076: a Remotion film keeps one voice track (even with a lines.json)
+        st["voice"] = "done"
+        sections["voice"] = _rm_voice(d)
+    elif narr and (lines or has_voices):
         sections["voice"] = _voice(d, lines, tiers)
-    elif narr and (d / "public" / "voice.wav").is_file():     # specs/076: a Remotion film keeps one voice track
-        from filmcheck import points as _rmp
-        if _rmp.is_remotion(d):
-            st["voice"] = "done"
-            sections["voice"] = _rm_voice(d)
 
     sheet = d / ".check" / "shots" / "sheet-1.jpg"
     st["shots"] = "done" if sheet.is_file() and tiers.get("shots") else \
