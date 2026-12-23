@@ -90,6 +90,10 @@ class Point(unittest.TestCase):
             sh.write_text(sh.read_text().replace("<rect x={t} />", "<rect x={t * 2} />"))
             self.assertFalse(rmanimatic.fresh(d))
             self.assertEqual(points.state(d, "animatic"), "approved")
+            # specs/081: the Sound step writes the real music over the temp bed: the pacing stays approved
+            (d / "public").mkdir(exist_ok=True)
+            (d / "public" / "music.wav").write_bytes(b"RIFF-real-music")
+            self.assertEqual(points.state(d, "animatic"), "approved")
             # the pacing changes: asked again
             p = d / "episode" / "timeline.json"
             tl = json.loads(p.read_text())
