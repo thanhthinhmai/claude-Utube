@@ -562,7 +562,11 @@ async function doneRefresh(clicked = false) {
   if (!slot.querySelector("#done-steps")) {
     slot.innerHTML = `<p class="section-title">Done so far</p><ul class="stages" id="done-steps" role="tablist"></ul><div id="done-body"></div>`;
   }
-  slot.querySelector("#done-steps").innerHTML = d.steps.map((/** @type {any} */ s) => {
+  const wfv = wfOf(RAIL.data);
+  const order = wfv ? wfv.steps.map((/** @type {any} */ s) => WF_TAB[s.id]) : [];
+  const tabs = wfv ? d.steps.filter((/** @type {any} */ s) => d.sections[s.key])                 // specs/081
+    .sort((/** @type {any} */ a, /** @type {any} */ b) => (order.indexOf(a.key) + 1 || 99) - (order.indexOf(b.key) + 1 || 99)) : d.steps;
+  slot.querySelector("#done-steps").innerHTML = tabs.map((/** @type {any} */ s) => {
     const can = !!d.sections[s.key];
     const pct = s.progress ? ` ${Math.round((100 * s.progress.done) / s.progress.total)}%` : "";
     return `<li><button role="tab" data-t="${s.key}" class="st-${s.state}" ${can ? "" : "disabled"} aria-selected="${DONE.tab === s.key}">
@@ -779,6 +783,32 @@ const STEP_TAB = { Script: "script", Cast: "cast", Camera: "camera", Board: "boa
 const TAB_POINT = { script: "script", cast: "cast", camera: "camera", rmcamera: "camera", rmanimatic: "animatic", rmactions: "actions", design: "design", board: "board", video: "video", voice: "voice", animatic: "animatic", shots: "shots", mix: "mix", publish: "publish" };
 const POINT_STEP = { script: "Script", cast: "Cast", camera: "Camera", actions: "Actions", design: "Design", board: "Board", video: "Video", voice: "Voice", animatic: "Animatic", shots: "Shots", mix: "Mix", publish: "Publish" };
 
+/** specs/081: a film on the full workflow (specs/076) shows its own ten steps everywhere on the job page.
+ * The Done-so-far section of each workflow step. */
+const WF_TAB = { script: "script", voice: "voice", design: "design", animatic: "rmanimatic", camera: "rmcamera", actions: "rmactions",
+  board: "board", video: "video", mix: "mix", publish: "publish" };
+/** @param {any} v the /steps view */
+const wfOf = (v) => (v && v.workflow && (v.workflow.steps || []).length ? v.workflow : null);
+/** The Steps bar of a workflow film. @param {any} v @param {any} wf */
+function wfRailHtml(v, wf) {
+  const running = DONE.job && DONE.job.status === "running";
+  const hm = (/** @type {string} */ t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return `<ol class="rail wf" role="tablist">${wf.steps.map((/** @type {any} */ s, i) => {
+    const pt = v.points[s.id] || {};
+    const waiting = v.review && !v.review.decision && v.review.kind === s.id;
+    const working = s.id === wf.next && !waiting && running;
+    const [st, note] = waiting ? ["waiting", "Waiting for you"] : working ? ["running", "Working now"]
+      : s.state === "approved" ? ["done", pt.approved_at ? `Approved ${hm(pt.approved_at)}` : "Approved"]
+      : s.passed ? ["done", "Approved so far"] : s.state === "soon" ? ["skipped", "Soon"]
+      : !s.open ? ["todo", "Locked"] : s.state === "stale" || s.state === "must_run_again" ? ["stale", STATE_LABEL.stale]
+      : s.state === "rejected" ? ["stale", "Sent back"] : s.id === wf.next ? ["todo", "Next"] : ["todo", "Not yet"];
+    const tab = WF_TAB[s.id];
+    return `<li><button class="rs st-${st}" data-tab="${esc(tab || "")}" ${tab && s.open && s.state !== "soon" ? "" : "disabled"}
+        aria-selected="${tab === DONE.tab}" title="${esc(note)}">
+      <span class="n"><span>${i + 1}</span>${pt.on ? `<span class="gate">REVIEW</span>` : ""}</span>
+      <span class="t">${working ? '<span class="now-dot" aria-hidden="true"></span>' : ""}${esc(s.label)}</span><span class="s">${esc(note)}</span></button></li>`;
+  }).join("")}</ol>`;
+}
 async function railRefresh() {
   const slot = document.getElementById("rail-slot");
   if (!slot || !DONE.job) return;
@@ -787,17 +817,19 @@ async function railRefresh() {
   RAIL.data = v;
   slot.hidden = false;
   const wait = v.review && !v.review.decision ? POINT_STEP[v.review.kind] : null;
+  const wf = wfOf(v);
   slot.innerHTML = `<div class="rail-head"><p class="section-title">Steps</p>
       ${wait ? `<span class="badge s-waiting_review">Waiting for you: ${esc(wait)}</span>` : v.busy ? `<span class="badge">Busy: ${esc(v.busy.step)}</span>` : ""}</div>
-    <ol class="rail" role="tablist">${v.steps.map((/** @type {any} */ s, i) => `<li><button class="rs st-${s.state}" data-step="${esc(s.name)}"
+    ${wf ? wfRailHtml(v, wf) : `<ol class="rail" role="tablist">${v.steps.map((/** @type {any} */ s, i) => `<li><button class="rs st-${s.state}" data-step="${esc(s.name)}"
         ${STEP_TAB[s.name] ? "" : "disabled"} aria-selected="${STEP_TAB[s.name] === DONE.tab}">
         <span class="n"><span>${i + 1}</span>${s.review_on ? `<span class="gate">REVIEW</span>` : ""}</span>
         <span class="t">${esc(s.label || s.name)}</span><span class="s">${esc(s.state === "stale" ? STATE_LABEL.stale : s.approved_at
           ? `Approved ${new Date(s.approved_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
-          : s.note || STATE_LABEL[s.state] || s.state)}</span></button></li>`).join("")}</ol>
+          : s.note || STATE_LABEL[s.state] || s.state)}</span></button></li>`).join("")}</ol>`}
     <div id="impact"></div>
     <div class="point-toggles" id="point-toggles"><span class="muted small">Stop for my review at:</span>
-      ${POINTS.filter(([k]) => v.points[k] && !(["cast", "camera", "board", "animatic", "shots"].includes(k) && v.points[k].state === "skipped")).map(([k, l]) => {
+      ${(wf ? wf.steps.filter((/** @type {any} */ x) => x.state !== "soon" && v.points[x.id]).map((/** @type {any} */ x) => [x.id, x.label])
+        : POINTS.filter(([k]) => v.points[k] && !(["cast", "camera", "board", "animatic", "shots"].includes(k) && v.points[k].state === "skipped"))).map(([k, l]) => {
         const pt = v.points[k], locked = ["approved", "waiting", "skipped"].includes(pt.state) || ["done", "failed", "stopped"].includes(DONE.job.status);
         return `<label class="check small" title="${locked ? esc(`${l}: ${pt.state}`) : ""}"><input type="checkbox" value="${k}" ${pt.on ? "checked" : ""} ${locked ? "disabled" : ""}> <span>${esc(l.replace(" (before render)", "").replace(" (After Effects films)", ""))}</span></label>`;
       }).join("")}<span class="msg small" id="points-msg"></span></div>`;
@@ -805,6 +837,11 @@ async function railRefresh() {
     const on = Array.from(slot.querySelectorAll("#point-toggles input:checked")).map((x) => /** @type {HTMLInputElement} */ (x).value);
     try { await send("PUT", `/jobs/${encodeURIComponent(DONE.job.id)}/points`, { on }); await railRefresh(); }
     catch (err) { const m = document.getElementById("points-msg"); if (m) m.textContent = /** @type {Error} */ (err).message; }
+  }; });
+  slot.querySelectorAll("button[data-tab]:not([disabled])").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => {
+    const tab = /** @type {HTMLElement} */ (el).dataset.tab || "";
+    if (DONE.data && DONE.data.sections[tab]) { DONE.tab = tab; DONE.drawn = {}; doneRefresh(true); railMarks(); }
+    else { const m = document.getElementById("points-msg"); if (m) m.textContent = "Nothing to show for this step yet."; }
   }; });
   slot.querySelectorAll("button[data-step]:not([disabled])").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => {
     const tab = STEP_TAB[/** @type {HTMLElement} */ (el).dataset.step];
@@ -817,7 +854,18 @@ function railMarks() {
   if (!v || !box) return;
   document.querySelectorAll("#rail-slot button[data-step]").forEach((el) =>
     el.setAttribute("aria-selected", String(STEP_TAB[/** @type {HTMLElement} */ (el).dataset.step] === DONE.tab)));
+  document.querySelectorAll("#rail-slot button[data-tab]").forEach((el) =>
+    el.setAttribute("aria-selected", String(/** @type {HTMLElement} */ (el).dataset.tab === DONE.tab)));
   const pt = TAB_POINT[DONE.tab];
+  const wf = wfOf(v);
+  if (wf) {                                           // a workflow film: the later steps already reached run again
+    const at = wf.steps.findIndex((/** @type {any} */ s) => s.id === pt);
+    const later = at < 0 ? [] : wf.steps.slice(at + 1).filter((/** @type {any} */ s) => !["not_reached", "soon"].includes(s.state));
+    box.innerHTML = at < 0 ? "" : `<p class="impact"><b>If you change ${esc(wf.steps[at].label)}:</b> ${later.length
+      ? later.map((/** @type {any} */ s) => `<span class="chip">↻ ${esc(s.label)}</span>`).join(" ") + ` <span class="muted">run again, and their approvals stop counting.</span>`
+      : `<span class="muted">no later step has been made yet.</span>`}</p>`;
+    return;
+  }
   const hit = pt ? v.impact[pt] : null;
   box.innerHTML = pt ? `<p class="impact"><b>If you change ${esc(POINT_STEP[pt])}:</b> ${hit.length
     ? hit.map((/** @type {string} */ x) => `<span class="chip">↻ ${esc((v.steps.find((/** @type {any} */ st) => st.name === x) || {}).label || x)}</span>`).join(" ") + ` <span class="muted">run again, and their approvals stop counting.</span>`
@@ -1641,6 +1689,8 @@ function wfPinWire(box, /** @type {string} */ step, /** @type {any} */ blk, /** 
 function wfStepBar(body) {
   const wf = RAIL.data && RAIL.data.workflow;
   if (!wf || !wf.steps || !wf.steps.length) return;
+  const rail = document.getElementById("rail-slot");
+  if (rail && !rail.hidden) return;                   // specs/081: the Steps bar above shows these steps
   const el = document.createElement("ol"); el.className = "wf-steps row"; el.setAttribute("aria-label", "Steps of the film");
   const working = DONE.job && DONE.job.status === "running";        // specs/081: the step Claude works on now
   el.innerHTML = wf.steps.map((/** @type {any} */ s, i) => `<li class="wf-${esc(s.state)}${s.id === wf.next ? " on" : ""}" title="${esc(s.id === wf.next && working ? "Working on it now" : s.state)}">

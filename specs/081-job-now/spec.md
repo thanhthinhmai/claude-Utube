@@ -32,3 +32,15 @@ studio is doing right now, in plain words, updated every few seconds, so I know 
   session is doing, refreshed within 5 s.
 - SC-002: tests: phrases for studio commands, edits and reads; no raw text; stale after 5 minutes; no `now` when
   the job is not running.
+
+## User story 2 (P1): one list of steps (added 2026-12-23)
+The job page of a film on the full workflow showed three different step lists: the Steps bar (the ten steps of
+specs/026: Treatment … Render, Self-check), the Done-so-far tabs (Shots, Render, Self-check greyed), and the
+workflow bar (Script → … → Publish). Only the last is the film's real order.
+
+- FR-006: on a workflow film the Steps bar shows the workflow's ten steps, each with its state (approved and when,
+  waiting for you, working now, next, locked, soon, must run again); a click opens that step's section.
+- FR-007: the repeated workflow bar inside Done so far is gone there (the Steps bar shows it).
+- FR-008: the Done-so-far tabs list only sections that can be opened, in the workflow's order.
+- FR-009: "Stop for my review at" lists the workflow's steps; "If you change X" lists the later steps already made.
+- Other films keep the page as before.
