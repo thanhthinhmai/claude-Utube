@@ -523,6 +523,9 @@ def sound_block(d: Path, scope: str = "all"):
 
 
 def pending_review(j: dict):
+    for r in reviews.open_reviews(j):              # specs/081: an open one first (two sent at once)
+        if r["kind"] in reviews.POINT_KINDS:
+            return {"id": r["id"], "kind": r["kind"], "decision": r["decision"]}
     for rid in reversed(j.get("review_ids") or []):
         try:
             r = reviews.load(rid)

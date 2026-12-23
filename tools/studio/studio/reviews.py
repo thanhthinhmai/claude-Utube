@@ -419,6 +419,20 @@ def _decision(rid: str):
     return d
 
 
+def open_reviews(j: dict) -> list:
+    """specs/081: the job's reviews still waiting for a decision, newest first. A review sent again later of the same
+    kind replaces the earlier one (that one is not waited for any more). Claude may send two at once (Camera and
+    Actions): the job goes on only when none is open."""
+    latest = {}
+    for n, rid in enumerate(j.get("review_ids") or []):
+        try:
+            r = load(rid)
+        except StudioError:
+            continue
+        latest[r["kind"]] = (n, r)
+    return [r for _, r in sorted(latest.values(), key=lambda x: x[0], reverse=True) if not r["decision"]]
+
+
 def resume(rid: str, d: dict) -> None:
     r = load(rid)
     jobs.set_status(r["job_id"], "running", f"Resumed after {KINDS[r['kind']]}: {LABEL[d['value']]}")

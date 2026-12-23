@@ -3398,11 +3398,13 @@ async function pageJob(id) {
     j.links.style && `<a href="#/styles/${esc(j.links.style)}">Style: ${esc(j.links.style)}</a>`,
   ].filter(Boolean).join(" · ");
   const revs = j.reviews.map((r) => `<li class="panel"><a href="#/reviews/${esc(r.id)}">${esc(REVIEW[r.kind])}</a>
-      ${r.decision ? `<span class="muted">${esc(DECISION[r.decision.value])} · via ${esc(SOURCE[r.decision.source])}</span>` : `<span class="badge s-waiting_review">Needs your review</span>`}
+      ${r.decision ? `<span class="muted">${esc(DECISION[r.decision.value])} · via ${esc(SOURCE[r.decision.source])}</span>` : j.reviews.slice(j.reviews.indexOf(r) + 1).some((/** @type {any} */ x) => x.kind === r.kind) ? `<span class="muted">Sent again later</span>` : `<span class="badge s-waiting_review">Needs your review</span>`}
       ${r.decision && ["reviewer", "autopilot"].includes(r.decision.source) && r.decision.value === "approve" && !(r.reviewer && r.reviewer.undone)
         ? `<button class="small" data-undo-reviewer="${esc(r.id)}" title="Take back this approval: you review the step yourself">Undo reviewer approval</button>` : ""}
       ${r.reviewer && r.reviewer.state === "done" ? reviewerItems(r.reviewer) : ""}</li>`).join("");
-  const open = j.status === "waiting_review" ? j.reviews.find((r) => !r.decision) : null;
+  // specs/081: the newest review of each kind that has no decision (an earlier one sent again later is not waited for)
+  const open = j.status === "waiting_review" ? j.reviews.filter((/** @type {any} */ r, /** @type {number} */ i) => !r.decision
+    && !j.reviews.slice(i + 1).some((/** @type {any} */ x) => x.kind === r.kind)).pop() || null : null;
   $app.innerHTML = `${back("#/", "Jobs")}
     ${head(esc(KIND[j.kind] || j.kind), `${esc(j.name)} ${badge(j.status)}`, j.usage && j.usage.calls
       ? `Claude: ${num(j.usage.calls, 0)} call${j.usage.calls === 1 ? "" : "s"} · ${num(j.usage.tokens_in, 0)} tokens in · ${num(j.usage.tokens_out, 0)} out · ${num(j.usage.tokens, 0)} in total${j.usage.reviewer_tokens ? ` · reviewer ${num(j.usage.reviewer_tokens, 0)} (not counted in the limit)` : ""}${j.cost_usd ? ` · ${usd(j.cost_usd)} through the API key` : ""}` : "")}
