@@ -137,12 +137,18 @@ def scene_state(d: Path, k: str, plan: dict = None, sigs: dict = None, pending: 
         if a.get("fingerprint") == fingerprint(d, k, plan, sigs, legacy=True):
             return "approved"                       # approved before specs/081, nothing changed since
         # approved before, changed since: "waiting" once it was sent again as it is now (a resent round), else stale
-        return "waiting" if pending or (_rounds(d).get(k) or {}).get("sent_fp") == fp else "stale"
+        return "waiting" if pending or _sent_as_now(d, k, plan, sigs, fp) else "stale"
     sc = plan["scenes"].get(k) or {}
     if not (sc.get("plan") or "").strip():
         return "not_reached"
-    sent = _rounds(d).get(k) or {}
-    return "waiting" if pending or sent.get("sent_fp") == fp else "ready"
+    return "waiting" if pending or _sent_as_now(d, k, plan, sigs, fp) else "ready"
+
+
+def _sent_as_now(d: Path, k: str, plan: dict, sigs, fp: str) -> bool:
+    """The scene was sent for review as it is now: with today's fingerprint, or with the one before specs/081 (a
+    round sent before the change)."""
+    sent = (_rounds(d).get(k) or {}).get("sent_fp")
+    return bool(sent) and (sent == fp or sent == fingerprint(d, k, plan, sigs, legacy=True))
 
 
 def items(d: Path, pending: bool = False) -> list:
