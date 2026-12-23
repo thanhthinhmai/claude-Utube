@@ -352,7 +352,7 @@ async function fillChannelVoices(slug) {
     st = st || {};
     return `<tr data-vrole="${esc(key)}"><th scope="row">${esc(label)}</th><td>${esc(voiceText(st.mode || st.voice ? st : null))}</td><td><div class="row">
       ${narr ? "" : `<select data-f="mode" aria-label="Who plays ${esc(label)}"><option value="narrator"${st.mode !== "own" ? " selected" : ""}>The narrator plays it</option><option value="own"${st.mode === "own" ? " selected" : ""}>Own voice</option></select>`}
-      <select data-f="voice" aria-label="Voice of ${esc(label)}">${voiceOptions(v, st.voice || "")}</select>
+      <select data-f="voice" aria-label="Voice of ${esc(label)}">${voiceOptions(v, st.voice || "")}</select>${LISTEN_BTN}
       ${narr ? "" : `<label class="small">Pitch <input data-f="pitch" type="number" min="-6" max="6" step="0.5" value="${Number(st.pitch || 0)}" style="width:5em"></label>`}
       <label class="small">Speed <input data-f="speed" type="number" min="0.7" max="1.3" step="0.05" value="${Number(st.speed || 1)}" style="width:5em"></label>
       <button class="btn small" data-vsave>Save</button></div></td></tr>`;
@@ -2542,7 +2542,7 @@ function castVoiceBox(c, can) {
     ${opts ? `<ul class="voice-opts">${opts}</ul>` : ""}
     ${can ? `<details class="voice-other"><summary class="small">Another voice</summary><div class="row">
       <select id="cv-mode" aria-label="Who plays it"><option value="own"${cur.mode !== "narrator" ? " selected" : ""}>Own voice</option><option value="narrator"${cur.mode === "narrator" ? " selected" : ""}>The narrator plays it</option></select>
-      <select id="cv-voice" aria-label="Voice">${voiceOptions(v, cur.voice || "")}</select>
+      <select id="cv-voice" aria-label="Voice">${voiceOptions(v, cur.voice || "")}</select>${LISTEN_BTN}
       <label class="small">Pitch <input id="cv-pitch" type="number" min="-6" max="6" step="0.5" value="${Number(cur.pitch || 0)}" style="width:5em"></label>
       <label class="small">Speed <input id="cv-speed" type="number" min="0.7" max="1.3" step="0.05" value="${Number(cur.speed || 1)}" style="width:5em"></label>
       <button class="btn small" id="cv-save">Save voice</button></div></details>` : ""}
@@ -2965,12 +2965,33 @@ function speakersBox(v, ed) {
       <strong>${esc(sp.name)}</strong>${sp.role ? ` <span class="tag small">${esc(sp.role)}</span>` : ""}
       <span class="muted small">${esc(sp.source || "")} · ${esc(txt(sp.setting))} · ${sp.lines.length} line(s)</span>
       ${sp.issues.map((/** @type {string} */ w) => `<span class="tag warn small">${esc(w)}</span>`).join(" ")}
-      ${ed ? `<select class="spk-voice" aria-label="Voice of ${esc(sp.name)}">${narrOpt}${voiceOptions(v, cur.mode === "narrator" ? "" : cur.voice || "")}</select>
+      ${ed ? `<select class="spk-voice" aria-label="Voice of ${esc(sp.name)}">${narrOpt}${voiceOptions(v, cur.mode === "narrator" ? "" : cur.voice || "")}</select>${LISTEN_BTN}
         <select class="spk-pitch" aria-label="Pitch of ${esc(sp.name)}">${pitches.map((x) => `<option${x === p ? " selected" : ""}>${x}</option>`).join("")}</select>
         <button class="btn small" data-use>Use</button>${scope === "channel" ? `<span class="muted small">for every film of the channel</span>` : ""}` : ""}
       <span class="msg small"></span></div>`;
   }).join("")}</div>`;
 }
+
+/** "▶ Listen" after a voice picker: plays the chosen voice's free sample (ElevenLabs preview), no credit spent */
+const LISTEN_BTN = `<button type="button" class="btn small" data-listen aria-label="Listen to a sample of the chosen voice">▶ Listen</button>`;
+/** @type {HTMLAudioElement | null} */ let LISTEN_AUDIO = null;
+document.addEventListener("click", (ev) => {
+  const btn = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (ev.target).closest?.("[data-listen]"));
+  if (!btn) return;
+  ev.preventDefault();
+  let sel = /** @type {HTMLElement | null} */ (btn.previousElementSibling);
+  if (sel && sel.tagName !== "SELECT") sel = sel.querySelector("select");
+  const opt = sel ? /** @type {HTMLSelectElement} */ (sel).selectedOptions[0] : null;
+  const url = opt && opt.dataset.preview;
+  if (LISTEN_AUDIO) { LISTEN_AUDIO.pause(); LISTEN_AUDIO = null; if (btn.textContent === "■ Stop") { btn.textContent = "▶ Listen"; return; } }
+  document.querySelectorAll("[data-listen]").forEach((b) => { b.textContent = "▶ Listen"; });
+  if (!url) { btn.textContent = "No sample"; setTimeout(() => { btn.textContent = "▶ Listen"; }, 1500); return; }
+  const a = new Audio(url);
+  LISTEN_AUDIO = a;
+  btn.textContent = "■ Stop";
+  a.onended = () => { if (LISTEN_AUDIO === a) { LISTEN_AUDIO = null; btn.textContent = "▶ Listen"; } };
+  a.play().catch(() => { btn.textContent = "No sample"; setTimeout(() => { btn.textContent = "▶ Listen"; }, 1500); });
+});
 
 /** specs/036: which provider reads a voice id ("el:<id>" is ElevenLabs; "kokoro:<name>" or a bare name is Kokoro). @param {string} id */
 function voiceProvider(id) { return String(id || "").startsWith("el:") ? "elevenlabs" : "kokoro"; }
@@ -2984,7 +3005,7 @@ function voiceOptions(v, cur) {
   const opt = (/** @type {any} */ r) => {
     const tags = [r.cloned ? "cloned" : "", r.library ? "library" : "", r.gender || "", r.accent || ""].filter(Boolean).join(", ");
     const val = r.provider === "kokoro" ? bare(r.id) : r.id;
-    return `<option value="${esc(val)}"${same(r) ? " selected" : ""}>${esc(r.name || val)}${tags ? ` (${esc(tags)})` : ""}</option>`;
+    return `<option value="${esc(val)}"${same(r) ? " selected" : ""}${r.preview ? ` data-preview="${esc(r.preview)}"` : ""}>${esc(r.name || val)}${tags ? ` (${esc(tags)})` : ""}</option>`;
   };
   const group = (/** @type {string} */ p, /** @type {string} */ label) => {
     const g = rows.filter((r) => r.provider === p);
@@ -3026,7 +3047,7 @@ async function editVoice(body) {
     const shown = rows.filter((r) => r && r.id && (RAIL.voiceAll || r.say || issues.some((/** @type {any} */ i) => i.ref === r.id)));
     const speeds = ["0.85", "0.9", "0.95", "1", "1.05", "1.1", "1.15"];
     const sp = String(first.speed ?? 1);
-    box.innerHTML = `<div class="row done-actions"><label>Voice <select id="v-voice" ${ed ? "" : "disabled"}>${voiceOptions(v, first.voice)}</select></label>
+    box.innerHTML = `<div class="row done-actions"><label>Voice <select id="v-voice" ${ed ? "" : "disabled"}>${voiceOptions(v, first.voice)}</select></label>${LISTEN_BTN}
       <label>Speed <select id="v-speed" ${ed ? "" : "disabled"}>${(speeds.includes(sp) ? speeds : [sp, ...speeds]).map((x) => `<option${x === sp ? " selected" : ""}>${x}</option>`).join("")}</select></label>
       <span class="muted small" id="v-confirm"></span>
       <span class="seg"><button data-f="all" aria-pressed="${RAIL.voiceAll}">All lines</button><button data-f="some" aria-pressed="${!RAIL.voiceAll}">With say or warnings</button></span></div>
