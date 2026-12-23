@@ -103,6 +103,21 @@ class US1(unittest.TestCase):
         self.assertIn("did not answer", j["error"])
         self.assertTrue(any(x["model"] == "overloaded" for x in self.s.upstream_app.state.seen))
 
+    def test_asked_then_hung_waits_for_the_review(self):           # specs/079: coin-flip 2026-12-23
+        self.s.worker.watchdog = 4
+        c = self.s.signup_verified("hang@example.com")
+        jid = film_job(c, idea="A fox [ask-hang]").json()["id"]
+        self.s.start()
+        j = self.s.wait(jid, statuses=("waiting_review", "failed"), timeout=30)
+        self.assertEqual(j["status"], "waiting_review", j["log"])
+        end = time.time() + 30
+        while time.time() < end and not any("did not exit" in x["line"] for x in j["log"]):
+            time.sleep(0.2)
+            j = c.get(f"/api/v1/jobs/{jid}").json()
+        self.assertEqual(j["status"], "waiting_review", j["log"])
+        self.assertTrue(any("did not exit" in x["line"] for x in j["log"]))
+        self.assertNotIn(jid, self.s.worker.runs)
+
     def test_question_review_then_resume(self):
         c = self.s.signup_verified("ask@example.com")
         jid = film_job(c, idea="A fox [ask]").json()["id"]

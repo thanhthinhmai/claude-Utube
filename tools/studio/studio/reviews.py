@@ -324,6 +324,36 @@ def decide(rid: str, value: str, note: str = None, source: str = "ui", base: str
     return d
 
 
+CAP_ERROR = "The job used more than its token limit"
+
+
+def resume_job(job_id: str, by: str = None) -> dict:
+    """specs/079: the owner resumes a failed or stopped film job of the app from where it stopped, in the same Claude
+    session, with no new charge. A job ended at its token limit needs the limit raised first."""
+    from . import quotas
+    j = jobs.load(job_id)
+    if j.get("kind") != "film" or j["status"] not in ("failed", "stopped") or "charged" not in j:
+        raise StudioError("not_allowed", "only a failed or stopped film job of the app can be resumed", 409)
+    from . import db
+    if not (db.data_dir() / "jobs" / job_id).is_dir():
+        raise StudioError("not_allowed", "the work folder of this job is gone: it cannot be resumed", 409)
+    cap = quotas.settings()["job_token_cap"]
+    if (j.get("error") or "").startswith(CAP_ERROR) and int(j.get("tokens") or 0) >= cap:
+        raise StudioError("token_limit", f"the job used {int(j.get('tokens') or 0):,} tokens and the limit is {cap:,}: "
+                          "raise the token limit per job in Settings first", 409)
+    why = j.get("error") or j["status"]
+    msg = (f"The owner resumed this job after it stopped ({why}). Your work is as you left it. First read "
+           f"`sh /studio/bin/studio workflow status {(j.get('input') or {}).get('film') or '<film>'}`, then go on from "
+           "where you stopped (finish the step you were on and send it for review as usual).")
+
+    def f(x):
+        if x["status"] not in ("failed", "stopped"):
+            raise StudioError("changed", "the job changed: reload the page", 409)
+        x["status"], x["step"], x["error"], x["resume"] = "queued", "Queued", None, msg
+        x["log"].append(jobs._line("Resumed by the owner" + (f" ({by})" if by else "")))
+    return jobs.update(job_id, f)
+
+
 def resend_cast(job_id: str, by: str = None) -> dict:
     """specs/034 edge "redraw fails": the film job failed or stopped during a cast redraw; its notes are still open.
     "Send notes again" reopens that same job at the Cast step (no new credit) and the worker resumes Claude's session."""
@@ -387,6 +417,20 @@ def _decision(rid: str):
     if d:
         d.pop("owner", None)
     return d
+
+
+def open_reviews(j: dict) -> list:
+    """specs/081: the job's reviews still waiting for a decision, newest first. A review sent again later of the same
+    kind replaces the earlier one (that one is not waited for any more). Claude may send two at once (Camera and
+    Actions): the job goes on only when none is open."""
+    latest = {}
+    for n, rid in enumerate(j.get("review_ids") or []):
+        try:
+            r = load(rid)
+        except StudioError:
+            continue
+        latest[r["kind"]] = (n, r)
+    return [r for _, r in sorted(latest.values(), key=lambda x: x[0], reverse=True) if not r["decision"]]
 
 
 def resume(rid: str, d: dict) -> None:

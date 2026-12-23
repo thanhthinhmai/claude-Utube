@@ -37,6 +37,28 @@ class DoneAccess(unittest.TestCase):
         self.assertNotIn("film_dir", view)                              # never tell the internet where files are
         self.assertNotIn("runs", view)
 
+    def test_remotion_sound_is_the_final_film(self):
+        """specs/081: a Remotion film has no mix.wav; its Sound step shows (and serves) the final film."""
+        import json
+        from studio import jobs
+        jid = film_job(self.c).json()["id"]
+        film = jobs.load(jid)["links"]["film"]
+        d = self.s.data / "jobs" / jid / "films" / film
+        (d / "out").mkdir(parents=True)
+        (d / "film.json").write_text(json.dumps({"engine": "remotion"}))
+        jobs.update(jid, lambda j: j.__setitem__("film_dir", str(d)))
+        self.assertNotIn("mix", self.c.get(f"/api/v1/jobs/{jid}/done").json()["sections"])
+        (d / "out" / f"{film}-final.mp4").write_bytes(b"\0\0\0\x18ftypmp42")
+        mix = self.c.get(f"/api/v1/jobs/{jid}/done").json()["sections"]["mix"]
+        self.assertEqual(mix["video"], f"out/{film}-final.mp4")
+        self.assertEqual(self.c.get(f"/api/v1/jobs/{jid}/files/{mix['video']}").status_code, 200)
+        self.assertEqual(self.other.get(f"/api/v1/jobs/{jid}/files/{mix['video']}").status_code, 404)
+        # the Publish tab shows once the pack is written (the titles are picked in its panel)
+        self.assertNotIn("publish", self.c.get(f"/api/v1/jobs/{jid}/done").json()["sections"])
+        (d / "publish").mkdir()
+        (d / "publish" / "pack.json").write_text(json.dumps({"titles": [{"text": "A"}, {"text": "B"}, {"text": "C"}]}))
+        self.assertEqual(self.c.get(f"/api/v1/jobs/{jid}/done").json()["sections"]["publish"]["titles"], 3)
+
     def test_worker_records_the_film_folder(self):
         from studio import jobs
         jid = film_job(self.c).json()["id"]

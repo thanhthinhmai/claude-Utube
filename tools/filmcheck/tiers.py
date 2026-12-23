@@ -96,12 +96,29 @@ def _rm_bytes(p: Path) -> bytes:
     return json.dumps(doc, sort_keys=True, ensure_ascii=False).encode()
 
 
-def fingerprint(film_dir: Path, part: str = "all") -> str:
-    """SHA-256 (16 hex) over the film's source files: sorted relative path + bytes (data-model "Tier result")."""
+VOICE_KEYS = ("script", "voice", "chapters")      # what a Remotion voice is read from in episode.json
+
+
+def _voice_bytes(p: Path) -> bytes:
+    """A Remotion film's episode.json as the voice sees it: the lines and the voice settings, not shots or edit
+    (adding a shot after the voice was approved does not make the voice stale)."""
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except ValueError:
+        return p.read_bytes()
+    if not isinstance(doc, dict):
+        return p.read_bytes()
+    return json.dumps({k: doc.get(k) for k in VOICE_KEYS}, sort_keys=True, ensure_ascii=False).encode()
+
+
+def fingerprint(film_dir: Path, part: str = "all", legacy: bool = False) -> str:
+    """SHA-256 (16 hex) over the film's source files: sorted relative path + bytes (data-model "Tier result").
+    legacy: a Remotion voice over the whole episode.json, as before, so approvals made then still hold."""
     d = Path(film_dir)
     rm = part == "all" and _remotion(d)
+    rv = part == "voice" and not legacy and _remotion(d)
     files = sorted(_rm_files(d) if rm else _files(d, part), key=lambda p: p.relative_to(d).as_posix())
-    key = (str(d.resolve()), part, tuple((p.relative_to(d).as_posix(), st.st_mtime_ns, st.st_size)
+    key = (str(d.resolve()), part + ("~" if legacy else ""), tuple((p.relative_to(d).as_posix(), st.st_mtime_ns, st.st_size)
                                          for p in files for st in (p.stat(),)))
     hit = _FP_CACHE.get(key[:2])
     if hit and hit[0] == key[2]:            # same files, times and sizes: same bytes (specs/026: /steps < 300 ms)
@@ -109,7 +126,7 @@ def fingerprint(film_dir: Path, part: str = "all") -> str:
     h = hashlib.sha256()
     for p in files:
         h.update(p.relative_to(d).as_posix().encode() + b"\0")
-        h.update(_rm_bytes(p) if rm else p.read_bytes())
+        h.update(_rm_bytes(p) if rm else _voice_bytes(p) if rv and p.name == "episode.json" else p.read_bytes())
         h.update(b"\0")
     _FP_CACHE[key[:2]] = (key[2], h.hexdigest()[:16])
     return h.hexdigest()[:16]

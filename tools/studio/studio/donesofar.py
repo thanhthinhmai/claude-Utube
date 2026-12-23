@@ -12,14 +12,14 @@ from .store import StudioError
 STEPS = [("script", "Script"), ("voice", "Voice"), ("shots", "Shots"), ("mix", "Mix"), ("render", "Render"),
          ("selfcheck", "Self-check"), ("publish", "Publish")]
 ALLOWED = re.compile(r"^(SCRIPT\.md|SOURCES\.md|lines\.json|checks\.json|CHECKS\.md|voices/[lL]\d{2,4}\.wav|voices/dur\.json"
-                     r"|out/mix\.wav|out/render\.mp4|\.check/review-r\d+\.json|\.check/labels\.json"
+                     r"|out/mix\.wav|out/render\.mp4|out/[a-z0-9][a-z0-9-]{0,80}-final\.mp4|\.check/review-r\d+\.json|\.check/labels\.json"
                      r"|\.check/shots/(sheet|label-sheet)-\d+\.jpg|\.check/shots/S\d{2,4}(~[A-Za-z0-9._~-]+)?\.jpg"
                      r"|scenes\.json|mix\.json|publish/pack\.json|publish/thumbnail-[123]\.(png|jpg)"
                      r"|cast/sheets/[a-z0-9-]{1,32}(\.prev)?/([a-z0-9-]{1,40}\.jpg|walk\.mp4|sheet\.json)"
                      r"|cast/voices/[a-z0-9-]{1,32}/[123]\.wav"
                      r"|animatic/(draft(\.prev)?\.mp4|clips/S\d{1,4}\.mp4|frames/S\d{1,4}\.jpg)|camera/stills/S\d{1,4}-o[1-9]\.jpg|board/S\d{1,4}\.jpg|board/clips/S\d{1,4}\.mp4|board/note-images/img-[0-9a-f]{12}\.(png|jpg|webp)"
                      r"|animatic/animatic\.mp4|actions/[a-z0-9][a-z0-9-]{0,39}\.(jpg|mp4)|camera/board/K\d{2,3}\.mp4|camera/frames/S\d{1,4}-([ab]|\d)\.jpg|design/D\d{1,3}\.png|design/small/D\d{1,3}\.jpg|design/note-images/img-[0-9a-f]{12}\.(png|jpg|webp)"
-                     r"|out/parts/[A-Za-z0-9_-]{1,24}(\.prev)?\.mp4|public/voice\.wav|out/parts/note-images/img-[0-9a-f]{12}\.(png|jpg|webp))$")   # 076: Design sheets, part videos   # 039: camera stills   # 035: the animatic   # 036: voice samples of a character   # 034: cast sheets       # 026: scene table, mix settings, publish pack
+                     r"|out/parts/[A-Za-z0-9_-]{1,24}(\.prev)?\.mp4|public/voice\.wav|episode/(words|episode)\.json|out/parts/note-images/img-[0-9a-f]{12}\.(png|jpg|webp))$")   # 076: Design sheets, part videos   # 039: camera stills   # 035: the animatic   # 036: voice samples of a character   # 034: cast sheets       # 026: scene table, mix settings, publish pack
 # Never listed nor served, even if the allow list grows (specs/029 contracts/files.md): shot notes' pictures, the
 # small-picture cache, the previous video and its shot marks
 EXCLUDED = re.compile(r"^(shot-notes/|\.shots/|shots\.prev\.json$|[^/]*\.prev\.mp4$)")
@@ -236,13 +236,13 @@ def summary(job: dict) -> dict:
     has_voices = voices.is_dir() and any(voices.glob("l*.wav"))
     st["voice"] = "none" if not narr else "done" if (tiers.get("voice") or {}).get("pass") else \
         "running" if "Voice" in running_steps or has_voices else "waiting"
-    if narr and (lines or has_voices):
+    from filmcheck import points as _rmp
+    rm_track = narr and (d / "public" / "voice.wav").is_file() and _rmp.is_remotion(d)
+    if rm_track:                         # specs/076: a Remotion film keeps one voice track (even with a lines.json)
+        st["voice"] = "done"
+        sections["voice"] = _rm_voice(d)
+    elif narr and (lines or has_voices):
         sections["voice"] = _voice(d, lines, tiers)
-    elif narr and (d / "public" / "voice.wav").is_file():     # specs/076: a Remotion film keeps one voice track
-        from filmcheck import points as _rmp
-        if _rmp.is_remotion(d):
-            st["voice"] = "done"
-            sections["voice"] = _rm_voice(d)
 
     sheet = d / ".check" / "shots" / "sheet-1.jpg"
     st["shots"] = "done" if sheet.is_file() and tiers.get("shots") else \
@@ -256,6 +256,13 @@ def summary(job: dict) -> dict:
         st["mix"] = "running" if busy else "done"
         if not busy:
             sections["mix"] = {"version": _mtime(mix), "seconds": _wav_seconds(mix)}
+    elif _rmp.is_remotion(d) and (d / "out" / f"{name}-final.mp4").is_file():
+        # specs/081: a Remotion film has no mix.wav; its sound is the final film (voice + music + sound effects)
+        fin = d / "out" / f"{name}-final.mp4"
+        busy = "Mix" in running_steps and time.time() - fin.stat().st_mtime < STILL_FOR
+        st["mix"] = "running" if busy else "done"
+        if not busy:
+            sections["mix"] = {"version": _mtime(fin), "seconds": None, "video": f"out/{name}-final.mp4"}
     else:
         st["mix"] = "running" if "Mix" in running_steps else "waiting"
 
@@ -277,6 +284,13 @@ def summary(job: dict) -> dict:
     st["selfcheck"] = "done" if tiers.get("final") else "running" if "Self-check" in running_steps else "waiting"
     st["publish"] = "done" if (d / "publish" / "pack.json").is_file() and checks.get("publish") else \
         "running" if "Publish" in running_steps else "waiting"
+    pack = d / "publish" / "pack.json"
+    if pack.is_file():                             # specs/081: the Publish tab (pick a title + thumbnail, then approve)
+        try:
+            n = len(json.loads(pack.read_text(encoding="utf-8")).get("titles") or [])
+        except (OSError, ValueError):
+            n = 0
+        sections["publish"] = {"version": _mtime(pack, *sorted((d / "publish").glob("thumbnail-*"))), "titles": n}
 
     order = list(STEPS)
     try:                                           # specs/034: an AE film's characters, between Script and Voice

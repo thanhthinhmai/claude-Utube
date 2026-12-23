@@ -145,7 +145,7 @@ def env_for(job_id: str) -> dict:
     env.setdefault("XDG_CACHE_HOME", tempfile.gettempdir())
     if os.environ.get("STUDIO_MODE") == "online":
         import proxy
-        env["CLAUDE_CODE_OAUTH_TOKEN"] = proxy.issue(job_id)       # counted on the job, like every studio call
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = proxy.issue(job_id, reviewer=True)   # recorded apart, not against the job's limit (079)
         env["ANTHROPIC_BASE_URL"] = os.environ.get("STUDIO_PROXY", "http://proxy:8780")
         env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
         env.pop("ANTHROPIC_API_KEY", None)

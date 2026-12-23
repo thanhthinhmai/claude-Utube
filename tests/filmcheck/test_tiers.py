@@ -45,6 +45,28 @@ class Tiers(unittest.TestCase):
         (self.d / "voices" / "l01.wav").write_bytes(b"RIFF2")
         self.assertNotEqual(tiers.fingerprint(self.d, "voice"), v)
 
+    def test_remotion_voice_leaves_shots_out(self):
+        """Adding a shot after the voice was approved does not make a Remotion voice stale; a changed line does.
+        An approval made with the old fingerprint (whole episode.json) still holds while the file is unchanged."""
+        from filmcheck import points
+        d = self.d.parent / "rm"
+        (d / "episode").mkdir(parents=True); (d / "public").mkdir()
+        (d / "film.json").write_text(json.dumps({"engine": "remotion"}))
+        (d / "public" / "voice.wav").write_bytes(b"RIFF")
+        (d / "episode" / "words.json").write_text("[]"); (d / "SCRIPT.md").write_text("It rains up.")
+        ep = {"script": [{"text": "It rains up."}], "voice": {"id": "el:x"}, "shots": [{"id": "S1"}], "edit": []}
+        (d / "episode" / "episode.json").write_text(json.dumps(ep))
+        v, old = tiers.fingerprint(d, "voice"), tiers.fingerprint(d, "voice", legacy=True)
+        report.update(d, lambda x: x.setdefault("reviews", {"on": ["voice"], "approved": {}, "rejected": {}})["approved"]
+                      .__setitem__("voice", {"fingerprint": old}))
+        self.assertEqual(points.state(d, "voice"), "approved")              # an approval from before still holds
+        ep["shots"].append({"id": "S2"}); ep["edit"].append({"shot": "S2", "at": "up"})
+        (d / "episode" / "episode.json").write_text(json.dumps(ep, indent=1))
+        self.assertEqual(tiers.fingerprint(d, "voice"), v)
+        ep["script"][0]["text"] = "It rains down."
+        (d / "episode" / "episode.json").write_text(json.dumps(ep))
+        self.assertNotEqual(tiers.fingerprint(d, "voice"), v)
+
     def test_exceptions_are_checked(self):
         with self.assertRaises(tiers.TierError):
             tiers.add_exception(self.d, "P99.0", "flat", "why")            # no such shot

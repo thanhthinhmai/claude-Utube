@@ -73,7 +73,7 @@ const ERR = {
 };
 const errText = (body, status) => {
   const e = body?.error || {};
-  let t = ERR[e.code] || `Error ${status}`;
+  let t = ERR[e.code] || e.message || `Error ${status}`;      // the server's reason (checks_not_passed…), not a bare code
   if (e.code === "quota_exceeded" && e.resets_at) t += ` Your films come back on ${when(e.resets_at)}.`;
   if (e.code === "content_rejected" && e.reason) t += ` ${e.reason}`;
   return t;
@@ -352,7 +352,7 @@ async function fillChannelVoices(slug) {
     st = st || {};
     return `<tr data-vrole="${esc(key)}"><th scope="row">${esc(label)}</th><td>${esc(voiceText(st.mode || st.voice ? st : null))}</td><td><div class="row">
       ${narr ? "" : `<select data-f="mode" aria-label="Who plays ${esc(label)}"><option value="narrator"${st.mode !== "own" ? " selected" : ""}>The narrator plays it</option><option value="own"${st.mode === "own" ? " selected" : ""}>Own voice</option></select>`}
-      <select data-f="voice" aria-label="Voice of ${esc(label)}">${voiceOptions(v, st.voice || "")}</select>
+      <select data-f="voice" aria-label="Voice of ${esc(label)}">${voiceOptions(v, st.voice || "")}</select>${LISTEN_BTN}
       ${narr ? "" : `<label class="small">Pitch <input data-f="pitch" type="number" min="-6" max="6" step="0.5" value="${Number(st.pitch || 0)}" style="width:5em"></label>`}
       <label class="small">Speed <input data-f="speed" type="number" min="0.7" max="1.3" step="0.05" value="${Number(st.speed || 1)}" style="width:5em"></label>
       <button class="btn small" data-vsave>Save</button></div></td></tr>`;
@@ -498,12 +498,30 @@ async function fillPublish(film, sum) {
 
 // ---------- the parts of a film already done (specs/025) ----------
 /** @param {any} j */
+/** "3 min", "40 s" from seconds. @param {number} s */
+const ageText = (s) => (s < 60 ? `${Math.max(1, Math.round(s))} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
+/** What the studio is doing now, in plain words (specs/081). @param {any} j */
+function nowHtml(j) {
+  const n = j.now;
+  const ago = (/** @type {string} */ t) => (Date.now() - new Date(t).getTime()) / 1000;
+  const quiet = n.quiet_s !== null && n.quiet_s !== undefined && n.quiet_s > 300;
+  return `<div class="row spread"><p class="section-title">Now</p><span class="muted small">updates by itself</span></div>
+    <div class="now-box"><span class="now-dot${quiet ? " quiet" : ""}" aria-hidden="true"></span><div>
+      <p class="step-name">${n.stage ? `${esc(n.stage)}` : esc(j.step || "Working")}</p>
+      <p class="now-doing">${quiet ? `No new activity for ${ageText(n.quiet_s)}: Claude may be thinking through a long step.`
+        : n.doing ? `${esc(n.doing)}<span class="muted"> · for ${ageText(ago(n.since))}</span>` : "Starting…"}</p>
+      ${(n.recent || []).length ? `<p class="muted small now-recent">Just before: ${n.recent.map((/** @type {any} */ r) =>
+        `${esc(r.doing)} <span class="num">(${ageText(ago(r.at))} ago)</span>`).join(" · ")}</p>` : ""}</div></div>`;
+}
 function stepHtml(j) {
+  if (j.status === "running" && j.now) return nowHtml(j);
   const pct = j.progress && j.progress.total ? Math.round((100 * j.progress.done) / j.progress.total) : null;
   return `<p class="section-title">Current step</p>
     <div class="step-row"><p class="step-name">${esc(j.step)}</p>${pct !== null ? `<span class="muted num">${j.progress.done}/${j.progress.total}</span>` : ""}</div>
     ${pct !== null ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ""}`;
 }
+/** The kind of the review the person opened from the list: the job page opens that step (specs/081). @type {string | null} */
+let WANT_REVIEW = null, WANT_SCROLL = false;
 /** @type {any} */
 const DONE = { job: null, data: null, tab: null, group: 0, respelled: false, sheet: 1, shotMode: "sheet", shotCount: 24,
   lines: null, dur: null, labels: null, audio: null, playing: null, drawn: {}, flipFrame: 0, rmcScene: null, rmcPin: null, rmaPin: null, rmxAct: null, rmxPin: null, rmxFrame: 0, rmxPlay: false, rmxTimer: 0 };
@@ -514,13 +532,14 @@ const shotFile = (/** @type {string} */ id) => `.check/shots/${id}.jpg`;
 /** @param {any} j */
 async function doneOpen(j) {
   if (!DONE.job || DONE.job.id !== j.id) Object.assign(DONE, { tab: null, group: 0, respelled: false, sheet: 1, shotMode: "sheet",
-    shotCount: 24, lines: null, dur: null, labels: null, drawn: {} });
+    shotCount: 24, lines: null, dur: null, labels: null, drawn: {}, follow: true });
   DONE.job = j;
   DONE.drawn = {};
   RAIL.editing = {}; RAIL.last = {};
   await railRefresh();
   const rv = RAIL.data && RAIL.data.review;
-  if (rv && !rv.decision) DONE.tab = rv.kind;            // open on the step that waits for this person
+  if (rv && !rv.decision && !WANT_REVIEW) WANT_REVIEW = rv.kind;   // open on the step that waits for this person (its section:
+                                                       // rmanimatic, rmcamera, rmactions on a Remotion film)
   await doneRefresh();
 }
 /** @param {boolean} [clicked] a click on a step: always draw it (live updates leave a playing section alone) */
@@ -533,18 +552,41 @@ async function doneRefresh(clicked = false) {
   if (!d.film) { slot.hidden = true; return; }
   slot.hidden = false;
   const usable = d.steps.filter((/** @type {any} */ s) => d.sections[s.key]);
-  if (!DONE.tab || !d.sections[DONE.tab]) DONE.tab = usable.length ? usable[0].key : null;
-  if (!slot.querySelector("#done-steps")) {
-    slot.innerHTML = `<p class="section-title">Done so far</p><ul class="stages" id="done-steps" role="tablist"></ul><div id="done-body"></div>`;
+  let opened = false;
+  if (WANT_REVIEW) {                                  // came from a review in the list: open its step's section
+    const tab = Object.keys(TAB_POINT).find((t) => TAB_POINT[t] === WANT_REVIEW && d.sections[t]);
+    WANT_REVIEW = null;
+    if (tab) { DONE.tab = tab; opened = true; }
   }
-  slot.querySelector("#done-steps").innerHTML = d.steps.map((/** @type {any} */ s) => {
+  const wfNow = wfOf(RAIL.data);                     // specs/081: a running job follows the step Claude works on
+  const nowTab = wfNow && DONE.job.status === "running" && wfNow.next ? WF_TAB[wfNow.next] : null;
+  if (!opened && DONE.follow && nowTab && d.sections[nowTab]) DONE.tab = nowTab;
+  if (!DONE.tab || !d.sections[DONE.tab]) DONE.tab = usable.length ? usable[0].key : null;
+  if (opened && WANT_SCROLL) requestAnimationFrame(() => slot.scrollIntoView({ behavior: "smooth", block: "start" }));
+  WANT_SCROLL = false;
+  if (!slot.querySelector("#done-steps")) {
+    slot.innerHTML = `<p class="section-title">Done so far</p><ul class="stages" id="done-steps" role="tablist"></ul><div id="done-now"></div><div id="done-body"></div>`;
+  }
+  const dn = slot.querySelector("#done-now");
+  if (dn) {
+    const lab = nowTab && DONE.tab !== nowTab ? (wfNow.steps.find((/** @type {any} */ x) => x.id === wfNow.next) || {}).label : null;
+    dn.innerHTML = lab ? `<p class="notice now-note"><span class="now-dot" aria-hidden="true"></span> Now: <b>${esc(lab)}</b>. Claude is working on it;
+      ${d.sections[nowTab] ? `<button class="btn small" id="done-follow">Show ${esc(lab)}</button>` : "it opens here by itself when there is something to see."}</p>` : "";
+    const fb = dn.querySelector("#done-follow");
+    if (fb) /** @type {HTMLElement} */ (fb).onclick = () => { DONE.follow = true; DONE.tab = nowTab; DONE.drawn = {}; doneRefresh(true); railMarks(); };
+  }
+  const wfv = wfOf(RAIL.data);
+  const order = wfv ? wfv.steps.map((/** @type {any} */ s) => WF_TAB[s.id]) : [];
+  const tabs = wfv ? d.steps.filter((/** @type {any} */ s) => d.sections[s.key])                 // specs/081
+    .sort((/** @type {any} */ a, /** @type {any} */ b) => (order.indexOf(a.key) + 1 || 99) - (order.indexOf(b.key) + 1 || 99)) : d.steps;
+  slot.querySelector("#done-steps").innerHTML = tabs.map((/** @type {any} */ s) => {
     const can = !!d.sections[s.key];
     const pct = s.progress ? ` ${Math.round((100 * s.progress.done) / s.progress.total)}%` : "";
     return `<li><button role="tab" data-t="${s.key}" class="st-${s.state}" ${can ? "" : "disabled"} aria-selected="${DONE.tab === s.key}">
       <span class="dot"></span>${esc(s.label)}${pct}</button></li>`;
   }).join("");
   slot.querySelectorAll("#done-steps button:not([disabled])").forEach((b) => {
-    /** @type {HTMLElement} */ (b).onclick = () => { DONE.tab = /** @type {HTMLElement} */ (b).dataset.t; doneRefresh(true); };
+    /** @type {HTMLElement} */ (b).onclick = () => { DONE.tab = /** @type {HTMLElement} */ (b).dataset.t; DONE.follow = false; doneRefresh(true); };
   });
   const sec = DONE.tab && d.sections[DONE.tab];
   const body = /** @type {HTMLElement} */ (slot.querySelector("#done-body"));
@@ -555,7 +597,7 @@ async function doneRefresh(clicked = false) {
   DONE.drawn.key = key;
   railMarks();                                        // "If you change …" follows the step shown
   stopAudio();
-  await ({ script: doneScript, cast: doneCast, camera: doneCamera, rmcamera: doneRmCamera, rmanimatic: doneRmAnimatic, rmactions: doneRmActions, board: doneBoard, design: doneDesign, video: doneVideo, voice: doneVoice, animatic: doneAnimatic, shots: doneShots, mix: doneMix, render: doneRender }[DONE.tab] || (() => {}))(body, sec);
+  await ({ script: doneScript, cast: doneCast, camera: doneCamera, rmcamera: doneRmCamera, rmanimatic: doneRmAnimatic, rmactions: doneRmActions, board: doneBoard, design: doneDesign, video: doneVideo, voice: doneVoice, animatic: doneAnimatic, shots: doneShots, mix: doneMix, render: doneRender, publish: donePublish }[DONE.tab] || (() => {}))(body, sec);
   await editPanel(body);
 }
 /** specs/026: the edit part of the open section. @param {HTMLElement} body */
@@ -577,6 +619,7 @@ async function editPanel(body) {
   if (pt === "design") { designBar(body); return; }
   if (pt === "video") { videoBar(body); return; }
   if (pt === "mix" && RAIL.data.sound) { editSound(body); return; }
+  if (pt === "mix" && DONE.data && DONE.data.sections.mix && DONE.data.sections.mix.video) { approveBar(body, "mix"); return; }   // specs/081: Remotion
   const edit = { script: async () => { const sc = body.querySelector(".script"); if (sc) sc.remove(); await editScript(body); },
     voice: async () => { body.querySelectorAll(".tbl, .done-actions").forEach((x) => x.remove()); if (await editVoice(body) === false) approveBar(body, "voice"); },
     mix: async () => editMix(body),
@@ -731,11 +774,17 @@ async function doneShots(body, s) {
 
 /** @param {HTMLElement} body @param {any} s */
 function doneMix(body, s) {
-  body.innerHTML = facts([s.seconds ? `Length ${b(mmss(s.seconds))}` : "", "Voice + music + sound"])
-    + `<audio controls preload="metadata" src="${fileUrl("out/mix.wav")}"></audio>`;
-  const a = body.querySelector("audio");
+  body.innerHTML = facts([s.seconds ? `Length ${b(mmss(s.seconds))}` : "", s.video ? "The final film: voice + music + sound" : "Voice + music + sound"])
+    + (s.video ? `<video class="done-video" controls preload="metadata" playsinline style="width:100%" src="${fileUrl(s.video)}?v=${esc(s.version)}"></video>`
+      : `<audio controls preload="metadata" src="${fileUrl("out/mix.wav")}"></audio>`);
+  const a = /** @type {HTMLMediaElement} */ (body.querySelector("video, audio"));
   a.onplay = () => { DONE.playing = a; };
   a.onpause = () => { if (DONE.playing === a) DONE.playing = null; };
+}
+
+/** specs/081: the Publish tab; the edit panel below lists the titles with their thumbnails. @param {HTMLElement} body @param {any} s */
+function donePublish(body, s) {
+  body.innerHTML = facts([`${b(s.titles)} title${s.titles === 1 ? "" : "s"} with a thumbnail each`, "Pick one, then approve"]);
 }
 
 /** @param {HTMLElement} body @param {any} s */
@@ -754,6 +803,32 @@ const STEP_TAB = { Script: "script", Cast: "cast", Camera: "camera", Board: "boa
 const TAB_POINT = { script: "script", cast: "cast", camera: "camera", rmcamera: "camera", rmanimatic: "animatic", rmactions: "actions", design: "design", board: "board", video: "video", voice: "voice", animatic: "animatic", shots: "shots", mix: "mix", publish: "publish" };
 const POINT_STEP = { script: "Script", cast: "Cast", camera: "Camera", actions: "Actions", design: "Design", board: "Board", video: "Video", voice: "Voice", animatic: "Animatic", shots: "Shots", mix: "Mix", publish: "Publish" };
 
+/** specs/081: a film on the full workflow (specs/076) shows its own ten steps everywhere on the job page.
+ * The Done-so-far section of each workflow step. */
+const WF_TAB = { script: "script", voice: "voice", design: "design", animatic: "rmanimatic", camera: "rmcamera", actions: "rmactions",
+  board: "board", video: "video", mix: "mix", publish: "publish" };
+/** @param {any} v the /steps view */
+const wfOf = (v) => (v && v.workflow && (v.workflow.steps || []).length ? v.workflow : null);
+/** The Steps bar of a workflow film. @param {any} v @param {any} wf */
+function wfRailHtml(v, wf) {
+  const running = DONE.job && DONE.job.status === "running";
+  const hm = (/** @type {string} */ t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return `<ol class="rail wf" role="tablist">${wf.steps.map((/** @type {any} */ s, i) => {
+    const pt = v.points[s.id] || {};
+    const waiting = v.review && !v.review.decision && v.review.kind === s.id;
+    const working = s.id === wf.next && !waiting && running;
+    const [st, note] = waiting ? ["waiting", "Waiting for you"] : working ? ["running", "Working now"]
+      : s.state === "approved" ? ["done", pt.approved_at ? `Approved ${hm(pt.approved_at)}` : "Approved"]
+      : s.passed ? ["done", "Approved so far"] : s.state === "soon" ? ["skipped", "Soon"]
+      : !s.open ? ["todo", "Locked"] : s.state === "stale" || s.state === "must_run_again" ? ["stale", STATE_LABEL.stale]
+      : s.state === "rejected" ? ["stale", "Sent back"] : s.id === wf.next ? ["todo", "Next"] : ["todo", "Not yet"];
+    const tab = WF_TAB[s.id];
+    return `<li><button class="rs st-${st}" data-tab="${esc(tab || "")}" ${tab && s.open && s.state !== "soon" ? "" : "disabled"}
+        aria-selected="${tab === DONE.tab}" title="${esc(note)}">
+      <span class="n"><span>${i + 1}</span>${pt.on ? `<span class="gate">REVIEW</span>` : ""}</span>
+      <span class="t">${working ? '<span class="now-dot" aria-hidden="true"></span>' : ""}${esc(s.label)}</span><span class="s">${esc(note)}</span></button></li>`;
+  }).join("")}</ol>`;
+}
 async function railRefresh() {
   const slot = document.getElementById("rail-slot");
   if (!slot || !DONE.job) return;
@@ -762,17 +837,19 @@ async function railRefresh() {
   RAIL.data = v;
   slot.hidden = false;
   const wait = v.review && !v.review.decision ? POINT_STEP[v.review.kind] : null;
+  const wf = wfOf(v);
   slot.innerHTML = `<div class="rail-head"><p class="section-title">Steps</p>
       ${wait ? `<span class="badge s-waiting_review">Waiting for you: ${esc(wait)}</span>` : v.busy ? `<span class="badge">Busy: ${esc(v.busy.step)}</span>` : ""}</div>
-    <ol class="rail" role="tablist">${v.steps.map((/** @type {any} */ s, i) => `<li><button class="rs st-${s.state}" data-step="${esc(s.name)}"
+    ${wf ? wfRailHtml(v, wf) : `<ol class="rail" role="tablist">${v.steps.map((/** @type {any} */ s, i) => `<li><button class="rs st-${s.state}" data-step="${esc(s.name)}"
         ${STEP_TAB[s.name] ? "" : "disabled"} aria-selected="${STEP_TAB[s.name] === DONE.tab}">
         <span class="n"><span>${i + 1}</span>${s.review_on ? `<span class="gate">REVIEW</span>` : ""}</span>
         <span class="t">${esc(s.label || s.name)}</span><span class="s">${esc(s.state === "stale" ? STATE_LABEL.stale : s.approved_at
           ? `Approved ${new Date(s.approved_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
-          : s.note || STATE_LABEL[s.state] || s.state)}</span></button></li>`).join("")}</ol>
+          : s.note || STATE_LABEL[s.state] || s.state)}</span></button></li>`).join("")}</ol>`}
     <div id="impact"></div>
     <div class="point-toggles" id="point-toggles"><span class="muted small">Stop for my review at:</span>
-      ${POINTS.filter(([k]) => v.points[k] && !(["cast", "camera", "board", "animatic", "shots"].includes(k) && v.points[k].state === "skipped")).map(([k, l]) => {
+      ${(wf ? wf.steps.filter((/** @type {any} */ x) => x.state !== "soon" && v.points[x.id]).map((/** @type {any} */ x) => [x.id, x.label])
+        : POINTS.filter(([k]) => v.points[k] && !(["cast", "camera", "board", "animatic", "shots"].includes(k) && v.points[k].state === "skipped"))).map(([k, l]) => {
         const pt = v.points[k], locked = ["approved", "waiting", "skipped"].includes(pt.state) || ["done", "failed", "stopped"].includes(DONE.job.status);
         return `<label class="check small" title="${locked ? esc(`${l}: ${pt.state}`) : ""}"><input type="checkbox" value="${k}" ${pt.on ? "checked" : ""} ${locked ? "disabled" : ""}> <span>${esc(l.replace(" (before render)", "").replace(" (After Effects films)", ""))}</span></label>`;
       }).join("")}<span class="msg small" id="points-msg"></span></div>`;
@@ -780,6 +857,11 @@ async function railRefresh() {
     const on = Array.from(slot.querySelectorAll("#point-toggles input:checked")).map((x) => /** @type {HTMLInputElement} */ (x).value);
     try { await send("PUT", `/jobs/${encodeURIComponent(DONE.job.id)}/points`, { on }); await railRefresh(); }
     catch (err) { const m = document.getElementById("points-msg"); if (m) m.textContent = /** @type {Error} */ (err).message; }
+  }; });
+  slot.querySelectorAll("button[data-tab]:not([disabled])").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => {
+    const tab = /** @type {HTMLElement} */ (el).dataset.tab || "";
+    if (DONE.data && DONE.data.sections[tab]) { DONE.tab = tab; DONE.follow = false; DONE.drawn = {}; doneRefresh(true); railMarks(); }
+    else { const m = document.getElementById("points-msg"); if (m) m.textContent = "Nothing to show for this step yet."; }
   }; });
   slot.querySelectorAll("button[data-step]:not([disabled])").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => {
     const tab = STEP_TAB[/** @type {HTMLElement} */ (el).dataset.step];
@@ -792,7 +874,18 @@ function railMarks() {
   if (!v || !box) return;
   document.querySelectorAll("#rail-slot button[data-step]").forEach((el) =>
     el.setAttribute("aria-selected", String(STEP_TAB[/** @type {HTMLElement} */ (el).dataset.step] === DONE.tab)));
+  document.querySelectorAll("#rail-slot button[data-tab]").forEach((el) =>
+    el.setAttribute("aria-selected", String(/** @type {HTMLElement} */ (el).dataset.tab === DONE.tab)));
   const pt = TAB_POINT[DONE.tab];
+  const wf = wfOf(v);
+  if (wf) {                                           // a workflow film: the later steps already reached run again
+    const at = wf.steps.findIndex((/** @type {any} */ s) => s.id === pt);
+    const later = at < 0 ? [] : wf.steps.slice(at + 1).filter((/** @type {any} */ s) => !["not_reached", "soon"].includes(s.state));
+    box.innerHTML = at < 0 ? "" : `<p class="impact"><b>If you change ${esc(wf.steps[at].label)}:</b> ${later.length
+      ? later.map((/** @type {any} */ s) => `<span class="chip">↻ ${esc(s.label)}</span>`).join(" ") + ` <span class="muted">run again, and their approvals stop counting.</span>`
+      : `<span class="muted">no later step has been made yet.</span>`}</p>`;
+    return;
+  }
   const hit = pt ? v.impact[pt] : null;
   box.innerHTML = pt ? `<p class="impact"><b>If you change ${esc(POINT_STEP[pt])}:</b> ${hit.length
     ? hit.map((/** @type {string} */ x) => `<span class="chip">↻ ${esc((v.steps.find((/** @type {any} */ st) => st.name === x) || {}).label || x)}</span>`).join(" ") + ` <span class="muted">run again, and their approvals stop counting.</span>`
@@ -857,7 +950,7 @@ function approveBar(body, pt, blocked) {
   /** @type {HTMLElement} */ (bar.querySelector("#approve")).onclick = async (e) => {
     const btn = /** @type {HTMLButtonElement} */ (e.currentTarget); btn.disabled = true;
     const any = /** @type {HTMLInputElement | null} */ (bar.querySelector("#approve-anyway"));
-    try { await post(`/reviews/${encodeURIComponent(r.id)}/decision`, { value: "approve", base: RAIL.data.points[pt].fingerprint, ...(any && any.checked ? { anyway: true } : {}) }); route(); }
+    try { await post(`/reviews/${encodeURIComponent(r.id)}/decision`, { value: "approve", base: RAIL.data.points[pt].fingerprint, ...(any && any.checked ? { anyway: true } : {}) }); DONE.follow = true; route(); }
     catch (err) { msg.className = "fail small"; msg.textContent = err.message; btn.disabled = false; }
   };
   /** @type {HTMLElement} */ (bar.querySelector("#send-note")).onclick = async () => {
@@ -1327,6 +1420,8 @@ async function doneCamera(body, _s) {
   }; });
   if (cb.notes && cb.notes.lot) setTimeout(() => { if (DONE.tab === "camera" && !DONE.camPin) { railRefresh().then(redraw); } }, 5000);
 }
+/** The Board opens the next part still to approve after an approval. */
+const NEXT_PART = "\u0000next";
 /** specs/045: the Board, one key frame per shot with its 11-item check and pinned notes. @param {HTMLElement} body @param {any} _s */
 async function doneBoard(body, _s) {
   if (!RAIL.data || RAIL.data.board === undefined) await railRefresh();
@@ -1338,6 +1433,10 @@ async function doneBoard(body, _s) {
   const inParts = rm && (bb.parts || []).length > 0;                 // specs/075: a film in parts groups by part
   const gk = inParts ? "part" : "chapter";
   const groups = !rm ? [] : inParts ? bb.parts : (bb.chapters || []);
+  if (DONE.boardGroup === NEXT_PART) {                 // after a part's approval: the next part still to approve
+    const nx = groups.find((/** @type {any} */ g) => g.state && !["approved", "not_reached"].includes(g.state));
+    DONE.boardGroup = nx ? nx.id : null; DONE.boardShot = null;
+  }
   if (DONE.boardGroup && !groups.some((/** @type {any} */ g) => g.id === DONE.boardGroup)) DONE.boardGroup = null;
   const list = DONE.boardGroup ? bb.shots.filter((/** @type {any} */ x) => x[gk] === DONE.boardGroup) : bb.shots;
   const s = list.find((/** @type {any} */ x) => x.id === DONE.boardShot) || (rm ? list[0] : bb.shots.find((/** @type {any} */ x) => x.id === DONE.boardShot));
@@ -1441,7 +1540,7 @@ async function doneBoard(body, _s) {
     pa.disabled = true;
     try {
       const x = await sendEdit("board", "board-part-approve", { part: pa.dataset.part, part_base: pa.dataset.base }, bb.notes_base || undefined);
-      if (x.status !== "done") alert(editMsg(x));
+      if (x.status !== "done") alert(editMsg(x)); else { DONE.follow = true; DONE.boardGroup = NEXT_PART; DONE.boardPin = null; }
     } catch (err) { alert(/** @type {Error} */ (err).message); }
     railRefresh().then(redraw);
   };
@@ -1616,9 +1715,12 @@ function wfPinWire(box, /** @type {string} */ step, /** @type {any} */ blk, /** 
 function wfStepBar(body) {
   const wf = RAIL.data && RAIL.data.workflow;
   if (!wf || !wf.steps || !wf.steps.length) return;
+  const rail = document.getElementById("rail-slot");
+  if (rail && !rail.hidden) return;                   // specs/081: the Steps bar above shows these steps
   const el = document.createElement("ol"); el.className = "wf-steps row"; el.setAttribute("aria-label", "Steps of the film");
-  el.innerHTML = wf.steps.map((/** @type {any} */ s, i) => `<li class="wf-${esc(s.state)}${s.id === wf.next ? " on" : ""}" title="${esc(s.state)}">
-    ${i + 1}. ${esc(s.label)} ${s.state === "approved" ? "✓" : s.passed ? '✓ <span class="muted small">so far</span>' : s.state === "soon" ? '<span class="muted small">soon</span>' : s.open ? "" : '<span class="muted small">locked</span>'}</li>`).join("");
+  const working = DONE.job && DONE.job.status === "running";        // specs/081: the step Claude works on now
+  el.innerHTML = wf.steps.map((/** @type {any} */ s, i) => `<li class="wf-${esc(s.state)}${s.id === wf.next ? " on" : ""}" title="${esc(s.id === wf.next && working ? "Working on it now" : s.state)}">
+    ${s.id === wf.next && working ? '<span class="now-dot" aria-label="working now"></span>' : ""}${i + 1}. ${esc(s.label)} ${s.state === "approved" ? "✓" : s.passed ? '✓ <span class="muted small">so far</span>' : s.state === "soon" ? '<span class="muted small">soon</span>' : s.open ? "" : '<span class="muted small">locked</span>'}</li>`).join("");
   body.prepend(el);
 }
 async function doneDesign(body, _s) {
@@ -1627,7 +1729,8 @@ async function doneDesign(body, _s) {
   if (!db || !Object.keys(db.groups || {}).length) { body.innerHTML = `<p class="muted">${esc((db && db.error) || "No Design sheets yet.")}</p>`; return; }
   const can = canEdit("design");
   const gids = Object.keys(db.groups);
-  if (!DONE.designGroup || !db.groups[DONE.designGroup]) DONE.designGroup = gids[0];
+  if (!DONE.designGroup || !db.groups[DONE.designGroup])           // after an approval: the next group still to approve
+    DONE.designGroup = gids.find((k) => db.groups[k].state !== "approved") || gids[0];
   const g = db.groups[DONE.designGroup];
   const sh = g.sheets.find((/** @type {any} */ x) => x.id === DONE.designSheet) || g.sheets[0];
   const pin = DONE.designPin && sh && DONE.designPin.sheet === sh.id ? DONE.designPin : null;
@@ -1658,7 +1761,7 @@ async function doneDesign(body, _s) {
   const ap = /** @type {HTMLButtonElement | null} */ (body.querySelector("#design-approve"));
   if (ap) ap.onclick = async () => {
     ap.disabled = true;
-    try { const x = await sendEdit("design", "design-approve", { group: ap.dataset.group, group_base: ap.dataset.base }, db.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); }
+    try { const x = await sendEdit("design", "design-approve", { group: ap.dataset.group, group_base: ap.dataset.base }, db.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); else { DONE.follow = true; DONE.designGroup = null; DONE.designSheet = null; DONE.designPin = null; } }
     catch (err) { alert(/** @type {Error} */ (err).message); }
     wfRedraw();
   };
@@ -1759,7 +1862,7 @@ async function doneRmCamera(body, _s) {
   const ap = /** @type {HTMLButtonElement | null} */ (body.querySelector("#rmc-approve"));
   if (ap) ap.onclick = async () => {
     ap.disabled = true;
-    try { const x = await sendEdit("camera", "rmcam-approve", { scene: ap.dataset.scene, scene_base: ap.dataset.base }, cb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); }
+    try { const x = await sendEdit("camera", "rmcam-approve", { scene: ap.dataset.scene, scene_base: ap.dataset.base }, cb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); else { DONE.follow = true; DONE.rmcScene = null; DONE.rmcPin = null; } }
     catch (err) { alert(/** @type {Error} */ (err).message); }
     wfRedraw();
   };
@@ -1952,7 +2055,7 @@ async function doneRmActions(body, _s) {
   const ap = /** @type {HTMLButtonElement | null} */ (body.querySelector("#rmx-approve"));
   if (ap) ap.onclick = async () => {
     ap.disabled = true;
-    try { const x = await sendEdit("actions", "rmact-approve", { action: ap.dataset.action, action_base: ap.dataset.base }, xb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); }
+    try { const x = await sendEdit("actions", "rmact-approve", { action: ap.dataset.action, action_base: ap.dataset.base }, xb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); else { DONE.follow = true; DONE.rmxAct = null; DONE.rmxPin = null; } }
     catch (err) { alert(/** @type {Error} */ (err).message); }
     wfRedraw();
   };
@@ -2044,7 +2147,8 @@ async function doneVideo(body, _s) {
   const vb = RAIL.data && RAIL.data.video;
   if (!vb || !(vb.parts || []).length) { body.innerHTML = `<p class="muted">${esc((vb && vb.error) || "No part videos yet.")}</p>`; return; }
   const can = canEdit("video");
-  const p = vb.parts.find((/** @type {any} */ x) => x.id === DONE.videoPart) || vb.parts.find((/** @type {any} */ x) => x.video) || vb.parts[0];
+  const p = vb.parts.find((/** @type {any} */ x) => x.id === DONE.videoPart) || vb.parts.find((/** @type {any} */ x) => x.video && x.state !== "approved")
+    || vb.parts.find((/** @type {any} */ x) => x.video) || vb.parts[0];
   DONE.videoPart = p.id;
   const prev = !!DONE.videoPrev && !!p.prev;
   const pin = DONE.videoPin && DONE.videoPin.part === p.id ? DONE.videoPin : null;
@@ -2068,7 +2172,7 @@ async function doneVideo(body, _s) {
   const ap = /** @type {HTMLButtonElement | null} */ (body.querySelector("#video-approve"));
   if (ap) ap.onclick = async () => {
     ap.disabled = true;
-    try { const x = await sendEdit("video", "video-approve", { part: ap.dataset.part, part_base: ap.dataset.base }, vb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); }
+    try { const x = await sendEdit("video", "video-approve", { part: ap.dataset.part, part_base: ap.dataset.base }, vb.notes_base || undefined); if (x.status !== "done") alert(editMsg(x)); else { DONE.follow = true; DONE.videoPart = null; DONE.videoPin = null; DONE.videoPrev = false; } }
     catch (err) { alert(/** @type {Error} */ (err).message); }
     wfRedraw();
   };
@@ -2542,7 +2646,7 @@ function castVoiceBox(c, can) {
     ${opts ? `<ul class="voice-opts">${opts}</ul>` : ""}
     ${can ? `<details class="voice-other"><summary class="small">Another voice</summary><div class="row">
       <select id="cv-mode" aria-label="Who plays it"><option value="own"${cur.mode !== "narrator" ? " selected" : ""}>Own voice</option><option value="narrator"${cur.mode === "narrator" ? " selected" : ""}>The narrator plays it</option></select>
-      <select id="cv-voice" aria-label="Voice">${voiceOptions(v, cur.voice || "")}</select>
+      <select id="cv-voice" aria-label="Voice">${voiceOptions(v, cur.voice || "")}</select>${LISTEN_BTN}
       <label class="small">Pitch <input id="cv-pitch" type="number" min="-6" max="6" step="0.5" value="${Number(cur.pitch || 0)}" style="width:5em"></label>
       <label class="small">Speed <input id="cv-speed" type="number" min="0.7" max="1.3" step="0.05" value="${Number(cur.speed || 1)}" style="width:5em"></label>
       <button class="btn small" id="cv-save">Save voice</button></div></details>` : ""}
@@ -2965,12 +3069,33 @@ function speakersBox(v, ed) {
       <strong>${esc(sp.name)}</strong>${sp.role ? ` <span class="tag small">${esc(sp.role)}</span>` : ""}
       <span class="muted small">${esc(sp.source || "")} · ${esc(txt(sp.setting))} · ${sp.lines.length} line(s)</span>
       ${sp.issues.map((/** @type {string} */ w) => `<span class="tag warn small">${esc(w)}</span>`).join(" ")}
-      ${ed ? `<select class="spk-voice" aria-label="Voice of ${esc(sp.name)}">${narrOpt}${voiceOptions(v, cur.mode === "narrator" ? "" : cur.voice || "")}</select>
+      ${ed ? `<select class="spk-voice" aria-label="Voice of ${esc(sp.name)}">${narrOpt}${voiceOptions(v, cur.mode === "narrator" ? "" : cur.voice || "")}</select>${LISTEN_BTN}
         <select class="spk-pitch" aria-label="Pitch of ${esc(sp.name)}">${pitches.map((x) => `<option${x === p ? " selected" : ""}>${x}</option>`).join("")}</select>
         <button class="btn small" data-use>Use</button>${scope === "channel" ? `<span class="muted small">for every film of the channel</span>` : ""}` : ""}
       <span class="msg small"></span></div>`;
   }).join("")}</div>`;
 }
+
+/** "▶ Listen" after a voice picker: plays the chosen voice's free sample (ElevenLabs preview), no credit spent */
+const LISTEN_BTN = `<button type="button" class="btn small" data-listen aria-label="Listen to a sample of the chosen voice">▶ Listen</button>`;
+/** @type {HTMLAudioElement | null} */ let LISTEN_AUDIO = null;
+document.addEventListener("click", (ev) => {
+  const btn = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (ev.target).closest?.("[data-listen]"));
+  if (!btn) return;
+  ev.preventDefault();
+  let sel = /** @type {HTMLElement | null} */ (btn.previousElementSibling);
+  if (sel && sel.tagName !== "SELECT") sel = sel.querySelector("select");
+  const opt = sel ? /** @type {HTMLSelectElement} */ (sel).selectedOptions[0] : null;
+  const url = opt && opt.dataset.preview;
+  if (LISTEN_AUDIO) { LISTEN_AUDIO.pause(); LISTEN_AUDIO = null; if (btn.textContent === "■ Stop") { btn.textContent = "▶ Listen"; return; } }
+  document.querySelectorAll("[data-listen]").forEach((b) => { b.textContent = "▶ Listen"; });
+  if (!url) { btn.textContent = "No sample"; setTimeout(() => { btn.textContent = "▶ Listen"; }, 1500); return; }
+  const a = new Audio(url);
+  LISTEN_AUDIO = a;
+  btn.textContent = "■ Stop";
+  a.onended = () => { if (LISTEN_AUDIO === a) { LISTEN_AUDIO = null; btn.textContent = "▶ Listen"; } };
+  a.play().catch(() => { btn.textContent = "No sample"; setTimeout(() => { btn.textContent = "▶ Listen"; }, 1500); });
+});
 
 /** specs/036: which provider reads a voice id ("el:<id>" is ElevenLabs; "kokoro:<name>" or a bare name is Kokoro). @param {string} id */
 function voiceProvider(id) { return String(id || "").startsWith("el:") ? "elevenlabs" : "kokoro"; }
@@ -2984,7 +3109,7 @@ function voiceOptions(v, cur) {
   const opt = (/** @type {any} */ r) => {
     const tags = [r.cloned ? "cloned" : "", r.library ? "library" : "", r.gender || "", r.accent || ""].filter(Boolean).join(", ");
     const val = r.provider === "kokoro" ? bare(r.id) : r.id;
-    return `<option value="${esc(val)}"${same(r) ? " selected" : ""}>${esc(r.name || val)}${tags ? ` (${esc(tags)})` : ""}</option>`;
+    return `<option value="${esc(val)}"${same(r) ? " selected" : ""}${r.preview ? ` data-preview="${esc(r.preview)}"` : ""}>${esc(r.name || val)}${tags ? ` (${esc(tags)})` : ""}</option>`;
   };
   const group = (/** @type {string} */ p, /** @type {string} */ label) => {
     const g = rows.filter((r) => r.provider === p);
@@ -3007,10 +3132,84 @@ function toneBox(r, made, ed) {
   return `<span class="tone small muted">${sel("emo-in", EMOTION_NAMES, emo, "Emotion")} ${sel("fx-in", FX_NAMES, fx, "Effect")}${not}</span>`;
 }
 
+/** A Remotion film's Voice panel: one voice track (public/voice.wav) with word marks (episode/words.json). Each line
+ * plays its own part of the track; a new voice or speed is sent to Claude, who reads the film again the Remotion way.
+ * @param {HTMLElement} body @param {any} v @param {any[]} words */
+async function editRmVoice(body, v, words) {
+  /** @type {any[]} */ let rows = [];
+  /** @type {any} */ let ep = {};
+  try { rows = await (await fetch(fileUrl("lines.json"), { cache: "no-store" })).json(); } catch { rows = []; }
+  try { ep = await (await fetch(fileUrl("episode/episode.json"), { cache: "no-store" })).json(); } catch { ep = {}; }
+  if (!Array.isArray(rows) || !rows.length) {        // no lines: the sentences of the script
+    rows = ((ep.script || []).map((/** @type {any} */ b, /** @type {number} */ i) => ({ id: b.id || `P${i + 1}`, text: String(b.text || "") })));
+  }
+  const norm = (/** @type {string} */ t) => String(t || "").toLowerCase().replace(/[^a-z0-9']+/g, " ").trim().split(/\s+/).filter(Boolean);
+  let k = 0;                                          // walk the word marks in order, line by line
+  const timed = rows.filter((r) => r && r.text).map((r) => {
+    let s = null, e = null;
+    for (const t of norm(r.text)) {
+      for (let j = k; j < Math.min(k + 4, words.length); j++) {
+        if (norm(words[j].w)[0] === t) { if (s === null) s = words[j].s; e = words[j].e; k = j + 1; break; }
+      }
+    }
+    return { id: r.id, text: r.text, s, e };
+  });
+  const vo = ep.voice || {};
+  const el = String(vo.model || "").startsWith("eleven");
+  const cur = vo.id ? (el ? `el:${vo.id}` : String(vo.id)) : "";
+  const sp = String((vo.settings && vo.settings.speed) || vo.speed || 1);
+  const speeds = ["0.85", "0.9", "0.95", "1", "1.05", "1.1", "1.15"];
+  const pend = pendingFor("voice");
+  const fmt = (/** @type {number} */ x) => `${Math.floor(x / 60)}:${(x % 60).toFixed(1).padStart(4, "0")}`;
+  const box = document.createElement("div");
+  box.className = "edit-voice";
+  box.innerHTML = `<div class="row done-actions"><label>Voice <select id="v-voice">${voiceOptions(v, cur)}</select></label>${LISTEN_BTN}
+      <label>Speed <select id="v-speed">${(speeds.includes(sp) ? speeds : [sp, ...speeds]).map((x) => `<option${x === sp ? " selected" : ""}>${x}</option>`).join("")}</select></label>
+      <span class="muted small" id="v-confirm"></span></div>
+    <p class="muted small">Remotion film: one voice track. ▶ plays each line from it. A new voice or speed goes to Claude, who reads the film again.</p>
+    <audio id="rmv-audio" preload="auto" src="${fileUrl("public/voice.wav")}?v=${Date.now()}"></audio>
+    <div class="vlines">${timed.map((r) => `<div class="vline" data-id="${esc(r.id)}">${r.s !== null
+      ? `<button class="play" data-from="${r.s}" data-to="${r.e}" aria-label="Play ${esc(r.id)}">▶</button>` : `<span class="muted small" title="No word marks for this line">–</span>`}
+      <div class="vtxt"><div><code>${esc(r.id)}</code> ${esc(r.text)}</div>${r.s !== null ? `<span class="muted small">${fmt(r.s)}–${fmt(r.e)}</span>` : ""}</div></div>`).join("")}</div>`;
+  const a = /** @type {HTMLAudioElement} */ (box.querySelector("#rmv-audio"));
+  let stopAt = 0; /** @type {HTMLElement | null} */ let on = null;
+  const stop = () => { a.pause(); stopAt = 0; if (on) { on.textContent = "▶"; on.classList.remove("on"); on = null; } };
+  a.ontimeupdate = () => { if (stopAt && a.currentTime >= stopAt) stop(); };
+  box.querySelectorAll(".play[data-from]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => {
+    const was = on === el; stop(); if (was) return;
+    const e = /** @type {HTMLElement} */ (el);
+    a.currentTime = Number(e.dataset.from); stopAt = Number(e.dataset.to) + 0.05;
+    on = e; e.textContent = "❚❚"; e.classList.add("on"); a.play().catch(stop);
+  }; });
+  const ask = () => {
+    const c = /** @type {HTMLElement} */ (box.querySelector("#v-confirm"));
+    const sel = /** @type {HTMLSelectElement} */ (box.querySelector("#v-voice")), voice = sel.value;
+    const name = sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : voice;
+    const speed = /** @type {HTMLSelectElement} */ (box.querySelector("#v-speed")).value;
+    const chars = timed.reduce((n, r) => n + r.text.length, 0);
+    const cost = voiceProvider(voice) === "elevenlabs" ? ` ElevenLabs: about ${chars} characters (Claude asks for the credit first).` : " Kokoro is free.";
+    if (!pend) { c.textContent = "Claude can read it again when the Voice step waits for your review."; return; }
+    c.innerHTML = `Claude reads the whole film again with this voice.${esc(cost)} <button class="btn small" id="v-go">Send to Claude</button> <button class="btn small" id="v-no">Cancel</button>`;
+    /** @type {HTMLElement} */ (c.querySelector("#v-no")).onclick = () => { c.textContent = ""; };
+    /** @type {HTMLElement} */ (c.querySelector("#v-go")).onclick = async () => {
+      const note = `Read the narration again with the voice ${name} (${voice}) at speed ${speed} (chosen in the Voice panel).`;
+      try { await post(`/reviews/${encodeURIComponent(pend.id)}/decision`, { value: "revise", note }); route(); }
+      catch (err) { c.textContent = /** @type {Error} */ (err).message; }
+    };
+  };
+  /** @type {HTMLElement} */ (box.querySelector("#v-voice")).onchange = ask;
+  /** @type {HTMLElement} */ (box.querySelector("#v-speed")).onchange = ask;
+  body.append(box);
+  approveBar(body, "voice");
+  return true;
+}
+
 /** Voice panel: play each line, fix how a word is said ("say"), make one line again, or change the voice or speed
  * of the whole film after a confirmation on the page (US3). The written words come from the script only. @param {HTMLElement} body */
 async function editVoice(body) {
   const v = RAIL.data;
+  const rmWords = await fetch(fileUrl("episode/words.json"), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (rmWords) return editRmVoice(body, v, Array.isArray(rmWords) ? rmWords : (rmWords.words || []));
   /** @type {any[]} */ let rows = [];
   /** @type {any} */ let checks = {};
   try { rows = await (await fetch(fileUrl("lines.json"), { cache: "no-store" })).json(); } catch { rows = []; }
@@ -3026,7 +3225,7 @@ async function editVoice(body) {
     const shown = rows.filter((r) => r && r.id && (RAIL.voiceAll || r.say || issues.some((/** @type {any} */ i) => i.ref === r.id)));
     const speeds = ["0.85", "0.9", "0.95", "1", "1.05", "1.1", "1.15"];
     const sp = String(first.speed ?? 1);
-    box.innerHTML = `<div class="row done-actions"><label>Voice <select id="v-voice" ${ed ? "" : "disabled"}>${voiceOptions(v, first.voice)}</select></label>
+    box.innerHTML = `<div class="row done-actions"><label>Voice <select id="v-voice" ${ed ? "" : "disabled"}>${voiceOptions(v, first.voice)}</select></label>${LISTEN_BTN}
       <label>Speed <select id="v-speed" ${ed ? "" : "disabled"}>${(speeds.includes(sp) ? speeds : [sp, ...speeds]).map((x) => `<option${x === sp ? " selected" : ""}>${x}</option>`).join("")}</select></label>
       <span class="muted small" id="v-confirm"></span>
       <span class="seg"><button data-f="all" aria-pressed="${RAIL.voiceAll}">All lines</button><button data-f="some" aria-pressed="${!RAIL.voiceAll}">With say or warnings</button></span></div>
@@ -3159,11 +3358,20 @@ async function editPublish(body) {
   box.className = "edit-publish";
   box.innerHTML = `<div class="titles">${pk.titles.map((/** @type {any} */ t, /** @type {number} */ i) => `<label class="title-pick${i + 1 === chosen ? " on" : ""}">
       <input type="radio" name="pub-title" value="${i + 1}" ${i + 1 === chosen ? "checked" : ""} ${ed ? "" : "disabled"}>
-      <img src="${fileUrl(`publish/thumbnail-${i + 1}.png`)}" alt="Thumbnail ${i + 1}" onerror="this.onerror=null;this.src=this.src.replace('.png','.jpg')">
+      <img class="pub-thumb" title="Click to see it big" src="${fileUrl(`publish/thumbnail-${i + 1}.png`)}" alt="Thumbnail ${i + 1}" onerror="this.onerror=null;this.src=this.src.replace('.png','.jpg')">
       <span><b>${esc(t.text)}</b><span class="muted small">${esc(t.angle)} · on the picture: “${esc((t.thumb || {}).text || "")}”</span></span></label>`).join("")}</div>
     <label class="small muted" for="pub-desc">Description</label><textarea id="pub-desc" maxlength="4000" ${ed ? "" : "disabled"}>${esc(pk.summary || "")}</textarea>
     <label class="small muted" for="pub-tags">Hashtags (3–5, comma between)</label><input id="pub-tags" value="${esc((pk.hashtags || []).join(", "))}" ${ed ? "" : "disabled"}>
     <div class="row done-actions"><button class="primary" id="pub-save" ${ed ? "" : "disabled"}>Save and check</button><span class="msg small">${esc(RAIL.msg.publish || "")}</span></div>`;
+  box.querySelectorAll(".pub-thumb").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = (e) => {   // specs/081: see it big
+    e.preventDefault(); e.stopPropagation();                // a look is not a pick
+    const lb = document.createElement("div"); lb.className = "done-zoom"; lb.setAttribute("role", "dialog");
+    lb.setAttribute("aria-label", /** @type {HTMLImageElement} */ (el).alt);
+    lb.innerHTML = `<img src="${/** @type {HTMLImageElement} */ (el).src}" alt="${esc(/** @type {HTMLImageElement} */ (el).alt)}">`;
+    const close = () => { lb.remove(); document.removeEventListener("keydown", esc_); };
+    const esc_ = (/** @type {KeyboardEvent} */ k) => { if (k.key === "Escape") close(); };
+    lb.onclick = close; document.addEventListener("keydown", esc_); document.body.append(lb);
+  }; });
   box.querySelectorAll("input[name=pub-title]").forEach((el) => { /** @type {HTMLInputElement} */ (el).onchange = () => {
     chosen = Number(/** @type {HTMLInputElement} */ (el).value);
     box.querySelectorAll(".title-pick").forEach((x) => x.classList.toggle("on", x.contains(el)));
@@ -3189,7 +3397,7 @@ async function refreshJob(id) {
   if (!old || old.id !== id || old.status !== j.status || (old.review_ids || []).length !== (j.review_ids || []).length) return route();
   DONE.job = j;
   const sp = document.getElementById("step-panel"); if (sp) sp.innerHTML = stepHtml(j);
-  const pr = document.getElementById("job-progress"); if (pr) pr.textContent = j.progress ? `${j.progress.done}/${j.progress.total}` : "—";
+  const pr = document.getElementById("job-progress"); if (pr) pr.textContent = j.progress ? `${j.progress.done}/${j.progress.total}` : j.now && j.now.stage ? `On ${j.now.stage}` : "—";
   const lg = document.getElementById("job-log");
   if (lg) lg.textContent = j.log.map((/** @type {any} */ l) => `${new Date(l.t).toLocaleTimeString("en-GB")}  ${l.line}`).join("\n") || "No lines yet.";
   await railRefresh();
@@ -3206,14 +3414,16 @@ async function pageJob(id) {
     j.links.style && `<a href="#/styles/${esc(j.links.style)}">Style: ${esc(j.links.style)}</a>`,
   ].filter(Boolean).join(" · ");
   const revs = j.reviews.map((r) => `<li class="panel"><a href="#/reviews/${esc(r.id)}">${esc(REVIEW[r.kind])}</a>
-      ${r.decision ? `<span class="muted">${esc(DECISION[r.decision.value])} · via ${esc(SOURCE[r.decision.source])}</span>` : `<span class="badge s-waiting_review">Needs your review</span>`}
+      ${r.decision ? `<span class="muted">${esc(DECISION[r.decision.value])} · via ${esc(SOURCE[r.decision.source])}</span>` : j.reviews.slice(j.reviews.indexOf(r) + 1).some((/** @type {any} */ x) => x.kind === r.kind) ? `<span class="muted">Sent again later</span>` : `<span class="badge s-waiting_review">Needs your review</span>`}
       ${r.decision && ["reviewer", "autopilot"].includes(r.decision.source) && r.decision.value === "approve" && !(r.reviewer && r.reviewer.undone)
         ? `<button class="small" data-undo-reviewer="${esc(r.id)}" title="Take back this approval: you review the step yourself">Undo reviewer approval</button>` : ""}
       ${r.reviewer && r.reviewer.state === "done" ? reviewerItems(r.reviewer) : ""}</li>`).join("");
-  const open = j.status === "waiting_review" ? j.reviews.find((r) => !r.decision) : null;
+  // specs/081: the newest review of each kind that has no decision (an earlier one sent again later is not waited for)
+  const open = j.status === "waiting_review" ? j.reviews.filter((/** @type {any} */ r, /** @type {number} */ i) => !r.decision
+    && !j.reviews.slice(i + 1).some((/** @type {any} */ x) => x.kind === r.kind)).pop() || null : null;
   $app.innerHTML = `${back("#/", "Jobs")}
     ${head(esc(KIND[j.kind] || j.kind), `${esc(j.name)} ${badge(j.status)}`, j.usage && j.usage.calls
-      ? `Claude: ${num(j.usage.calls, 0)} call${j.usage.calls === 1 ? "" : "s"} · ${num(j.usage.tokens_in, 0)} tokens in · ${num(j.usage.tokens_out, 0)} out · ${num(j.usage.tokens, 0)} in total${j.cost_usd ? ` · ${usd(j.cost_usd)} through the API key` : ""}` : "")}
+      ? `Claude: ${num(j.usage.calls, 0)} call${j.usage.calls === 1 ? "" : "s"} · ${num(j.usage.tokens_in, 0)} tokens in · ${num(j.usage.tokens_out, 0)} out · ${num(j.usage.tokens, 0)} in total${j.usage.reviewer_tokens ? ` · reviewer ${num(j.usage.reviewer_tokens, 0)} (not counted in the limit)` : ""}${j.cost_usd ? ` · ${usd(j.cost_usd)} through the API key` : ""}` : "")}
     <div class="split"><div>
     ${open && open.kind === "question" ? `<div class="panel decide" id="answer-box"><p class="section-title">The studio has a question</p>
       <div class="md">${open.summary_html}</div>
@@ -3245,11 +3455,13 @@ async function pageJob(id) {
     </div><aside class="aside panel"><p class="section-title">Summary</p><dl class="kv">
       <dt>Type</dt><dd>${esc(KIND[j.kind] || j.kind)}</dd>
       <dt>Status</dt><dd>${esc(STATUS[j.status] || j.status)}</dd>
-      <dt>Progress</dt><dd id="job-progress">${pct !== null ? `${j.progress.done}/${j.progress.total}` : "—"}</dd>
+      <dt>Progress</dt><dd id="job-progress">${pct !== null ? `${j.progress.done}/${j.progress.total}` : j.now && j.now.stage ? `On ${esc(j.now.stage)}` : "—"}</dd>
       <dt>Started</dt><dd>${when(j.started_at)}</dd>
       <dt>Updated</dt><dd>${when(j.updated_at)}</dd></dl>
       ${MODE === "online" && !["done", "failed", "stopped"].includes(j.status) ? `<p style="margin-top:14px"><button class="danger" id="stop">Stop this job</button></p>
         <p class="muted" style="font-size:13px">Stopping keeps the film credit used.</p>` : ""}
+      ${MODE === "online" && ME && ME.role === "admin" && j.kind === "film" && ["failed", "stopped"].includes(j.status) ? `<p style="margin-top:14px"><button class="primary" id="resume-job">Resume this job</button></p>
+        <p class="muted" style="font-size:13px">Goes on from where it stopped, in the same session, with no new charge. Stopped at the token limit? Raise it in Settings first.</p>` : ""}
       ${links ? `<p class="section-title" style="margin-top:18px">Results</p><p style="display:grid;gap:4px;margin:0">${links.replaceAll(" · ", "")}</p>` : ""}
     </aside></div>`;
   if (j.status === "done" && j.links.film && j.qa && j.qa.publish) fillPublish(j.links.film, j.qa.publish);
@@ -3286,6 +3498,12 @@ async function pageJob(id) {
       const nj = await post("/jobs", { kind: "film", revise_of: j.links.film, note, ...(les && les.checked ? { lesson: true } : {}) });
       await loadMe(); location.hash = `#/jobs/${nj.id}`;
     } catch (e) { msg.className = "fail"; msg.textContent = e.message; sendChanges.disabled = false; }
+  };
+  const resume = /** @type {HTMLButtonElement | null} */ (document.getElementById("resume-job"));      // specs/079
+  if (resume) resume.onclick = async () => {
+    resume.disabled = true;
+    try { await post(`/jobs/${encodeURIComponent(id)}/resume`, {}); } catch (e) { alert(e.message); resume.disabled = false; return; }
+    route();
   };
   const stop = /** @type {HTMLButtonElement | null} */ (document.getElementById("stop"));
   if (stop) stop.onclick = async () => {
@@ -3369,6 +3587,7 @@ function metricRows(c) {
 async function pageReview(id) {
   const r = await get(`/reviews/${encodeURIComponent(id)}`);
   if (TAB_POINT[r.kind]) {                          // specs/026: a review point is edited and approved on the job page
+    WANT_REVIEW = r.kind; WANT_SCROLL = true;         // … on its own step's section, not the top of the page
     location.replace(`#/jobs/${encodeURIComponent(r.job_id)}`);
     return;
   }
@@ -5457,6 +5676,19 @@ function askNotify() {
   p.querySelector("button").onclick = () => Notification.requestPermission().finally(() => p.remove());
   $app.prepend(p);
 }
+
+let JOB_POLL = false;
+// specs/081: a running job also refreshes every 5 s, because Claude can work for minutes without a log line (a Board
+// check per shot writes no event), and the Now panel and the step being worked on must still move.
+setInterval(() => {
+  const m = (location.hash || "").match(/^#\/jobs\/([^/]+)$/);
+  if (!m || document.hidden || !DONE.job || DONE.job.status !== "running" || !document.getElementById("done-slot")) return;
+  const editing = document.activeElement && ["note", "answer", "change-note"].includes(document.activeElement.id)
+    || /** @type {HTMLDetailsElement | null} */ (document.getElementById("changes"))?.open;
+  if (editing || JOB_POLL) return;
+  JOB_POLL = true;                                   // one refresh at a time when the server is slow
+  refreshJob(decodeURIComponent(m[1])).finally(() => { JOB_POLL = false; });
+}, 5000);
 
 let timer = null;
 function onChange() {           // coalesce bursts of events into one refresh

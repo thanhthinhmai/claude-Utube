@@ -73,24 +73,25 @@ def _sigs(d: Path) -> dict:
     return board.rm_sigs(board.film(Path(d)))
 
 
-def _audio_files(d: Path) -> list:
+def _audio_files(d: Path, music: bool = True) -> list:
     pub = Path(d) / "public"
-    return [p for p in (pub / "voice.wav", pub / "music.wav") if p.is_file()]
+    return [p for p in (pub / "voice.wav", *([pub / "music.wav"] if music else [])) if p.is_file()]
 
 
-def _pace(d: Path, sigs=None) -> str:
+def _pace(d: Path, sigs=None, music: bool = True) -> str:
     tl = timeline(d)
     h = hashlib.sha256(json.dumps({"tl": tl, **({"sigs": sigs} if sigs is not None else {})}, sort_keys=True).encode())
-    for f in _audio_files(d):
+    for f in _audio_files(d, music):
         st = f.stat()
         h.update(f"{f.name}:{st.st_size}:{st.st_mtime_ns}".encode())
     return h.hexdigest()[:16]
 
 
 def fingerprint(d: Path) -> str:
-    """What the owner approves on the Animatic: the pacing (every shot's place and length, the voice and the temp
-    music). A shot's drawing changing later (Camera, Actions, Board) does not ask for the pacing again."""
-    return _pace(Path(d))
+    """What the owner approves on the Animatic: the pacing (every shot's place and length, and the voice). A shot's
+    drawing changing later (Camera, Actions, Board) does not ask for the pacing again, nor does the Sound step writing
+    the film's real music over the temp bed (specs/081: public/music.wav made anew made the Animatic stale)."""
+    return _pace(Path(d), music=False)
 
 
 def build_key(d: Path) -> str:

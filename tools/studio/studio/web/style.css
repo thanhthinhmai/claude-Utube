@@ -280,6 +280,17 @@ button.wide { width: 100%; height: 44px; font-size: 15px; justify-content: cente
 .badge:not([class*="t-"]) { color: var(--muted); background: var(--hover); border-color: var(--line); }
 .badge.pulse::before { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .25; } }
+/* specs/081: what the studio is doing now */
+.now-box { display: flex; gap: 12px; align-items: flex-start; }
+.now-box .step-name { font-size: 18px; }
+.now-doing { margin: 4px 0 0; }
+.now-recent { margin: 6px 0 0; }
+.now-dot { display: inline-block; flex: none; width: 10px; height: 10px; margin-top: 7px; border-radius: 50%; background: var(--info);
+  box-shadow: 0 0 0 0 var(--info); animation: now-ring 1.6s ease-out infinite; }
+.wf-steps .now-dot { width: 7px; height: 7px; margin: 0 6px 1px 0; vertical-align: middle; }
+.now-dot.quiet { background: var(--muted, #999); animation: none; }
+@keyframes now-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--info) 55%, transparent); } 100% { box-shadow: 0 0 0 9px transparent; } }
+@media (prefers-reduced-motion: reduce) { .now-dot { animation: none; } }
 .notice.warn { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
 .summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 16px; margin-bottom: 16px; }
 .summary-end { margin-left: auto; color: var(--muted); font-size: 13.5px; }
@@ -493,6 +504,7 @@ table.lessons tr.l-draft td:nth-child(2) { color: var(--warn, #b26b00); font-wei
 .done .chunks i.r { background: var(--info); border-color: var(--info); animation: pulse 1.2s ease-in-out infinite; }
 .done-zoom { position: fixed; inset: 0; background: rgba(0, 0, 0, .82); display: grid; place-items: center; padding: 20px; z-index: 50; cursor: zoom-out; }
 .done-zoom img { max-width: 100%; max-height: 100%; border-radius: 8px; }
+.pub-thumb { cursor: zoom-in; }
 @media (prefers-reduced-motion: reduce) { .done .stages .st-running .dot, .done .chunks i.r { animation: none; } }
 
 /* specs/026: step rail, review gates, edits */
@@ -1061,3 +1073,9 @@ main.wide-film #film-player .sh-strip-tools .sh-filters button { padding: 2px 10
 .rv-items tr.rv-unsure td:first-child { color: var(--warn, #b7791f); }
 .rv-items tr.rv-pass td:first-child { color: var(--pass, #2f855a); }
 .rv-ask ul { margin: 4px 0 8px 18px; }
+
+/* A click on a picture opens the note box below it; it does not draw a draft pin (+ or a number) on the picture,
+   which looked like a button (2026-12-23, owner). Saved notes keep their numbered pins. */
+.pin.new { display: none !important; }
+.now-note { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.now-note .now-dot { margin: 0 2px 0 0; }

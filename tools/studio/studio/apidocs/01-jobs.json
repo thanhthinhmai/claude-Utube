@@ -92,6 +92,12 @@
       "description": "Reopens a film job that failed or was stopped during a cast redraw at the Cast step, so Claude redraws from the still-open notes. No new credit is used unless a studio failure had given it back, in which case it is taken again (402 `quota_exceeded` if none is left). 409 `not_allowed` when the job did not stop during a cast redraw, 422 `no_notes` when no notes are open.",
       "access": "member",
       "claude": true
+    },
+    "POST /api/v1/jobs/{job_id}/resume": {
+      "summary": "Resume a failed or stopped film job",
+      "description": "The studio owner resumes a film job of the app that failed or was stopped: it goes back to the queue and Claude goes on from where it stopped, with its work folder as it was. No new credit is used. 403 `forbidden` for anyone but the owner; 409 `not_allowed` when the job is not a failed or stopped film job or its work folder is gone; 409 `token_limit` when it stopped at the token limit and the limit is still not above what it used (raise the token limit per job first).",
+      "access": "owner",
+      "claude": false
     }
   }
 }

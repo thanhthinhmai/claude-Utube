@@ -480,7 +480,11 @@ def state(film_dir: Path, point: str, pending: bool = False) -> str:
     if pending:
         return "waiting"
     if a:
-        return "approved" if a.get("fingerprint") == fingerprint(d, point) else "stale"
+        if a.get("fingerprint") == fingerprint(d, point):
+            return "approved"
+        if point == "voice" and is_remotion(d) and a.get("fingerprint") == tiers.fingerprint(d, "voice", legacy=True):
+            return "approved"                   # approved before the voice left shots out of its fingerprint
+        return "stale"
     if rv["rejected"].get(point):
         return "rejected"
     return "ready" if reached(d, point) else "not_reached"
@@ -536,7 +540,7 @@ def checks_pass(film_dir: Path, point: str) -> list:
         return [f"the script check does not pass ({r['score']}/10" + (f"; failed: {', '.join(failed)}" if failed else "") + ")"]
     if point == "voice":
         t = tiers.load_tier(d, "voice")
-        if not t or t.get("fingerprint") != tiers.fingerprint(d, "voice"):
+        if not t or t.get("fingerprint") not in (tiers.fingerprint(d, "voice"), tiers.fingerprint(d, "voice", legacy=True)):
             return ["the voice check has not run on the current voice (run: sh bin/studio qc voice <film>)"]
         n = sum(1 for i in t["issues"] if i["severity"] == "block" and not i.get("excepted"))
         return [f"the voice check has {n} open problem(s)"] if not t["pass"] else []
