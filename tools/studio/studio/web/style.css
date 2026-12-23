@@ -1076,3 +1076,5 @@ main.wide-film #film-player .sh-strip-tools .sh-filters button { padding: 2px 10
 /* A click on a picture opens the note box below it; it does not draw a draft pin (+ or a number) on the picture,
    which looked like a button (2026-12-23, owner). Saved notes keep their numbered pins. */
 .pin.new { display: none !important; }
+.now-note { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.now-note .now-dot { margin: 0 2px 0 0; }
