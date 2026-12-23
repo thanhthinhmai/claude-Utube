@@ -73,7 +73,7 @@ const ERR = {
 };
 const errText = (body, status) => {
   const e = body?.error || {};
-  let t = ERR[e.code] || `Error ${status}`;
+  let t = ERR[e.code] || e.message || `Error ${status}`;      // the server's reason (checks_not_passed…), not a bare code
   if (e.code === "quota_exceeded" && e.resets_at) t += ` Your films come back on ${when(e.resets_at)}.`;
   if (e.code === "content_rejected" && e.reason) t += ` ${e.reason}`;
   return t;
