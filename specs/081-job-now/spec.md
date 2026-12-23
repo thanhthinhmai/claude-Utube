@@ -51,3 +51,8 @@ approved Camera stale with the same camera. A scene's fingerprint is now its wor
 on each shot (in steps a viewer sees: zoom 5 %, drift 25 px, travel 0.5 m) and the shots' lengths; a measure older
 than the shots keeps the scene stale until it is measured again. Approvals made with the old fingerprint hold while
 nothing changed. Test: tests/remotion/test_rmcamera.py::test_acting_keeps_the_camera_approved.
+
+## Fix (2026-12-23): Actions stay approved when the Board fixes a sample shot
+An action's fingerprint hashed its sample shot's whole code, so a Board fix (framing, props) made every action
+stale. It is now the action's entry and its helpers' code; the sample shot counts only for an action written
+inside the shot (no named helper or an "act:" part). Approvals, rounds and flipbooks from before hold while unchanged.

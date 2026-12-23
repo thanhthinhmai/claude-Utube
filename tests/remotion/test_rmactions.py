@@ -67,6 +67,9 @@ class Actions(unittest.TestCase):
             # an unrelated shot changes: still approved
             (d / "episode" / "shots.tsx").write_text(SHOTS.replace("<circle r={t} />", "<circle r={t * 2} />"))
             self.assertEqual(rmactions.state(d, "coin-flip"), "approved")
+            # specs/081: a Board fix to the sample shot (S3 gets another prop) keeps the action approved
+            (d / "episode" / "shots.tsx").write_text(SHOTS.replace("<circle /></g>", "<circle /><rect /></g>"))
+            self.assertEqual(rmactions.state(d, "coin-flip"), "approved")
             # how the action is done changes: asked again (FR-021)
             (d / "episode" / "acts.ts").write_text(FLICK.replace("* 10", "* 12"))
             self.assertEqual(rmactions.state(d, "coin-flip"), "stale")
@@ -152,6 +155,22 @@ class Actions(unittest.TestCase):
             self.assertEqual(rmactions.state(d, "coin-flip"), "waiting")
             self.assertEqual(reviews._round(d, rmactions, "action"), ["coin-flip"])
             self.assertEqual(rmactions.state(d, "coin-flip"), "approved")
+
+    def test_approvals_and_rounds_from_before_081_hold(self):     # the fingerprint with the sample shot's code
+        from filmcheck import report
+        with tempfile.TemporaryDirectory() as t:
+            d = act_film(Path(t))
+            rmactions.build(d, draw=fake_draw, clip=lambda *_: False, say=quiet)
+            old = rmactions.fingerprint(d, "coin-flip", legacy=True)
+            self.assertNotEqual(old, rmactions.fingerprint(d, "coin-flip"))
+            rmactions.send(d)
+            rp = d / rmactions.ROUNDS
+            r = json.loads(rp.read_text()); r["coin-flip"]["sent_fp"] = old; rp.write_text(json.dumps(r))
+            self.assertEqual(rmactions.state(d, "coin-flip"), "waiting")          # a round sent before 081
+            rmactions.approve(d, "coin-flip")
+            report.update(d, lambda x: x["reviews"]["approved"][rmactions.KEY.format("coin-flip")]
+                          .__setitem__("fingerprint", old))
+            self.assertEqual(rmactions.state(d, "coin-flip"), "approved")         # an approval made before 081
 
     def test_reviewer_pins_and_approves_actions(self):            # specs/077
         sys.path.insert(0, str(ROOT / "tools" / "studio"))

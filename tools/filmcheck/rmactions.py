@@ -143,19 +143,25 @@ def check(d: Path, acts: dict = None) -> list:
     return out
 
 
-def fingerprint(d: Path, k: str = None, acts: dict = None, doc=None) -> str:
-    """The code of the action's helpers and of its sample shot (FR-021: changing how it is done asks again); k None:
-    the step's (every action's)."""
+def fingerprint(d: Path, k: str = None, acts: dict = None, doc=None, legacy: bool = False) -> str:
+    """How the action is done (FR-021: changing it asks again): its entry in actions.json and the code of its helpers
+    (specs/081). The sample shot's code counts only for an action written inside the shot (no named helper, or an
+    "act:" part): a Board fix to the sample shot's framing or props keeps the approval. k None: the step's (every
+    action's). legacy: the fingerprint before 081 (the sample shot always counted), so approvals and rounds made then
+    still hold while nothing changed."""
     acts = acts if acts is not None else load(d)
     if k is None:
-        return hashlib.sha256("|".join(f"{x}:{fingerprint(d, x, acts)}" for x in sorted(acts)).encode()).hexdigest()[:16]
+        return hashlib.sha256("|".join(f"{x}:{fingerprint(d, x, acts, legacy=legacy)}" for x in sorted(acts)).encode()).hexdigest()[:16]
     a = acts.get(k) or {}
     from filmcheck import board
     F, rm = doc or _rm(d)
     h = F.helpers(rm)
-    sigs = board.rm_sigs(board.film(Path(d)))
-    parts = {"a": a, "sample": sigs.get(a.get("sample")),
-             "how": {n: h["decls"].get(n) for n in a.get("how") or [] if not n.startswith("act:")}}
+    how = a.get("how") or []
+    named = [n for n in how if not n.startswith("act:")]
+    inline = legacy or not named or len(named) < len(how)
+    sigs = board.rm_sigs(board.film(Path(d))) if inline else {}
+    parts = {"a": a, "sample": sigs.get(a.get("sample")) if inline else None,
+             "how": {n: h["decls"].get(n) for n in named}}
     return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
@@ -188,7 +194,7 @@ def open_notes(d: Path) -> dict:
 
 def drawn(d: Path, k: str) -> bool:
     m = _meta(d).get(k) or {}
-    return (Path(d) / DIR / f"{k}.jpg").is_file() and m.get("fp") == fingerprint(d, k)
+    return (Path(d) / DIR / f"{k}.jpg").is_file() and m.get("fp") in (fingerprint(d, k), fingerprint(d, k, legacy=True))
 
 
 def problems(d: Path, k: str, acts: dict = None) -> list:
@@ -209,15 +215,21 @@ def state(d: Path, k: str, acts: dict = None, pending: bool = False) -> str:
     """not_reached (not drawn) · ready · waiting · approved · stale."""
     fp = fingerprint(d, k, acts)
     a = _approved(d).get(KEY.format(k))
+    old = None                                    # the fingerprint before specs/081, read only when needed
     if a:
         if a.get("fingerprint") == fp:
             return "approved"
-        # approved before, changed since: "waiting" once it was sent again as it is now (a resent round), else stale
-        return "waiting" if pending or (_rounds(d).get(k) or {}).get("sent_fp") == fp else "stale"
-    if not (Path(d) / DIR / f"{k}.jpg").is_file():
+        old = fingerprint(d, k, acts, legacy=True)
+        if a.get("fingerprint") == old:
+            return "approved"                         # approved before 081, nothing changed since
+    if not a and not (Path(d) / DIR / f"{k}.jpg").is_file():
         return "not_reached"
-    sent = _rounds(d).get(k) or {}
-    return "waiting" if pending or sent.get("sent_fp") == fp else "ready"
+    sent = (_rounds(d).get(k) or {}).get("sent_fp")
+    if sent and sent != fp and old is None:
+        old = fingerprint(d, k, acts, legacy=True)
+    resent = pending or (bool(sent) and sent in (fp, old))
+    # approved before, changed since: "waiting" once it was sent again as it is now (a resent round), else stale
+    return ("waiting" if resent else "stale") if a else ("waiting" if resent else "ready")
 
 
 def items(d: Path, pending: bool = False) -> list:
