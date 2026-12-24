@@ -15,7 +15,10 @@ export type ActingData = {
   hero?: string;
 };
 /** What a shot renders inside: the film's data, the shot id, its clock t (shot frames) and the absolute frame F. */
-export type ActingFrame = { d: ActingData; shot: string; t: number; F: number; words: ShotWord[] };
+export type ActingFrame = { d: ActingData; shot: string; t: number; F: number; words: ShotWord[]; seq?: { n: number } };
+// specs/082: `seq` numbers the Heroes of one frame in render order (React renders a shot's subtree depth-first, the same
+// way in Chrome and in Node). It replaces React.useId as the seed of an unnamed Hero: a client id counts every
+// component mounted in the tab so far, a server id is something else again, and neither is the same on both paths.
 
 export const ActingContext = React.createContext<ActingFrame | null>(null);
 

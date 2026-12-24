@@ -497,6 +497,11 @@ cmd_blender() {
   STUDIO_ROOT="${STUDIO_ROOT:-$ROOT}" exec "$py" "$ROOT/tools/blender/cli.py" "$@"
 }
 
+cmd_fframes() {
+  # specs/082: the fframes render path of Remotion films (tools/fframes/)
+  STUDIO_ROOT="${STUDIO_ROOT:-$ROOT}" exec python3 "$ROOT/tools/fframes/ff.py" "$@"
+}
+
 cmd_remotion() {
   # specs/044: Remotion, the second form of the web engine (tools/remotion/)
   py=python3; [ -x "$VENV/bin/python" ] && py="$VENV/bin/python"
@@ -667,6 +672,7 @@ case ${1:-} in
   page) shift; cmd_page "$@" ;;
   ae) shift; cmd_ae "$@" ;;
   remotion) shift; cmd_remotion "$@" ;;
+  fframes) shift; cmd_fframes "$@" ;;
   blender) shift; cmd_blender "$@" ;;
   config) if [ "${2:-}" = ae ]; then shift 2; cmd_ae config "$@"; else cmd_filmcheck "$@"; fi ;;
   ui | job | review | admin | app) cmd_studio "$@" ;;

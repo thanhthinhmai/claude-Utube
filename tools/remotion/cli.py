@@ -301,6 +301,23 @@ def _from_raw(doc: dict, rows: list, w: int) -> bool:
     return True
 
 
+def cmd_ffcompare(a) -> int:
+    """specs/082 US3 (contracts/cli.md): exit 1 below the bar (min 0.97, median 0.98)."""
+    import ffcompare
+    doc = F.load(F.film_dir(a.film))
+    if a.bench:
+        try:
+            x, y = (int(v) for v in a.bench.split(":"))
+        except ValueError:
+            raise F.RmError("bad", "--bench takes A:B (first and last frame)")
+        if not (0 <= x <= y < doc["timeline"]["total"]):
+            raise F.RmError("bad", f"--bench {a.bench}: outside the film (0–{doc['timeline']['total'] - 1})")
+        ffcompare.bench(doc, x, y)
+        return 0
+    at = [int(v) for v in a.at.split(",")] if a.at else None
+    return 0 if ffcompare.compare(doc, a.frames, at)["pass"] else 1
+
+
 def cmd_frames(a) -> int:
     """Frames for qc (tier 2, specs/044 T030): job {frames|motion: [{key, t}], out, w} → the files, one JSON line."""
     doc = F.load(Path(a.film) if os.sep in a.film and Path(a.film).is_dir() else F.film_dir(a.film))
@@ -932,6 +949,9 @@ def main(argv=None) -> int:
     p.add_argument("--map", help="Characters=cast,Sets=sets"); p.add_argument("--parts", choices=("propose", "keep"), default="propose")
     p.add_argument("--v2", action="store_true", help="turn the wave 2 steps on too (Animatic, Camera, Actions; R15)")
     p = sub.add_parser("frames"); p.add_argument("film"); p.add_argument("job")
+    p = sub.add_parser("ffcompare", help="specs/082: the same frames by Remotion and by the fast path (SSIM, sheet)")
+    p.add_argument("film"); p.add_argument("--frames", type=int, default=30); p.add_argument("--at", help="600,6500,…")
+    p.add_argument("--bench", help="A:B: render frames A..B as video both ways and time them")
     p = sub.add_parser("state"); p.add_argument("film")
     p = sub.add_parser("wi"); p.add_argument("film"); p.add_argument("script"); p.add_argument("args", nargs=argparse.REMAINDER)
     p = sub.add_parser("camcheck"); p.add_argument("film"); p.add_argument("--shots"); p.add_argument("--json", action="store_true")
@@ -975,7 +995,7 @@ def main(argv=None) -> int:
                 "camboard": cmd_camboard, "follow": cmd_follow, "compare": cmd_compare, "strip": cmd_strip,
                 "sbs": cmd_sbs, "words": cmd_words, "sound-suggest": cmd_sound_suggest,
                 "acting": cmd_acting, "acting-learn": cmd_acting_learn,
-                "part": cmd_part, "master": cmd_master, "workflow": cmd_workflow}[a.cmd](a)
+                "part": cmd_part, "master": cmd_master, "workflow": cmd_workflow, "ffcompare": cmd_ffcompare}[a.cmd](a)
     except F.RmError as e:
         print(f"✗ {e.message}", file=sys.stderr)
         return e.exit

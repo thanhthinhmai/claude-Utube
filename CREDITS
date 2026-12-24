@@ -28,6 +28,15 @@ Python packages in each `*.dist-info/`, npm packages in `node_modules/*/`, Debia
   internal build and pins 4.x (specs/044, constitution VII). Bundled npm packages: remotion, @remotion/bundler,
   @remotion/renderer, @remotion/cli, @remotion/fonts, @remotion/google-fonts, with their dependencies in
   tools/remotion/node_modules/*/. Online renders are counted per month ($STUDIO_DATA/remotion/renders-YYYY-MM.json).
+- fframes and fframes_skia_renderer 1.5.0 (https://github.com/dmtrkovalenko/fframes), MIT License, Copyright (c)
+  Dmitriy Kovalenko: the fast render path of Remotion films (specs/082), pinned in tools/fframes/Cargo.toml and
+  unmodified; with their crates (usvgr, fontdb, ash, flate2, serde; MIT or Apache-2.0) and Skia (BSD-3-Clause,
+  prebuilt by rust-skia). Built from source on the owner's Windows machine (sh bin/studio fframes build); the
+  studio-ff.exe binary is not distributed. It links an FFmpeg 9.0.2 shared build (BtbN, GPL-3.0) the owner downloads;
+  not distributed either. Fonts for it: the kit's Google faces (Bricolage Grotesque, Fragment Mono, Kalam; SIL OFL 1.1; fetched by sh bin/studio fframes fonts) and copies
+  of the machine's DejaVu faces (Bitstream Vera / DejaVu license, which permits modified copies under another name)
+  renamed to Arial, Times New Roman and Courier New, kept only in the owner's local fframes folder so the fast path
+  draws the same fallback faces as Chrome.
 - What If animation skill (wi-skill), MIT License, Copyright (c) 2026 FreshStack: the Remotion build kit
   (tools/remotion/kit/, extended for the studio), the What If steps (tools/remotion/wi/) and its reference notes
   (tools/remotion/refs/*.md, copied unchanged, specs/048). Full text in

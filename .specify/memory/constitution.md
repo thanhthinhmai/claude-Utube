@@ -35,9 +35,9 @@ Các lệnh `/speckit-plan`, `/speckit-analyze` và `/speckit-converge` đều k
 
 ### VII. Ba bộ máy dựng hình, trộn theo shot cho phim nhân vật
 - Xưởng có **ba** bộ máy dựng hình chính thức:
-  - **Trang web dựng bằng code** (bộ máy đầu tiên, specs/019): giữ cho các phim và phong cách đang dùng nó. Bộ máy này có hai dạng, cùng là code React/HTML của xưởng dựng bằng Chrome trên GPU:
+  - **Trang web dựng bằng code** (bộ máy đầu tiên, specs/019): giữ cho các phim và phong cách đang dùng nó. Bộ máy này có hai dạng, cùng là code React/HTML của xưởng, vẽ trên GPU:
     - **Trang phim** (`engine: "page"`): trang HTML của thư viện và bộ dựng của phong cách.
-    - **Remotion** (`engine: "remotion"`, từ 2026-12-01, specs/044): bộ dựng chung ở `tools/remotion/kit/`, mỗi shot một component, sửa và dựng lại được từng shot theo khung.
+    - **Remotion** (`engine: "remotion"`, từ 2026-12-01, specs/044): bộ dựng chung ở `tools/remotion/kit/`, mỗi shot một component, sửa và dựng lại được từng shot theo khung. Video của phim Remotion được vẽ bằng Chrome, hoặc (từ 2026-12-24, specs/082) bằng **fframes** khi `film.json` ghi `"renderer": "fframes"`: cùng code React đó dựng thành SVG không cần trình duyệt, fframes vẽ trên GPU. Đây không phải bộ máy thứ tư (cùng code, cùng phim, cùng lệnh). fframes (MIT) dùng ở bản ghim, không sửa; bộ công cụ để build nó (Rust, Build Tools, LLVM, FFmpeg) do người dùng tự cài.
   - **Adobe After Effects** (từ 2026-11-23): dự án AE do script ExtendScript của xưởng sinh ra, dựng bằng hàng đợi render của chính AE (AE để mở giữa các lượt). Đây là hướng chính cho cận, biểu cảm, thoại và đồ hoạ chữ của phim hoạt hình nhân vật.
   - **Blender** (từ 2026-11-26, specs/038): bối cảnh 3D do script Python của xưởng sinh ra, dựng trên GPU. Dùng cho cảnh rộng có không gian, máy đi hay vòng quanh, đám đông, ánh sáng và bóng đổ.
 - Phim hoạt hình nhân vật (`engine: "ae"`) được trộn After Effects và Blender **theo từng shot**; mỗi shot ghi bộ máy của nó. Phim trang web (cả hai dạng) chỉ dùng một bộ máy, không trộn; phim Remotion **KHÔNG** có shot After Effects.
@@ -87,9 +87,10 @@ Các lệnh `/speckit-plan`, `/speckit-analyze` và `/speckit-converge` đều k
 - Hiến pháp này có hiệu lực cao hơn mọi hướng dẫn khác trong dự án.
 - Muốn sửa hiến pháp thì phải ghi lý do, được người dùng duyệt và tăng số phiên bản.
 
-**Version**: 4.1.0 | **Ratified**: 2026-11-05 | **Last Amended**: 2026-12-01
+**Version**: 4.2.0 | **Ratified**: 2026-11-05 | **Last Amended**: 2026-12-24
 
 ### Lịch sử sửa đổi
+- 4.2.0: Nguyên tắc VII: video phim Remotion được vẽ bằng Chrome hoặc bằng fframes (chọn theo phim trong `film.json`), vẫn ba bộ máy; fframes ghim bản, không sửa, bộ công cụ build do người dùng tự cài. Người dùng duyệt ngày 2026-12-24 (specs/082, sau bài đo coin-flip: 26 s so với 110 s).
 - 4.1.0: Nguyên tắc VII: Remotion là dạng thứ hai của bộ máy "trang web dựng bằng code" (vẫn ba bộ máy), phim Remotion không trộn AE; xưởng được đóng gói Remotion 4.x theo Remotion License (bản nội bộ), không mua hay giả lập giấy phép thay ai. Mục bản quyền cho phép phần mềm có giấy phép riêng được nêu tên trong hiến pháp. Người dùng chọn "cách A" ngày 2026-12-01 (specs/044).
 - 4.0.0: Đổi nguyên tắc VII thành "Ba bộ máy dựng hình, trộn theo shot cho phim nhân vật": thêm Blender (người dùng tự cài, dựng trên GPU); phim hoạt hình nhân vật trộn After Effects và Blender theo từng shot, một bản code nhân vật; mọi hình bằng code, không AI tạo ảnh; sửa chữ `aerender` thành hàng đợi render của AE. Người dùng chọn "Trộn theo cảnh" ngày 2026-11-26 (specs/038).
 - 3.0.0: Đổi nguyên tắc VII từ "Một bộ máy dựng hình" thành "Hai bộ máy dựng hình, mỗi phim một bộ": thêm Adobe After Effects làm bộ máy chính thức thứ hai (phần mềm thương mại của người dùng, xưởng không cài hay mua thay), mỗi phim dùng đúng một bộ máy.

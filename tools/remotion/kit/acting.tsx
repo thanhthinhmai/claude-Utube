@@ -20,7 +20,7 @@ export const withActing = (
   const shots = Object.fromEntries(
     Object.entries(ep.shots).map(([id, S]) => {
       const W: React.FC<ShotProps> = (p) => {
-        const v: ActingFrame = { d, shot: id, t: p.t, F: p.f, words: shotWords(d, id) };
+        const v: ActingFrame = { d, shot: id, t: p.t, F: p.f, words: shotWords(d, id), seq: { n: 0 } };
         setCur(v);
         return (
           <ActingContext.Provider value={v}>
