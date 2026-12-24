@@ -31,9 +31,13 @@ Python packages in each `*.dist-info/`, npm packages in `node_modules/*/`, Debia
 - fframes and fframes_skia_renderer 1.5.0 (https://github.com/dmtrkovalenko/fframes), MIT License, Copyright (c)
   Dmitriy Kovalenko: the fast render path of Remotion films (specs/082), pinned in tools/fframes/Cargo.toml and
   unmodified; with their crates (usvgr, fontdb, ash, flate2, serde; MIT or Apache-2.0) and Skia (BSD-3-Clause,
-  prebuilt by rust-skia). Built from source on the owner's Windows machine (sh bin/studio fframes build); the
-  studio-ff.exe binary is not distributed. It links an FFmpeg 9.0.2 shared build (BtbN, GPL-3.0) the owner downloads;
-  not distributed either. Fonts for it: the kit's Google faces (Bricolage Grotesque, Fragment Mono, Kalam; SIL OFL 1.1; fetched by sh bin/studio fframes fonts) and copies
+  prebuilt by rust-skia). The Windows desktop app ships studio-ff.exe built from it in the release pipeline
+  (specs/083), with the DLLs of the FFmpeg build ffmpeg-n9.0.2-39-g7adfbe40dc-win64-lgpl-shared-9.0 (BtbN,
+  https://github.com/BtbN/FFmpeg-Builds, LGPL-3.0, unmodified shared libraries that can be replaced; its LICENSE.txt
+  ships as LICENSE-ffmpeg.txt; source: https://github.com/FFmpeg/FFmpeg at that commit). Video is encoded with
+  NVENC through nv-codec-headers (MIT, https://github.com/FFmpeg/nv-codec-headers); no GPL part is shipped. An
+  owner may still build it by hand (sh bin/studio fframes build) against a GPL FFmpeg 9.0.2 build, kept on their
+  machine and not distributed. Fonts for it: the kit's Google faces (Bricolage Grotesque, Fragment Mono, Kalam; SIL OFL 1.1; fetched by sh bin/studio fframes fonts) and copies
   of the machine's DejaVu faces (Bitstream Vera / DejaVu license, which permits modified copies under another name)
   renamed to Arial, Times New Roman and Courier New, kept only in the owner's local fframes folder so the fast path
   draws the same fallback faces as Chrome.

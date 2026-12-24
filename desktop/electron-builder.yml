@@ -16,6 +16,7 @@ files:
   - releases.js
   - share.js
   - aebridge.js
+  - ffbundle.js
   - license-public-key.txt
   - "build-config.json"
   - "*.html"
@@ -32,6 +33,8 @@ win:
     - from: ../dist/core/linux
       to: core
       filter: ["*.tar.gz", "core-manifest.json"]
+    - from: ../dist/ff/win             # specs/083: studio-ff + LGPL FFmpeg; the app copies it to %LOCALAPPDATA%
+      to: ff
 nsis:
   oneClick: false
   perMachine: false

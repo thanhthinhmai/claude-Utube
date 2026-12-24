@@ -52,7 +52,7 @@ class FFConfigTest(unittest.TestCase):
         st, p = self.status()
         self.assertEqual(st["exit"], 4)
         self.assertFalse(st["usable"])
-        self.assertEqual(p["binary"]["fix"], "sh bin/studio fframes build")
+        self.assertIn("sh bin/studio fframes build", p["program"]["fix"])
         self.assertIn("avcodec-63.dll", p["ffmpeg"]["info"])
         self.assertEqual(p["fonts"]["fix"], "sh bin/studio fframes fonts")
         self.assertNotIn("gpu", p)                     # no probe before the parts are there
@@ -76,8 +76,8 @@ class FFConfigTest(unittest.TestCase):
         self.complete(src_hash="old")
         st, p = self.status()
         self.assertEqual(st["exit"], 4)
-        self.assertIn("older sources", p["binary"]["info"])
-        self.assertEqual(p["binary"]["fix"], "sh bin/studio fframes build")
+        self.assertIn("other sources", p["program"]["info"])
+        self.assertIn("sh bin/studio fframes build", p["program"]["fix"])
 
     def test_installs_nothing(self):
         self.status()
@@ -87,6 +87,64 @@ class FFConfigTest(unittest.TestCase):
         called = self.calls.read_text() if self.calls.is_file() else ""
         for t in ("winget", "apt", "cargo", "rustup"):
             self.assertNotIn(t, called)
+
+
+class ProgramOrderTest(FFConfigTest):
+    """specs/083 T015 (research R3): the owner's own program, then the app's bundle, then the hand build."""
+    def bundle(self, src_hash=None, version="0.4.0"):
+        d = self.win / "bundle" / version
+        d.mkdir(parents=True)
+        for f in ("studio-ff.exe", *ff.DLLS):
+            (d / f).write_bytes(b"b")
+        (d / "ff-manifest.json").write_text(json.dumps({"version": version, "src_hash": src_hash or ff.src_hash()}))
+        (self.win / "bundle.json").write_text(json.dumps({"version": version, "dir": str(d),
+                                                          "src_hash": src_hash or ff.src_hash()}))
+        return d
+
+    def fonts(self):
+        for f in FONTS:
+            (self.win / "fonts" / f).write_bytes(b"x")
+
+    def test_bundle_alone_passes(self):
+        self.fonts()
+        self.bundle()
+        st, p = self.status()
+        self.assertEqual(st["exit"], 0, p)
+        self.assertEqual(st["program"]["kind"], "bundled")
+        self.assertIn("bundled 0.4.0", p["program"]["info"])
+
+    def test_bundle_beats_hand_build_in_bin(self):
+        self.complete()
+        self.bundle()
+        st, _ = self.status()
+        self.assertEqual(st["program"]["kind"], "bundled")
+
+    def test_owner_bin_wins(self):
+        self.complete()
+        self.bundle()
+        own = self.tmp / "own"
+        own.mkdir()
+        for f in ("studio-ff.exe", *ff.DLLS):
+            (own / f).write_bytes(b"o")
+        c = json.loads(self.conf.read_text()); c["bin"] = str(own)
+        self.conf.write_text(json.dumps(c))
+        st, _ = self.status()
+        self.assertEqual(st["program"]["kind"], "hand-built")
+        self.assertEqual(st["program"]["exe"], str(own / "studio-ff.exe"))
+
+    def test_stale_bundle_falls_back_to_fresh_hand_build(self):
+        self.complete()
+        self.bundle(src_hash="old")
+        st, p = self.status()
+        self.assertEqual(st["exit"], 0)
+        self.assertEqual(st["program"]["exe"], str(self.win / "bin" / "studio-ff.exe"))
+
+    def test_stale_bundle_alone_fails(self):
+        self.fonts()
+        self.bundle(src_hash="old")
+        st, p = self.status()
+        self.assertEqual(st["exit"], 4)
+        self.assertIn("update the Windows app", p["program"]["fix"])
 
 
 class RenameFontTest(unittest.TestCase):

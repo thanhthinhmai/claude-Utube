@@ -25,6 +25,7 @@ import ff  # noqa: E402
 from ae import splice  # noqa: E402
 
 SVG = HERE / "svg"
+ENCODER = "nvenc"     # specs/083 R1: the LGPL FFmpeg of the app has NVENC, not libx264; one encoder for every part
 STAGES = {"svg": 0.0, "transfer": 0.0, "draw": 0.0, "sound": 0.0}     # seconds, summed for the render record
 _STATE = {"lock": None, "gpu": None, "bundles": {}}
 
@@ -155,7 +156,7 @@ def videos(doc: dict, jobs: list, key: str, comp: str = None, on_line=None) -> l
              for i, j in enumerate(jobs)]
     spec = {"width": W, "height": H, "fps": int(doc["timeline"].get("fps") or doc.get("fps") or 30),
             "frames": ff.to_win(svg), "fonts": ff.to_win(ff.fonts_dir()), "crf": int(jobs[0].get("crf") or 16),
-            "preset": "medium", "scale": scales.pop(), "total": max(c["to"] for c in clips) + 1, "clips": clips}
+            "preset": "medium", "encoder": ENCODER, "scale": scales.pop(), "total": max(c["to"] for c in clips) + 1, "clips": clips}
     try:
         ff.run_job(spec, jd / "job.json")
     except ff.FFError as e:

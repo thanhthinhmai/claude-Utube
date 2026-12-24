@@ -1,5 +1,8 @@
 {
-  "tag": {"name": "Jobs", "description": "Film, revision and learn jobs: order them, follow their steps, edit at review points, stop them."},
+  "tag": {
+    "name": "Jobs",
+    "description": "Film, revision and learn jobs: order them, follow their steps, edit at review points, stop them."
+  },
   "operations": {
     "GET /api/v1/jobs": {
       "summary": "List jobs",
@@ -8,7 +11,7 @@
     },
     "POST /api/v1/jobs": {
       "summary": "Order a film, revision or learn job",
-      "description": "Creates a job from `kind`: `film` (needs `style`, `idea`, `seconds`, or a `channel` whose profile fills them; optional `engine`, `reviews`, `topic`), a revision (`kind: film` with `revise_of` and a `note` of at least 3 characters), or `learn` (`source` `youtube` with `channel` and `rights_confirmed`, or `upload` with `uploads`). A film or revision uses one film credit and a learn job one learn credit (402 `quota_exceeded` when none are left, 409 `too_many_queued` past the open-job limit). With an API token the token must be allowed to spend (403 `spend_not_allowed`). An `Idempotency-Key` header makes a repeat with the same body return the first job (200, `Idempotent-Replayed: true`); the same key with a different body is refused with 409.",
+      "description": "Creates a job from `kind`: `film` (needs `style`, `idea`, `seconds`, or a `channel` whose profile fills them; optional `engine`, `reviews`, `topic`), a revision (`kind: film` with `revise_of` and a `note` of at least 3 characters), or `learn` (`source` `youtube` with `channel` and `rights_confirmed`, or `upload` with `uploads`). A film or revision uses one film credit and a learn job one learn credit (402 `quota_exceeded` when none are left, 409 `too_many_queued` past the open-job limit). With an API token the token must be allowed to spend (403 `spend_not_allowed`). An `Idempotency-Key` header makes a repeat with the same body return the first job (200, `Idempotent-Replayed: true`); the same key with a different body is refused with 409. For `engine: remotion`, optional `renderer` (`fframes` or `remotion`, specs/083) picks who draws the video; without it the machine's default is used (fframes when this computer can use it). 422 when `renderer` is sent for another engine.",
       "access": "member",
       "paid": true
     },
@@ -54,12 +57,12 @@
     },
     "GET /api/v1/jobs/{job_id}/steps": {
       "summary": "Get the steps and review points of a film job",
-      "description": "Answers the film's steps with their status, the review points that are on, what each point would redo, and edit locks. Carries an `ETag`; send it back in `If-None-Match` to get 304 when nothing changed. 404 when the job is not a film job or has no film folder yet.",
+      "description": "Answers the film's steps with their status, the review points that are on, what each point would redo, and edit locks. Carries an `ETag`; send it back in `If-None-Match` to get 304 when nothing changed. 404 when the job is not a film job or has no film folder yet. For a Remotion film, `renderer` gives the film's renderer, `last` (path, gpu, encoder, draw seconds of the last video), `fast_ready`, `fast_message` and `base` for `renderer-set` (specs/083).",
       "access": "member"
     },
     "POST /api/v1/jobs/{job_id}/actions": {
       "summary": "Queue an edit at a review point",
-      "description": "Queues one edit of a film job (`point`, `op`, `args`, optional `base` fingerprint), for example rewording a script paragraph, choosing a camera option or adding a note. Edits run one at a time and answer 202 with the action `id` and `status`. 422 for an op that does not belong to the point or bad args, 409 `finished` once the job has ended, 429 past 30 edits a minute.",
+      "description": "Queues one edit of a film job (`point`, `op`, `args`, optional `base` fingerprint), for example rewording a script paragraph, choosing a camera option or adding a note. Edits run one at a time and answer 202 with the action `id` and `status`. 422 for an op that does not belong to the point or bad args, 409 `finished` once the job has ended, 429 past 30 edits a minute. `renderer-set` (point `shots`, args `renderer`: `fframes` or `remotion`, specs/083) switches who draws a Remotion film's video; nothing is rendered and the next render draws the whole video again; refused when this computer cannot use fframes.",
       "access": "member"
     },
     "GET /api/v1/jobs/{job_id}/actions/{aid}": {

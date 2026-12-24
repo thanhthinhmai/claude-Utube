@@ -147,6 +147,28 @@ def _set_slug(film: Path, slug: str) -> None:
         p.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+def _new_renderer(a) -> dict:
+    """specs/083 FR-001/FR-004: --renderer wins; otherwise the machine default. Asking for the fast path on a machine
+    that cannot use it stops before the film is made (exit 4)."""
+    if a.renderer == "remotion":
+        return {"renderer": "remotion", "reason": "asked for", "gpu": None}
+    d = F.default_renderer()
+    if a.renderer == "fframes" and d["renderer"] != "fframes":
+        raise F.RmError("deps", f"the fast path is not usable here: {d['reason']}")
+    return d
+
+
+def _set_renderer(d: Path, r: dict) -> None:
+    p = d / "film.json"
+    doc = json.loads(p.read_text(encoding="utf-8"))
+    doc["renderer"] = r["renderer"]
+    p.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
+    if r["renderer"] == "fframes":
+        say(f"renderer: fframes (gpu {r.get('gpu') or '?'})")
+    else:
+        say(f"renderer: remotion ({r.get('reason') or 'default'})")
+
+
 def cmd_new(a) -> int:
     if not F.SLUG.fullmatch(a.film):
         raise F.RmError("bad", f"bad film name: {a.film!r}")
@@ -155,11 +177,13 @@ def cmd_new(a) -> int:
         raise F.RmError("bad", f"{d} already has a film.json")
     if (d / "episode").exists():
         raise F.RmError("bad", f"{d}/episode already exists")
+    rnd = _new_renderer(a)                              # specs/083: decided before anything is written
     if a.template:                                      # specs/052: a film opened from a template in my-styles/
         if a.source or a.whatif:
             raise F.RmError("bad", "--template takes the method of the template: not with --from or --whatif")
         TPL.new_from(a.film, a.template)
         _board_on(d)
+        _set_renderer(d, rnd)
         say(f"✓ new Remotion film {a.film} from template {a.template} (starter shots, the template's parts, look and settings). "
             f"Next: sh bin/studio remotion build {a.film}")
         return 0
@@ -174,6 +198,7 @@ def cmd_new(a) -> int:
             doc["method"] = "whatif"
             (d / "film.json").write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
         _board_on(d)
+        _set_renderer(d, rnd)
         say(f"✓ new Remotion film {a.film} (2 shots{', What If' if a.whatif else ''}). Next: sh bin/studio remotion build {a.film}")
         return 0
     src = Path(a.source).expanduser().resolve()                      # research R12: an episode of an old What If studio
@@ -185,11 +210,37 @@ def cmd_new(a) -> int:
     shutil.copytree(src / "public" / slug, d / "public", dirs_exist_ok=True, symlinks=False) if (src / "public" / slug).is_dir() else (d / "public").mkdir(exist_ok=True)
     fps = json.loads((ep / "timeline.json").read_text())["fps"]
     (d / "film.json").write_text(json.dumps({"engine": "remotion", "slug": slug, "fps": fps}, indent=1) + "\n")
+    _set_renderer(d, rnd)
     old = src / "out" / slug / f"{slug}-raw.mp4"
     if old.is_file():
         (d / "out").mkdir(exist_ok=True)
         shutil.copy2(old, d / "out" / old.name)               # a copy: the delivered final stays untouched (FR-013)
     say(f"✓ {a.film} made from {ep} (the old folder is kept). Next: sh bin/studio remotion build {a.film}")
+    return 0
+
+
+def cmd_renderer(a) -> int:
+    """specs/083 contracts/cli.md: show or switch who draws the film's video."""
+    d = F.ROOT / "films" / a.film
+    doc = F.load(d)
+    if a.value:
+        r = F.set_renderer(d, a.value)
+        if r["redraw"]:
+            say(f"✓ {a.film}: renderer {r['was']} → {r['renderer']}. The next render draws the whole video again.")
+        else:
+            say(f"✓ {a.film}: renderer is already {r['renderer']}")
+        return 0
+    last = F.last_draw(doc)
+    say(f"renderer: {F.renderer(doc)}")
+    if last:
+        bits = [f"path {last['path']}", f"gpu {last.get('gpu') or '?'}"]
+        if last.get("encoder"):
+            bits.append(f"encoder {last['encoder']}")
+        if last.get("draw_s"):
+            bits.append(f"{last['draw_s']} s")
+        say("last video: " + " · ".join(bits))
+    else:
+        say("last video: none yet")
     return 0
 
 
@@ -926,6 +977,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("new"); p.add_argument("film"); p.add_argument("--from", dest="source"); p.add_argument("--slug")
     p.add_argument("--whatif", action="store_true", help="film.json method whatif: the 8-step flow with the self-check gate")
     p.add_argument("--template", help="specs/052: open the film from a template saved in my-styles/<name>/")
+    p.add_argument("--renderer", choices=("fframes", "remotion"), help="specs/083: who draws the video (default: fframes when this machine can)")
     p = sub.add_parser("template"); p.add_argument("action", choices=("save", "list"))
     p.add_argument("film", nargs="?"); p.add_argument("name", nargs="?"); p.add_argument("--force", action="store_true")
     p = sub.add_parser("selfcheck"); p.add_argument("film"); p.add_argument("--init", action="store_true")
@@ -933,6 +985,8 @@ def main(argv=None) -> int:
     p.add_argument("--pass", dest="pass_", metavar="S1,S2|C03|all"); p.add_argument("--json", action="store_true")
     p.add_argument("--chapter", help="a long episode: only this chapter's shots (C03)")
     p = sub.add_parser("holds"); p.add_argument("film")
+    p = sub.add_parser("renderer", help="specs/083: show or switch who draws the video")
+    p.add_argument("film"); p.add_argument("value", nargs="?", choices=("fframes", "remotion"))
     p = sub.add_parser("status"); p.add_argument("film", nargs="?")
     p = sub.add_parser("build"); p.add_argument("film"); p.add_argument("--shots"); p.add_argument("--scale", type=float, default=0.25)
     p.add_argument("--cpu", action="store_true", help="stills on the CPU (quick looks; not for the film)")
@@ -989,7 +1043,7 @@ def main(argv=None) -> int:
         from filmcheck import cli as fc
         return fc.main([{"camera": "rmcam", "animatic": "rmanim", "actions": "rmact"}[a.cmd]] + list(a.args))
     try:
-        return {"new": cmd_new, "status": cmd_status, "build": cmd_build, "render": cmd_render, "fix": cmd_fix,
+        return {"new": cmd_new, "renderer": cmd_renderer, "status": cmd_status, "build": cmd_build, "render": cmd_render, "fix": cmd_fix,
                 "uses": cmd_uses, "wi": cmd_wi, "frames": cmd_frames, "selfcheck": cmd_selfcheck,
                 "holds": cmd_holds, "state": cmd_state, "template": cmd_template, "camcheck": cmd_camcheck,
                 "camboard": cmd_camboard, "follow": cmd_follow, "compare": cmd_compare, "strip": cmd_strip,

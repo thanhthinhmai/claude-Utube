@@ -452,6 +452,38 @@ def video_block(d: Path, pending: bool = False):
     return out
 
 
+def renderer_block(d: Path):
+    """specs/083 FR-010/FR-011: who draws a Remotion film's video, who drew the last one, and whether the fast path
+    can be picked on this machine (the cached check: never waits for the GPU probe)."""
+    try:
+        fj = json.loads((d / "film.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if fj.get("engine") != "remotion":
+        return None
+    import sys
+    tools = Path(__file__).resolve().parents[2]
+    for p in (str(tools / "remotion"), str(tools / "fframes")):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    from filmcheck import edit
+    out = {"renderer": fj.get("renderer") or "remotion", "last": None, "fast_ready": False, "fast_message": None,
+           "base": edit._renderer_base(d)}
+    try:
+        import film as rmfilm
+        out["last"] = rmfilm.last_draw({"dir": d}) or None
+    except Exception:                             # noqa: BLE001
+        pass
+    try:
+        import ff
+        pk = ff.peek() if ff.available() else ff.default()
+        out["fast_ready"] = bool(pk and pk["renderer"] == "fframes")
+        out["fast_message"] = None if out["fast_ready"] else ((pk or {}).get("reason") or "not checked yet: sh bin/studio fframes status")
+    except Exception as e:                        # noqa: BLE001
+        out["fast_message"] = str(e)[:200]
+    return out
+
+
 def sound_block(d: Path, scope: str = "all"):
     """The Sound panel of an AE film (specs/037 contracts/api.md); None for a page film. Shots with their sounds (each with
     its name, credit and up to 7 other choices), silences, the sound switch, notes and the bases the edits send."""
@@ -570,7 +602,7 @@ def view(j: dict) -> dict:
             "board": board_block(d, "board" in pending), "workflow": workflow_block(d, pending),
             "design": design_block(d, "design" in pending), "video": video_block(d, "video" in pending),
             "rmcamera": rmcamera_block(d, "camera" in pending), "rmanimatic": rmanimatic_block(d, "animatic" in pending),
-            "rmactions": rmactions_block(d, "actions" in pending)}
+            "rmactions": rmactions_block(d, "actions" in pending), "renderer": renderer_block(d)}
 
 
 def etag(v: dict) -> str:

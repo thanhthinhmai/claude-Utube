@@ -12,6 +12,7 @@ Chi tiết của specs/015–018. Luật chung ở `CLAUDE.md` gốc.
 - Bộ cài chứa sẵn phần lõi: Windows là bản Linux `ClaudeUtube` (`deploy/core.Dockerfile`, `desktop/core-build/build-linux.sh`, cài bằng `wsl --import`); macOS là thư mục có Python, Node, FFmpeg riêng (`build-mac.sh`, giải nén vào `~/Library/Application Support/ClaudeUtube-core/<bản>`). Màn hình thiết lập cài phần lõi rồi tải mô hình (`fetch.sh voice`, `sh bin/studio app models`).
 - Phát hành: gắn tag `desktop-vX.Y.Z` (hoặc bấm chạy tay `desktop-release`) → GitHub Release riêng tư có `.exe`, `.dmg`, `SHA256SUMS`. Mỗi lần chạy tốn khoảng 1 giờ phút chạy, phần lớn là macOS (tính gấp 10). Hướng dẫn cài cho người dùng: `desktop/INSTALL.md`.
 - Phần lõi đóng gói có tệp `.core-version` (bỏ qua kiểm git của thư viện) và, trên macOS, `env.sh` (PATH tới Node, FFmpeg đi kèm). Thêm gói Python hay npm thì `desktop/core-build/credits-check.py` báo phải ghi vào `CREDITS`.
+- Đường dựng nhanh (specs/083): bộ cài Windows có `resources/ff` (studio-ff + FFmpeg LGPL, từ job `fframes-win`); `main.js → installFastPath()` gọi `ffbundle.install` mỗi lần khởi động phần lõi: chép sang `%LOCALAPPDATA%\claude-utube\ff\bundle\<bản>\`, kiểm SHA-256, ghi `bundle.json` sau cùng, dọn bản cũ (thư mục đang chạy thì Windows không cho xoá; khoá mới hơn 6 giờ thì giữ). Test: `desktop/test/ffbundle.test.js`.
 - Sandbox Bash của agent bật khi có `bwrap` và `socat` (bản Linux của app có sẵn) hoặc trên macOS (`STUDIO_AGENT_SANDBOX=1`).
 
 ### License và tự cập nhật (specs/017)

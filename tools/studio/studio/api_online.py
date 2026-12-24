@@ -140,7 +140,28 @@ def get_me(request: Request):
     from ae import aequeue                     # specs/032: can this studio build After Effects films right now?
     st = aequeue.bridge_status()
     return {**accounts.public(a), "quota": quotas.summary(a),
-            "limits": limits(), "ae": {"ready": st["ready"], "message": None if st["ready"] else st["message"]}}
+            "limits": limits(), "ae": {"ready": st["ready"], "message": None if st["ready"] else st["message"]},
+            "fframes": fframes_state()}
+
+
+def fframes_state() -> dict:
+    """specs/083 FR-009: can new Remotion films use the fast path here? (cached check, a few ms)."""
+    import threading
+    try:
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "fframes"))
+        import ff
+        if os.environ.get("STUDIO_MODE") == "online" and os.environ.get("RUNNER") != "local" or not ff.available():
+            d = ff.default()                           # no probe on a team server or off Windows
+        else:
+            d = ff.peek()
+            if not d or not d["fresh"]:                # the GPU probe takes seconds: refresh in the background
+                threading.Thread(target=ff.default, kwargs={"cache": False}, daemon=True).start()
+            if not d:
+                return {"ready": False, "gpu": None, "message": "checking the fast path… (reload in a few seconds)"}
+    except Exception as e:                             # noqa: BLE001
+        d = {"renderer": "remotion", "reason": str(e), "gpu": None}
+    ok = d["renderer"] == "fframes"
+    return {"ready": ok, "gpu": d.get("gpu"), "message": None if ok else d.get("reason")}
 
 
 def limits() -> dict:
@@ -178,6 +199,7 @@ class JobIn(BaseModel):
     workflow: Optional[Literal["full"]] = None    # specs/076 T041: a Remotion film made step by step on the app (workflow v2)
     language: Optional[str] = Field(default=None, pattern=r"^[a-z]{2}(-[A-Za-z]{2})?$")
     reviewer: bool = False                        # specs/077: the reviewer agent reviews the steps for the owner
+    renderer: Optional[Literal["fframes", "remotion"]] = None     # specs/083: who draws a Remotion film's video
     revise_of: Optional[str] = Field(default=None, max_length=60)
     note: Optional[str] = Field(default=None, max_length=2000)
     # learn
@@ -293,6 +315,10 @@ def make_job(body: JobIn, a) -> dict:
         if body.engine != "remotion":
             raise StudioError("invalid", "quy trình đầy đủ chỉ dành cho phim Remotion", 422)
         inp["workflow"] = "full"
+    if body.renderer:                                  # specs/083 FR-004: the owner's choice wins over the default
+        if body.engine != "remotion":
+            raise StudioError("invalid", "chỉ phim Remotion mới chọn bộ dựng", 422)
+        inp["renderer"] = body.renderer
     if body.language:
         inp["language"] = body.language
     if body.reviewer:

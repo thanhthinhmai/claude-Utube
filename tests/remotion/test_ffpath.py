@@ -119,6 +119,20 @@ class FFPathTest(unittest.TestCase):
         self.assertFalse((self.win / "lock").exists())
         self.assertEqual(list((self.win / "jobs").rglob("*.svg.gz")), [])
         self.assertEqual(F.renderer(self.doc()), "fframes")
+        self.assertEqual(rec["encoder"], "nvenc")                       # specs/083 R1
+
+    # specs/083 T004: a fast-path video of the old encoder (082: no "encoder" = x264) is drawn again in full
+    def test_b2_encoder_in_job_and_record(self):
+        self.set_renderer("fframes")
+        fixer.render(self.doc(), log=self.say)
+        runs = [json.loads(x) for x in self.log.read_text().splitlines() if x.strip()]
+        self.assertTrue(runs and all(r["encoder"] == "nvenc" for r in runs))
+        mode, _, why = fixer.reuse_plan(self.doc())
+        self.assertNotEqual(why, "drawn by the other encoder")
+        p = self.d / "out" / "build.json"
+        rec = json.loads(p.read_text()); rec.pop("encoder")
+        p.write_text(json.dumps(rec))
+        self.assertEqual(fixer.reuse_plan(self.doc()), ("all", [], "drawn by the other encoder"))
 
     def test_b_bad_renderer(self):
         self.set_renderer("chrome")

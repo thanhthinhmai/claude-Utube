@@ -62,3 +62,15 @@ Suites (T029): `tests/remotion/run.sh` 315 OK · `tests/run.sh` 87/87 · `tests/
 - `sh bin/studio fframes status` · `sh bin/studio remotion render coin-flip-ff --fresh` (≈ 22 min).
 - Tests: `python3 -m unittest discover -s tests/remotion -t tests/remotion -p "test_ff*.py"`, then `sh tests/remotion/run.sh`.
 - Comparison files: `/tmp/claude-1000/s/335970951290/scratchpad/cmp/` (ssim.json, rm/, rm1/, ff/, cuts.png).
+
+## Roadmap step 2: trial on other delivered films (2026-12-24, after merge #106)
+Test copies `films/firefly-path-ff`, `films/ifn-full-ff` (`"renderer": "fframes"`, method/workflow/board removed, Script point only). No credit spent.
+
+| Film | Kit parts | Draw | Remotion | Picture (SSIM min / median) |
+|---|---|---|---|---|
+| firefly-path, 60 s, 1 800 frames | cam | 68 s | 332 s (its draft log) → 4.9× | 0.982 / 0.989 (13 shots) |
+| ifn-full, 16 min, 28 475 frames, 351 shots | cam, follow, walk, long episode | 815 s (svg 124 · transfer 31 · draw 645 · sound 56) | bench 9000–9299: 29.1 s vs 8.1 s → 3.6× | 0.984 / 0.991 (30 frames) |
+
+- ifn-full master: −14.4 LUFS, −1.36 dBTP, loudness OK, report-long written.
+- No unsupported element in either film.
+- firefly-path takes its sound from `sound mix` (out/mix.wav), not from `render`: the copy had no out/, so `wi master` failed on a silent track (loudnorm −inf). Same on the Remotion path; not a fast-path fault. Muxed the original mix by hand for the trial file.

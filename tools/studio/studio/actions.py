@@ -13,7 +13,7 @@ from . import jobs, store
 from .store import StudioError
 
 OPS = {"script": ("script-para",), "cast": ("cast-approve", "cast-voice", "cast-save", "cast-note-add", "cast-note-edit", "cast-note-delete", "cast-view-toggle"), "camera": ("camera-choose", "camera-note-add", "camera-note-remove", "rmcam-approve", "rmcam-note-add", "rmcam-note-remove"), "board": ("board-note-add", "board-note-remove", "board-part-approve"), "design": ("design-approve", "design-note-add", "design-note-remove"), "video": ("video-approve", "video-note-add", "video-note-remove"), "actions": ("rmact-approve", "rmact-note-add", "rmact-note-remove"), "animatic": ("animatic-fit-accept", "animatic-fit-skip", "animatic-fit-undo", "animatic-draft", "animatic-note-add", "animatic-note-delete", "motion-waive", "motion-unwaive", "rmanim-note-add", "rmanim-note-remove"), "voice": ("voice-say", "voice-remake", "voice-tone", "voice-set", "voice-speaker"),
-       "shots": ("shot", "shots-check", "except", "accept-style"), "mix": ("mix", "cue-set", "cue-rm", "cue-add", "shot-set", "sound-note-add", "sound-note-delete"), "publish": ("publish",)}
+       "shots": ("shot", "shots-check", "except", "accept-style", "renderer-set"), "mix": ("mix", "cue-set", "cue-rm", "cue-add", "shot-set", "sound-note-add", "sound-note-delete"), "publish": ("publish",)}
 STATUS = ("queued", "running", "done", "failed", "invalid", "conflict", "busy")
 BY_CODE = {0: "done", 1: "done", 2: "invalid", 4: "conflict", 5: "busy"}
 PER_MINUTE = 30

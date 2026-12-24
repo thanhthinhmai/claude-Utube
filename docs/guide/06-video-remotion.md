@@ -164,29 +164,42 @@ Agent **không bao giờ** tiêu credit ElevenLabs, miễn luật qc, trả lờ
 - Mỗi bước, autopilot quyết tối đa 3 lần kể từ lần duyệt gần nhất. Quá 3 lần thì bước đó chờ bạn.
 - Autopilot không trả lời câu hỏi của Claude (credit ElevenLabs), không miễn luật qc và không thay phim trên app.
 
-## Dựng nhanh bằng fframes (specs/082)
+## Dựng nhanh bằng fframes (specs/082, 083)
 
-Trên máy Windows có GPU NVIDIA, xưởng vẽ được video của phim Remotion mà không cần Chrome, nhanh khoảng 4 lần (phim 16 phút: khoảng 22 phút thay vì khoảng 1 giờ). Kịch bản, shot và kit giữ nguyên; chỉ bộ vẽ đổi.
+Trên máy Windows có GPU NVIDIA, xưởng vẽ video của phim Remotion mà không cần Chrome, nhanh khoảng 4–5 lần (phim 16 phút: khoảng 15 phút thay vì khoảng 1 giờ). Kịch bản, shot và kit giữ nguyên; chỉ bộ vẽ đổi.
 
-Cài một lần (xưởng không tự cài gì):
-1. Trên Windows: Rust (`winget install Rustlang.Rustup`), Visual Studio 2022 Build Tools (C++), LLVM (`winget install LLVM.LLVM`), và bản FFmpeg 9.0.2 shared của BtbN (giải nén vào một thư mục).
-2. Trong xưởng:
-   ```
-   sh bin/studio fframes config --ffmpeg 'C:\đường\dẫn\ffmpeg-n9.0.2-…-shared-9.0'
-   sh bin/studio fframes build
-   sh bin/studio fframes fonts
-   sh bin/studio fframes status
-   ```
-   `status` in từng phần; dòng cuối "the fast path is usable" là xong.
+**Mặc định cho phim mới (specs/083).** Phim Remotion mới (`remotion new`, cả `--whatif`, `--template`, và New film → Remotion trên app) tự dùng fframes khi máy dùng được, không thì dùng Remotion và in một dòng lý do:
+```
+renderer: fframes (gpu NVIDIA GeForce RTX 5060)
+renderer: remotion (program: studio-ff.exe missing → install the Windows app …)
+```
+Phim cũ không đổi. Chọn khác khi tạo: `remotion new <phim> --renderer remotion` (hoặc ô "Who draws the video" trên form New film).
 
-Bật cho một phim: thêm `"renderer": "fframes"` vào `films/<phim>/film.json`, rồi `remotion render`, `fix`, `part`, `master` như thường. Lần đầu sau khi đổi, cả phim được vẽ lại. Muốn quay về Remotion thì bỏ dòng đó.
+**Xem và đổi bộ dựng của một phim:**
+```
+sh bin/studio remotion renderer <phim>              # bộ dựng của phim, ai vẽ video gần nhất (GPU, bộ mã hoá, thời gian)
+sh bin/studio remotion renderer <phim> remotion     # đổi; lần dựng sau vẽ lại cả video
+```
+Trên app: dòng "Renderer" ở bảng Video của trang việc, nút "Switch to …" (không dựng gì ngay).
+
+**Cài đặt.** App desktop Windows mang sẵn studio-ff và FFmpeg giấy phép LGPL (mã hoá bằng NVENC của GPU NVIDIA): không cần cài gì thêm. Kiểm: `sh bin/studio fframes status` (dòng `program: bundled <bản>`, dòng cuối "new Remotion films use it").
+
+Tự build (không bắt buộc, cho người phát triển): Rust (`winget install Rustlang.Rustup`), Visual Studio 2022 Build Tools (C++), LLVM (`winget install LLVM.LLVM`), FFmpeg 9.0.2 shared của BtbN, rồi
+```
+sh bin/studio fframes config --ffmpeg 'C:\đường\dẫn\ffmpeg-n9.0.2-…-shared-9.0'
+sh bin/studio fframes build
+sh bin/studio fframes fonts
+sh bin/studio fframes status
+```
+Bản tự build ưu tiên hơn bản kèm app khi nó build từ cùng nguồn; muốn chỉ định hẳn một tệp: `fframes config --bin '<studio-ff.exe>'`.
 
 Kiểm hình giống Remotion: `sh bin/studio remotion ffcompare <phim>` vẽ 30 khung cả hai cách, in SSIM từng khung và ghi `out/ffcompare/sheet.jpg` (trái Remotion, phải fframes).
 
 Lưu ý:
-- Ảnh tĩnh, Board, Design vẫn vẽ bằng Remotion. Máy không phải Windows thì phim tự dựng bằng Remotion.
+- Ảnh tĩnh, Board, Design vẫn vẽ bằng Remotion. Máy không phải Windows, hay xưởng nhóm (máy chủ), thì phim dựng bằng Remotion.
 - Một shot có thứ fframes không vẽ được (`<img>`, chữ HTML) thì việc dừng và nêu tên shot.
 - `fix` trên đường nhanh vẽ lại cả phần (khoảng 10 giây phim) chứa shot sửa.
+- Video dựng bằng bộ mã hoá cũ (x264, trước specs/083) được vẽ lại cả phim một lần.
 
 ## Đọc tiếp
 

@@ -284,9 +284,10 @@ def film_prompt(inp: dict) -> str:
     ae = AE_PICTURE.format(st=STUDIO, film=inp["film"], job=os.environ.get("STUDIO_JOB", "")) if inp.get("engine") == "ae" else ""
     if inp.get("engine") == "remotion":
         ae = RM_PICTURE.format(st=STUDIO, film=inp["film"], job=os.environ.get("STUDIO_JOB", ""))
-        new = (f"`sh {STUDIO}/bin/studio remotion new {inp['film']} --template {inp['style']}` when "
+        rn = f" --renderer {inp['renderer']}" if inp.get("renderer") in ("fframes", "remotion") else ""   # specs/083
+        new = (f"`sh {STUDIO}/bin/studio remotion new {inp['film']} --template {inp['style']}{rn}` when "
                f"`sh {STUDIO}/bin/studio remotion template list` lists `{inp['style']}` (its drawings, look and voice "
-               f"come with it), otherwise `sh {STUDIO}/bin/studio remotion new {inp['film']}`")
+               f"come with it), otherwise `sh {STUDIO}/bin/studio remotion new {inp['film']}{rn}`")
         if inp.get("workflow") == "full":
             ae += RM_WORKFLOW.format(st=STUDIO, film=inp["film"], new=new)
         else:

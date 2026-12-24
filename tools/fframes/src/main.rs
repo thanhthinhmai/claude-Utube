@@ -1,6 +1,9 @@
 //! studio-ff: draws the SVG frames of a Remotion film on the GPU with fframes (specs/082, contracts/ffjob.md).
 //!   studio-ff probe              → {"gpu", "type", "vulkan"}; exit 3 when no GPU
+//!   studio-ff encoders           → {"nvenc", "x264", "openh264"}: what the loaded FFmpeg has (no GPU needed)
 //!   studio-ff run <job.json>     → one H.264 clip per clip of the job (or one PNG still)
+//! The video encoder is NVENC by default (specs/083 research R1: the LGPL FFmpeg the app ships has no libx264);
+//! "encoder": "x264" is for a hand build linked to a GPL FFmpeg (spec 082).
 //! Frame n is read from <frames>\f<n:06>.svg.gz. JSON lines on stdout, logs on stderr.
 use ash::vk;
 use fframes::{AudioMap, DynamicMediaProvider, EncoderOptions, FFramesContext, Frame, RawFontData, RenderOptions, Svgr, Video};
@@ -20,6 +23,8 @@ struct Job {
     width: usize, height: usize, fps: usize, frames: String, fonts: String,
     #[serde(default = "crf")] crf: u32,
     #[serde(default = "preset")] preset: String,
+    #[serde(default = "nvenc")] encoder: String,
+    #[serde(default = "cq")] cq: u32,
     #[serde(default = "one")] scale: f64,
     #[serde(default)] total: usize,
     #[serde(default)] clips: Vec<Clip>,
@@ -27,6 +32,28 @@ struct Job {
 }
 fn crf() -> u32 { 16 }
 fn preset() -> String { "medium".into() }
+fn nvenc() -> String { "nvenc".into() }
+fn cq() -> u32 { 19 }
+
+/// Whether this FFmpeg has the encoder (compiled in; the GPU itself is checked when it opens).
+fn has_encoder(name: &str) -> bool {
+    let c = std::ffi::CString::new(name).unwrap();
+    !unsafe { fframes::ffmpeg_sys_fframes::avcodec_find_encoder_by_name(c.as_ptr()) }.is_null()
+}
+
+/// The libav encoder and its options for the job (research R1). Every part of a film gets the same options, so
+/// `splice.py` copies a fixed part without re-encoding.
+fn encoder_of(job: &Job) -> Result<(&'static str, Vec<(String, String)>), String> {
+    match job.encoder.as_str() {
+        "nvenc" => Ok(("h264_nvenc", vec![
+            ("preset".into(), "p5".into()), ("tune".into(), "hq".into()), ("rc".into(), "vbr".into()),
+            ("cq".into(), job.cq.to_string()), ("b".into(), "0".into()), ("profile".into(), "high".into()),
+            ("bf".into(), "2".into()), ("spatial-aq".into(), "1".into()), ("g".into(), (job.fps * 2).to_string()),
+        ])),
+        "x264" => Ok(("libx264", vec![("crf".into(), job.crf.to_string()), ("preset".into(), job.preset.clone())])),
+        e => Err(format!("unknown encoder \"{e}\" (nvenc or x264)")),
+    }
+}
 fn one() -> f64 { 1.0 }
 
 fn say(v: serde_json::Value) { println!("{v}"); }
@@ -123,8 +150,11 @@ fn run_sized<const W: usize, const H: usize, const FPS: usize>(job: &Job, gpu: &
     let total = job.total.max(job.clips.iter().map(|c| c.to + 1).max().unwrap_or(0))
         .max(job.still.as_ref().map(|s| s.frame + 1).unwrap_or(0));
     let video = Frames::<W, H, FPS> { dir: &dir, total };
-    let params = [("crf", job.crf.to_string()), ("preset", job.preset.clone())];
-    let params: Vec<(&str, &str)> = params.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let (enc, params) = encoder_of(job).map_err(|e| (e, None))?;
+    if job.still.is_none() && !has_encoder(enc) {
+        return Err((format!("this FFmpeg has no {enc} encoder"), None));
+    }
+    let params: Vec<(&str, &str)> = params.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let tmp = std::env::temp_dir().join("studio-ff");
     let mut opts = RenderOptions {
         media: Some(&media),
@@ -134,7 +164,7 @@ fn run_sized<const W: usize, const H: usize, const FPS: usize>(job: &Job, gpu: &
         tmp_files_directory: Some(&tmp),
         scale_resolution: job.scale,
         video_encoder_options: EncoderOptions {
-            preferred_encoder: Some("libx264"),
+            preferred_encoder: Some(enc),
             color_matrix: fframes::pix_fmt::YuvMatrix::Bt709,
             codec_params: Some(&params),
             ..Default::default()
@@ -201,12 +231,16 @@ fn main() -> ExitCode {
     match args.get(1).map(String::as_str) {
         Some("probe") => match probe() {
             Ok((name, kind, v)) => {
-                say(json!({"gpu": name, "type": kind, "vulkan": v}));
+                say(json!({"gpu": name, "type": kind, "vulkan": v, "nvenc": has_encoder("h264_nvenc"), "x264": has_encoder("libx264")}));
                 if is_gpu(&kind) { ExitCode::SUCCESS } else { ExitCode::from(3) }
             }
             Err(e) => fail(e, None, 3),
         },
+        Some("encoders") => {        // no GPU needed: what the FFmpeg next to the program can encode (CI licence check)
+            say(json!({"nvenc": has_encoder("h264_nvenc"), "x264": has_encoder("libx264"), "openh264": has_encoder("libopenh264")}));
+            ExitCode::SUCCESS
+        }
         Some("run") if args.len() > 2 => run(&args[2]),
-        _ => { eprintln!("usage: studio-ff probe | studio-ff run <job.json>"); ExitCode::from(2) }
+        _ => { eprintln!("usage: studio-ff probe | studio-ff encoders | studio-ff run <job.json>"); ExitCode::from(2) }
     }
 }
