@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # specs/083 T012 (research R2, R4): build studio-ff for the Windows app on a Windows runner (Git Bash), with the LGPL
 # FFmpeg pinned in bundle.lock, into dist/ff/win/: studio-ff.exe, the FFmpeg DLLs, the licences, ff-manifest.json.
-# Needs on the runner: Rust (cargo), LLVM (libclang), python, curl, unzip. VERSION = the app version.
+# Needs on the runner: Rust (cargo), LLVM (libclang), python, curl. VERSION = the app version.
 #   VERSION=0.4.0 bash tools/fframes/ci-build.sh
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -19,7 +19,7 @@ ZIP="$WORK/$NAME.zip"
 [ -f "$ZIP" ] || curl -fsSL -o "$ZIP" "$URL"
 GOT="$(sha256sum "$ZIP" | cut -c1-64)"
 [ "$GOT" = "$SHA" ] || { echo "FFmpeg download: sha256 $GOT, bundle.lock says $SHA" >&2; exit 1; }
-[ -d "$WORK/$NAME" ] || unzip -q -o "$ZIP" -d "$WORK"
+[ -d "$WORK/$NAME" ] || "$PY" -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$ZIP" "$WORK"   # Git Bash has no unzip
 FF="$WORK/$NAME"
 
 win() { cygpath -w "$1"; }
