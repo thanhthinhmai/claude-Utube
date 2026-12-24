@@ -42,3 +42,24 @@ class CreditsCheck(unittest.TestCase):
     def test_real_credits_names_every_part(self):
         text = (REPO / "CREDITS").read_text()
         self.assertEqual(cc.check(self.root, None, text)["named"], [])
+
+
+class FastPathBundle(unittest.TestCase):
+    """specs/083 T016: the Windows app's studio-ff bundle ships no GPL part and is named in CREDITS."""
+    def manifest(self, **kw):
+        m = Path(tempfile.mkdtemp(prefix="ffm.")) / "ff-manifest.json"
+        lock = json.loads((REPO / "tools" / "fframes" / "bundle.lock").read_text())
+        m.write_text(json.dumps({"ffmpeg": lock["name"], "files": {"studio-ff.exe": "a", "avcodec-63.dll": "b"},
+                                 "licences": {"studio-ff.exe": "MIT", "avcodec-63.dll": "LGPL-3.0-or-later"}, **kw}))
+        return m
+
+    def test_real_credits_pass(self):
+        self.assertEqual(cc.ff_bundle(self.manifest(), (REPO / "CREDITS").read_text()), [])
+
+    def test_gpl_and_unnamed_fail(self):
+        text = (REPO / "CREDITS").read_text()
+        bad = cc.ff_bundle(self.manifest(licences={"studio-ff.exe": "MIT", "avcodec-63.dll": "GPL-3.0"}), text)
+        self.assertTrue(any("GPL-3.0 may not be shipped" in b for b in bad))
+        bad = cc.ff_bundle(self.manifest(licences={"studio-ff.exe": "MIT"}), text)
+        self.assertIn("avcodec-63.dll: no licence named", bad)
+        self.assertTrue(cc.ff_bundle(self.manifest(), "- nothing\n"))

@@ -5,7 +5,7 @@ on:
   push:
     tags: ["desktop-v*"]
     branches: ["[0-9][0-9][0-9]-desktop-installers"]
-    paths: ["deploy/core.Dockerfile", "desktop/core-build/**", "bin/studio", ".github/workflows/desktop-release.yml"]
+    paths: ["deploy/core.Dockerfile", "desktop/core-build/**", "bin/studio", "tools/fframes/**", ".github/workflows/desktop-release.yml"]
   workflow_dispatch:
     inputs:
       version:
@@ -41,6 +41,39 @@ jobs:
           path: dist/core/linux
           enableCrossOsArchive: true
 
+  # specs/083 (research R4): studio-ff for the Windows app, with the LGPL FFmpeg of tools/fframes/bundle.lock. Kept in
+  # the cache by its sources: a release that does not change the crate only restores it.
+  fframes-win:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - name: version
+        run: echo "VERSION=${VERSION#desktop-v}" >> "$GITHUB_ENV"
+      - id: ff
+        uses: actions/cache@v4
+        with:
+          key: ff-win-${{ hashFiles('tools/fframes/Cargo.toml', 'tools/fframes/Cargo.lock', 'tools/fframes/src/**', 'tools/fframes/bundle.lock', 'tools/fframes/ci-build.sh') }}
+          path: dist/ff/win
+      - name: build studio-ff
+        if: steps.ff.outputs.cache-hit != 'true'
+        run: bash tools/fframes/ci-build.sh
+      - name: the program loads its FFmpeg, which has NVENC and no libx264 (an LGPL build)
+        run: |
+          cat dist/ff/win/ff-manifest.json
+          ( cd dist/ff/win && ./studio-ff.exe encoders ) | tee enc.log
+          grep -q '"nvenc":true' enc.log
+          if grep -q '"x264":true' enc.log; then echo "a GPL encoder is in the bundle"; exit 1; fi
+          python desktop/core-build/credits-check.py --ff dist/ff/win/ff-manifest.json
+      - uses: actions/cache/save@v4
+        with:
+          key: ff-win-run-${{ github.run_id }}
+          path: dist/ff/win
+          enableCrossOsArchive: true
+
   core-mac:
     runs-on: macos-latest
     timeout-minutes: 60
@@ -68,7 +101,7 @@ jobs:
           enableCrossOsArchive: true
 
   installers:
-    needs: [core-linux, core-mac]
+    needs: [core-linux, core-mac, fframes-win]
     strategy:
       fail-fast: false
       matrix:
@@ -92,6 +125,13 @@ jobs:
         with:
           key: core-${{ matrix.core }}-${{ github.run_id }}
           path: dist/core/${{ matrix.core }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        if: matrix.core == 'linux'
+        with:
+          key: ff-win-run-${{ github.run_id }}
+          path: dist/ff/win
           enableCrossOsArchive: true
           fail-on-cache-miss: true
       - run: npm ci

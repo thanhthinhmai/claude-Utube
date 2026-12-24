@@ -43,7 +43,7 @@ def run(job_file):
     job = json.loads(Path(job_file).read_text())
     if os.environ.get("FF_FAKE_LOG"):
         with open(os.environ["FF_FAKE_LOG"], "a") as f:
-            f.write(json.dumps({"clips": [[c["from"], c["to"]] for c in job["clips"]]}) + "\n")
+            f.write(json.dumps({"clips": [[c["from"], c["to"]] for c in job["clips"]], "encoder": job.get("encoder")}) + "\n")
     if probe():
         return 3
     fr = Path(job["frames"])

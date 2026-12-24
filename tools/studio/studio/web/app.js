@@ -2141,6 +2141,38 @@ function rmcamBar(body) {
   }
   wfStepBar(body);
 }
+/** specs/083 FR-010/FR-011: who draws this Remotion film's video, who drew the last one, and a switch.
+ * @param {any} rb RAIL.data.renderer @returns {string} */
+function rendererLine(rb) {
+  if (!rb) return "";
+  const name = (/** @type {string} */ r) => r === "fframes" ? "fframes (fast, GPU)" : "Remotion (Chrome)";
+  const l = rb.last;
+  const last = l ? `Last video drawn by ${esc(l.path)}${l.gpu ? ` · ${esc(l.gpu)}` : ""}${l.encoder ? ` · ${esc(l.encoder)}` : ""}${l.draw_s ? ` · ${Math.round(l.draw_s / 60) || "<1"} min` : ""}` : "No video drawn yet";
+  const other = rb.renderer === "fframes" ? "remotion" : "fframes";
+  const open = !!DONE.job && !["done", "failed", "stopped"].includes(DONE.job.status)
+    && (MODE !== "online" || ["waiting_review", "waiting_resume"].includes(DONE.job.status));   // edits run while it waits
+  const can = open && (other === "remotion" || rb.fast_ready);
+  return `<p class="small row" id="renderer-line"><span>Renderer: <b>${esc(name(rb.renderer))}</b>. <span class="muted">${last}.</span></span>
+    ${can ? `<button class="chipbtn" id="renderer-switch" data-to="${other}" title="The next render draws the whole video again">Switch to ${esc(name(other))}</button>` : ""}
+    ${other === "fframes" && !rb.fast_ready && rb.fast_message ? `<span class="hint">${esc(rb.fast_message)}</span>` : ""}
+    <span id="renderer-msg" class="small" role="status"></span></p>`;
+}
+/** @param {HTMLElement} body */
+function wireRenderer(body) {
+  const b = /** @type {HTMLButtonElement | null} */ (body.querySelector("#renderer-switch"));
+  if (!b) return;
+  b.onclick = async () => {
+    const to = b.dataset.to || "remotion";
+    if (!confirm(`Switch to ${to}? The next render draws the whole video again (nothing is rendered now).`)) return;
+    b.disabled = true;
+    const m = /** @type {HTMLElement} */ (body.querySelector("#renderer-msg"));
+    try {
+      await post(`/jobs/${encodeURIComponent(DONE.job.id)}/actions`, { point: "shots", op: "renderer-set", args: { renderer: to }, base: RAIL.data.renderer.base });
+      m.className = "ok small"; m.textContent = "Switched. The next render draws the whole video again.";
+      await railRefresh(); route();
+    } catch (err) { m.className = "fail small"; m.textContent = /** @type {Error} */ (err).message; b.disabled = false; }
+  };
+}
 const videoBar = (/** @type {HTMLElement} */ body) => wfBar(body, "video");
 async function doneVideo(body, _s) {
   if (!RAIL.data || RAIL.data.video === undefined) await railRefresh();
@@ -2153,7 +2185,7 @@ async function doneVideo(body, _s) {
   const prev = !!DONE.videoPrev && !!p.prev;
   const pin = DONE.videoPin && DONE.videoPin.part === p.id ? DONE.videoPin : null;
   const notes = wfNotes(vb, "parts", p.id);
-  body.innerHTML = `<div class="board-groups row" role="tablist" aria-label="Parts">${vb.parts.map((/** @type {any} */ x) => `<button class="chipbtn${x.id === p.id ? " on" : ""}" data-vpart="${esc(x.id)}" role="tab" aria-selected="${x.id === p.id}" title="${esc(x.title || "")} ${esc(x.state)}">
+  body.innerHTML = `${rendererLine(RAIL.data.renderer)}<div class="board-groups row" role="tablist" aria-label="Parts">${vb.parts.map((/** @type {any} */ x) => `<button class="chipbtn${x.id === p.id ? " on" : ""}" data-vpart="${esc(x.id)}" role="tab" aria-selected="${x.id === p.id}" title="${esc(x.title || "")} ${esc(x.state)}">
       ${esc(x.id)} <span class="muted small">${x.seconds} s</span> ${x.state === "approved" ? "✓" : x.state === "stale" || x.state === "must_run_again" ? "↻" : x.video ? "" : "∅"}${x.open_notes ? ' <span class="dot-note"></span>' : ""}</button>`).join("")}</div>
     <div class="row spread"><span><b>${esc(p.id)}</b> ${esc(p.title || "")} <span class="muted small">${esc(p.shots)} · ${p.seconds} s · Board ${esc(p.board_state)}</span> ${wfChip(p.state)}
       ${(p.stale_shots || []).length ? `<span class="warnt small">changed since the video: ${esc(p.stale_shots.join(", "))}</span>` : ""}</span>
@@ -2166,6 +2198,7 @@ async function doneVideo(body, _s) {
       : `<p class="muted">No video of ${esc(p.id)} yet${p.board_state !== "approved" ? ": its Board is not approved." : "."}</p>`}
     <div class="hint muted small">Watch each part with its sound, note a moment (the shot is found from the second), approve each part; "Send notes to Claude" fixes only the shots with notes and draws that part again (the previous copy is kept).</div>`;
   const redrawHere = () => doneVideo(body, _s).then(() => videoBar(body));
+  wireRenderer(body);
   body.querySelectorAll("[data-vpart]").forEach((el) => { /** @type {HTMLElement} */ (el).onclick = () => { DONE.videoPart = /** @type {HTMLElement} */ (el).dataset.vpart; DONE.videoPin = null; DONE.videoPrev = false; redrawHere(); }; });
   const pv = /** @type {HTMLInputElement | null} */ (body.querySelector("#video-prev"));
   if (pv) pv.onchange = () => { DONE.videoPrev = pv.checked; redrawHere(); };
@@ -4733,6 +4766,10 @@ async function pageNew() {
       <div id="rm-opts" class="form" hidden>
         <label class="check"><input id="rm-full" type="checkbox" checked> <span>Make it step by step on this page: Script, Voice, Design, Animatic, Camera, Actions, Board and Video by parts, Sound, Master, Publish, each approved here</span></label>
         <label class="check"><input id="rm-reviewer" type="checkbox"> <span>Let the reviewer agent approve the steps for me (it asks me when unsure; credits stay mine)</span></label>
+        <div class="row" role="radiogroup" aria-label="Who draws the video">
+          <label class="check"><input type="radio" name="rm-renderer" value="fframes" ${ME.fframes && ME.fframes.ready ? "checked" : "disabled"}> <span>Fast: fframes on the GPU${ME.fframes && ME.fframes.gpu ? ` (${esc(ME.fframes.gpu)})` : ""}, about 4 times quicker</span></label>
+          <label class="check"><input type="radio" name="rm-renderer" value="remotion" ${ME.fframes && ME.fframes.ready ? "" : "checked"}> <span>Remotion (Chrome)</span></label>
+          ${ME.fframes && !ME.fframes.ready && ME.fframes.message ? `<span class="hint">${esc(ME.fframes.message)}</span>` : ""}</div>
         <label>Language <span class="hint">The film's words and voice. A channel's language is used when this is left on Auto.</span>
           <select id="rm-lang"><option value="">Auto</option><option value="en">English</option><option value="vi">Tiếng Việt</option></select></label>
         <p class="hint">A style saved from one of your Remotion films (a template) starts the film with its drawings, look and voice.</p></div>
@@ -4768,6 +4805,7 @@ async function pageNew() {
       ...(eng && (eng.value === "ae" || eng.value === "remotion") ? { engine: eng.value } : {}),
       ...(eng && eng.value === "remotion" && /** @type {HTMLInputElement} */ (document.getElementById("rm-full")).checked ? { workflow: "full" } : {}),
       ...(eng && eng.value === "remotion" && /** @type {HTMLInputElement} */ (document.getElementById("rm-reviewer")).checked ? { reviewer: true } : {}),
+      ...(eng && eng.value === "remotion" ? { renderer: /** @type {HTMLInputElement | null} */ ($app.querySelector("input[name=rm-renderer]:checked"))?.value || "remotion" } : {}),
       ...(eng && eng.value === "remotion" && /** @type {HTMLSelectElement} */ (document.getElementById("rm-lang")).value ? { language: /** @type {HTMLSelectElement} */ (document.getElementById("rm-lang")).value } : {}),
       seconds: Number(field("seconds").value), review_treatment: field("treat").checked, reviews: pointsOf("f-reviews"),
       ...(chSel && chSel.value ? { channel: chSel.value } : {}),

@@ -176,6 +176,10 @@ def reuse_plan(doc: dict, fresh: bool = False, scale: float = 1) -> tuple:
         return "all", [], "software render"
     if rec.get("path", "remotion") != F.renderer(doc):                     # specs/082: the other path's pixels
         return "all", [], "drawn by the other path"
+    if rec.get("path") == "fframes" and F.renderer(doc) == "fframes":      # specs/083: a spliced part must match
+        import ffpath
+        if rec.get("encoder", "x264") != ffpath.ENCODER:
+            return "all", [], "drawn by the other encoder"
     if rec.get("segments_key") != F.segments_key(doc):
         return "all", [], "shot lengths changed"
     if rec["reuse_key"] != F.reuse_key(doc):
@@ -257,7 +261,7 @@ def _path_rec(br: dict, log=print) -> dict:
     st = ffpath.stages()
     log("stages: " + " · ".join(f"{k} {v} s" for k, v in st.items()))
     ffpath.release()
-    return {"path": "fframes", "gpu": br["renderer"], "stages": st}
+    return {"path": "fframes", "gpu": br["renderer"], "stages": st, "encoder": ffpath.ENCODER}
 
 
 def _keep_raw(doc: dict, n_shots: int, log=print) -> dict:

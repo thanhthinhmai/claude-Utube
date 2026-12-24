@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -138,6 +139,16 @@ def renderer(doc: dict) -> str:
     if r not in RENDERERS:
         raise RmError("bad", f"film.json: renderer must be one of {', '.join(RENDERERS)}, not {r!r}")
     return r
+
+
+def default_renderer() -> dict:
+    """specs/083 FR-001: what a new Remotion film gets on this machine, {"renderer", "reason", "gpu"}; never raises."""
+    try:
+        sys.path.insert(0, str(HERE.parent / "fframes"))        # the code's own folder, not STUDIO_ROOT
+        import ff
+        return ff.default()
+    except Exception as e:                               # noqa: BLE001 - film creation never fails on the check
+        return {"renderer": "remotion", "reason": f"the fast path check failed: {e}", "gpu": None}
 
 
 def uses_cam(doc: dict) -> bool:
@@ -457,6 +468,39 @@ def build_record(doc: dict) -> dict:
         return json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+
+
+def last_draw(doc: dict) -> dict:
+    """specs/083 FR-011: who drew the raw video last, {path, gpu, encoder, draw_s, at} (empty when never rendered).
+    Needs only doc["dir"]."""
+    try:
+        rec = json.loads((Path(doc["dir"]) / "out" / "build.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        rec = {}
+    if not rec:
+        return {}
+    st = rec.get("stages") or {}
+    path = rec.get("path", "remotion")
+    gpu = rec.get("gpu") or ("Chrome on the GPU" if rec.get("renderer") == "gpu" else rec.get("renderer"))
+    return {"path": path, "gpu": gpu, "encoder": rec.get("encoder") or ("x264" if path == "fframes" else None),
+            "draw_s": round(sum(st.values()), 1) if st else rec.get("seconds"), "at": rec.get("at") or rec.get("time")}
+
+
+def set_renderer(d: Path, value: str) -> dict:
+    """specs/083 FR-010: switch a film's renderer. Switching to the fast path on a machine that cannot use it is
+    refused (RmError deps). Nothing is rendered; the next render draws the whole video again (reuse_plan)."""
+    if value not in RENDERERS:
+        raise RmError("bad", f"renderer must be one of {', '.join(RENDERERS)}")
+    if value == "fframes":
+        dflt = default_renderer()
+        if dflt["renderer"] != "fframes":
+            raise RmError("deps", f"the fast path is not usable here: {dflt['reason']}")
+    p = Path(d) / "film.json"
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    was = raw.get("renderer") or "remotion"
+    raw["renderer"] = value
+    p.write_text(json.dumps(raw, indent=1) + "\n", encoding="utf-8")
+    return {"film": raw.get("slug") or Path(d).name, "renderer": value, "was": was, "redraw": was != value}
 
 
 def write_record(doc: dict, rec: dict) -> None:

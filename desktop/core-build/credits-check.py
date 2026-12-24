@@ -90,14 +90,38 @@ def check(root: Path, sysroot: Path | None, credits: str) -> dict:
     return out
 
 
+def ff_bundle(manifest: Path, credits: str) -> list:
+    """specs/083 T016: the Windows app's fast path (dist/ff/win/ff-manifest.json): no GPL part may be shipped, and the
+    FFmpeg build and fframes must be named in CREDITS. Returns the problems."""
+    import json
+    m = json.loads(manifest.read_text("utf-8"))
+    bad = [f"{f}: {lic} may not be shipped" for f, lic in (m.get("licences") or {}).items()
+           if re.match(r"(?i)^(A)?GPL", lic)]
+    bad += [f"{f}: no licence named" for f in m.get("files", {}) if f not in (m.get("licences") or {})]
+    low = credits.lower()
+    for need in (m.get("ffmpeg", "?"), "fframes", "nv-codec-headers"):
+        if need.lower() not in low:
+            bad.append(f"not named in CREDITS: {need}")
+    return bad
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--root", required=True, type=Path)
+    ap.add_argument("--root", type=Path)
     ap.add_argument("--sys", type=Path)
     ap.add_argument("--credits", type=Path, help="default: CREDITS of this repo")
     ap.add_argument("--print", action="store_true", dest="show")
+    ap.add_argument("--ff", type=Path, help="specs/083: check only the fast path bundle (ff-manifest.json)")
     a = ap.parse_args(argv)
     credits = a.credits or Path(__file__).resolve().parents[2] / "CREDITS"
+    if a.ff:
+        bad = ff_bundle(a.ff, credits.read_text("utf-8"))
+        for b in bad:
+            print(f"✗ {b}")
+        print("✓ the fast path bundle can be shipped" if not bad else "✗ the fast path bundle cannot be shipped", file=sys.stderr)
+        return 1 if bad else 0
+    if not a.root:
+        ap.error("--root is needed (or --ff)")
     r = check(a.root, a.sys, credits.read_text("utf-8"))
     bad = any(r.values())
     for n in r["named"]:

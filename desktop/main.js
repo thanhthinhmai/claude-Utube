@@ -15,6 +15,7 @@ const lic = require("./license.js");
 const upd = require("./updates.js");
 const share = require("./share.js");
 const rel = require("./releases.js");
+const ffb = require("./ffbundle.js");
 
 const SMOKE = process.argv.includes("--smoke");
 const LICENSE_SMOKE = process.argv.includes("--smoke-license");
@@ -106,6 +107,7 @@ async function startCore() {
   if (!splash || splash.isDestroyed()) showSplash();
   await new Promise((r) => splash && splash.webContents.once("did-finish-load", r));
   step("Starting the studio…");
+  installFastPath();
   const r = await coreRun(["start", ...gateArgs(), ...bridgeArgs()], core.READY_TIMEOUT_MS + 5_000).catch((e) => ({ code: 1, out: "", err: String(e) }));
   const url = core.parseUrl(r.out);
   if (r.code !== 0 || !url) {
@@ -119,6 +121,17 @@ async function startCore() {
   openMain(url);
   startAeBridge();
   if (cfg && /** @type {any} */ (cfg).share && /** @type {any} */ (cfg).share.enabled) startSharing();   // specs/018
+}
+
+/** specs/083: put the bundled studio-ff where the core finds it (Windows Host, packaged app only); never blocks a start. */
+function installFastPath() {
+  if (PLATFORM !== "win32" || !app.isPackaged || !process.env.LOCALAPPDATA) return;
+  try {
+    const r = ffb.install(path.join(process.resourcesPath, "ff"), path.join(process.env.LOCALAPPDATA, "claude-utube", "ff"));
+    if (r.state !== "none") console.log(`fast path ${r.state} ${r.version}` + (r.kept.length ? ` (kept ${r.kept.join(", ")}: in use)` : ""));
+  } catch (e) {
+    console.error(`fast path not installed: ${e}`);      // films then use Remotion, with the reason (fframes status)
+  }
 }
 
 // ---------- the main window ----------

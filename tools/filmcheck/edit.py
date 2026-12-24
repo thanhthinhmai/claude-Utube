@@ -10,6 +10,9 @@ import socket
 import tempfile
 import time
 from pathlib import Path
+import sys
+
+HERE = Path(__file__).resolve().parent
 
 from filmcheck import points, steps
 
@@ -1416,3 +1419,34 @@ def publish_edit(d: Path, a: dict) -> dict:
         return {"ref": "pack", "old": old, "new": new, "ok": False, "error": txt[-300:]}
     return {"ref": "pack", "old": old, "new": new, "ok": bool(r.get("pass")), "check": {"pass": r.get("pass"),
             "problems": (r.get("problems") or [])[:10]}}
+
+
+# ---------- renderer (specs/083 FR-010) ----------
+def _renderer_base(d: Path) -> str:
+    import hashlib
+    try:
+        r = json.loads((Path(d) / "film.json").read_text(encoding="utf-8")).get("renderer") or "remotion"
+    except (OSError, ValueError):
+        r = "remotion"
+    return hashlib.sha256(f"renderer:{r}".encode()).hexdigest()[:16]
+
+
+@op("renderer-set", "shots", _renderer_base)
+def renderer_set(d: Path, a: dict) -> dict:
+    """Who draws a Remotion film's video. Nothing is rendered; the next render draws the whole video again."""
+    try:
+        fj = json.loads((Path(d) / "film.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        fj = {}
+    if fj.get("engine") != "remotion":
+        raise EditError("only a Remotion film has a renderer")
+    p = str(HERE.parent / "remotion")
+    if p not in sys.path:
+        sys.path.insert(0, p)
+    import film as rmfilm
+    try:
+        r = rmfilm.set_renderer(Path(d), str(a.get("renderer") or ""))
+    except rmfilm.RmError as e:
+        raise EditError(e.message if hasattr(e, "message") else str(e)) from None
+    note = "the next render draws the whole video again" if r["redraw"] else "unchanged"
+    return {"ref": "renderer", "old": r["was"], "new": r["renderer"], "no_stale": True, "check": {"note": note}}

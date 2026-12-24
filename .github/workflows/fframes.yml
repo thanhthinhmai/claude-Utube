@@ -1,0 +1,35 @@
+# specs/083 T013 (research R4): build studio-ff for the Windows app with the LGPL FFmpeg of tools/fframes/bundle.lock
+# and check it (it loads its FFmpeg, NVENC is there, no GPL encoder, every part in CREDITS). Publishes nothing; the
+# release workflow builds the same into the installer. Runs when the crate changes, and by hand. Cached by sources.
+name: fframes
+on:
+  push:
+    paths: ["tools/fframes/**", ".github/workflows/fframes.yml", "desktop/core-build/credits-check.py"]
+  workflow_dispatch:
+
+jobs:
+  studio-ff:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - id: ff
+        uses: actions/cache@v4
+        with:
+          key: ff-win-${{ hashFiles('tools/fframes/Cargo.toml', 'tools/fframes/Cargo.lock', 'tools/fframes/src/**', 'tools/fframes/bundle.lock', 'tools/fframes/ci-build.sh') }}
+          path: dist/ff/win
+      - name: build studio-ff
+        if: steps.ff.outputs.cache-hit != 'true'
+        env:
+          VERSION: 0.0.0-check
+        run: bash tools/fframes/ci-build.sh
+      - name: it loads its FFmpeg, which has NVENC and no libx264; every part is in CREDITS
+        run: |
+          cat dist/ff/win/ff-manifest.json
+          ( cd dist/ff/win && ./studio-ff.exe encoders ) | tee enc.log
+          grep -q '"nvenc":true' enc.log
+          if grep -q '"x264":true' enc.log; then echo "a GPL encoder is in the bundle"; exit 1; fi
+          python desktop/core-build/credits-check.py --ff dist/ff/win/ff-manifest.json

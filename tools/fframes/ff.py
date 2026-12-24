@@ -6,7 +6,7 @@ driver is on Windows (research R1). Everything lives in one Windows folder, <win
 lock. The studio installs nothing: a missing toolchain or FFmpeg build is named with how to install it.
 
   sh bin/studio fframes status [--json]
-  sh bin/studio fframes config [--ffmpeg <win path>] [--libclang <win path>] [--win-dir <win path>]
+  sh bin/studio fframes config [--ffmpeg <win path>] [--libclang <win path>] [--win-dir <win path>] [--bin <exe>]
   sh bin/studio fframes build
   sh bin/studio fframes fonts
 
@@ -31,8 +31,7 @@ ROOT = Path(os.environ.get("STUDIO_ROOT") or HERE.parents[1])
 VERSION = "1.5.0"                                        # fframes, pinned in Cargo.toml
 DLLS = ("avcodec-63.dll", "avformat-63.dll", "avutil-61.dll", "swresample-7.dll", "swscale-10.dll",
         "avfilter-12.dll", "avdevice-63.dll")            # FFmpeg 9.0 shared (research R9)
-FFMPEG_HINT = ("download ffmpeg-n9.0.2-39-g7adfbe40dc-win64-gpl-shared-9.0.zip from "
-               "https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-10-31-12-59, unzip it, then "
+FFMPEG_HINT = ("download the FFmpeg build named in tools/fframes/bundle.lock (LGPL, 9.0.2 shared, BtbN), unzip it, then "
                "sh bin/studio fframes config --ffmpeg '<its folder>' (9.1 does not build: CUarray unknown)")
 # fframes' font database answers the generic families with these names (fontdb defaults; fframes keeps the database
 # to itself, so they cannot be changed without changing fframes). Chrome draws an unknown family and the generic ones
@@ -127,8 +126,52 @@ def win_dir(c: dict = None) -> Path:
     return to_wsl(local + "\\claude-utube\\ff")
 
 
+def _manifest(d: Path) -> dict:
+    try:
+        return json.loads((d / "ff-manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def programs(c: dict = None) -> list:
+    """The studio-ff programs this machine has, in the order they are preferred (specs/083 research R3):
+    the owner's own (`fframes config --bin`), the one the Windows app brought (<win_dir>\\bundle.json), the hand
+    build of `fframes build` (<win_dir>\\bin). Each: {kind, exe, src_hash, version}; only existing ones."""
+    c = c if c is not None else load_conf()
+    wd = win_dir(c)
+    out = []
+    if c.get("bin"):
+        p = to_wsl(c["bin"])
+        p = p if p.suffix.lower() == ".exe" else p / "studio-ff.exe"
+        b = c.get("built") or {}
+        if p.is_file():
+            out.append({"kind": "hand-built", "exe": p, "src_hash": _manifest(p.parent).get("src_hash") or b.get("src_hash"),
+                        "version": b.get("version")})
+    try:
+        bj = json.loads((wd / "bundle.json").read_text(encoding="utf-8"))
+        p = to_wsl(bj["dir"]) / "studio-ff.exe"
+        if p.is_file():
+            out.append({"kind": "bundled", "exe": p, "src_hash": bj.get("src_hash") or _manifest(p.parent).get("src_hash"),
+                        "version": bj.get("version")})
+    except (OSError, ValueError, KeyError):
+        pass
+    p = wd / "bin" / "studio-ff.exe"
+    if p.is_file():
+        b = c.get("built") or {}
+        out.append({"kind": "hand-built", "exe": p, "src_hash": b.get("src_hash"), "version": b.get("version")})
+    return out
+
+
+def program(c: dict = None) -> dict:
+    """The program in use: the first one built from these sources; else the first one found; else None."""
+    ps = programs(c)
+    h = src_hash()
+    return next((p for p in ps if p["src_hash"] == h), ps[0] if ps else None)
+
+
 def exe(c: dict = None) -> Path:
-    return win_dir(c) / "bin" / "studio-ff.exe"
+    p = program(c)
+    return p["exe"] if p else win_dir(c) / "bin" / "studio-ff.exe"
 
 
 def fonts_dir(c: dict = None) -> Path:
@@ -139,7 +182,7 @@ def src_hash() -> str:
     h = hashlib.sha256()
     for p in sorted([HERE / "Cargo.toml", HERE / "Cargo.lock", *(HERE / "src").rglob("*.rs")]):
         if p.is_file():
-            h.update(p.name.encode() + p.read_bytes())
+            h.update(p.name.encode() + p.read_bytes().replace(b"\r\n", b"\n"))   # a Windows checkout (CRLF) hashes the same
     return h.hexdigest()[:16]
 
 
@@ -216,15 +259,19 @@ def status(probe_gpu: bool = True) -> dict:
     except FFError as e:
         parts.append(_part("win_dir", False, e.message, "set it: sh bin/studio fframes config --win-dir '<folder>'"))
         return {"parts": parts, "usable": False, "exit": 4}
-    built = c.get("built") or {}
-    b = wd / "bin" / "studio-ff.exe"
-    if not b.is_file():
-        parts.append(_part("binary", False, "studio-ff.exe not built", "sh bin/studio fframes build"))
-    elif built.get("src_hash") != src_hash():
-        parts.append(_part("binary", False, "built from older sources", "sh bin/studio fframes build"))
+    pr = program(c)
+    fresh = bool(pr) and pr["src_hash"] == src_hash()
+    if not pr:
+        parts.append(_part("program", False, "studio-ff.exe missing",
+                           "install the Windows app (it brings it), or sh bin/studio fframes build"))
+    elif not fresh:
+        parts.append(_part("program", False, f"{pr['kind']} {to_win(pr['exe'])} is from other sources",
+                           "update the Windows app, or sh bin/studio fframes build"))
     else:
-        parts.append(_part("binary", True, f"fframes {built.get('version')} built {built.get('at', '')}"))
-    miss = [d for d in DLLS if not (wd / "bin" / d).is_file()]
+        where = f"bundled {pr['version']}" if pr["kind"] == "bundled" else f"hand-built {to_win(pr['exe'])}"
+        parts.append(_part("program", True, f"{where} (fframes {VERSION})"))
+    bindir = pr["exe"].parent if pr else wd / "bin"
+    miss = [d for d in DLLS if not (bindir / d).is_file()]
     parts.append(_part("ffmpeg", not miss, "FFmpeg 9.0 DLLs next to studio-ff.exe" if not miss
                        else f"missing {', '.join(miss)}", "sh bin/studio fframes build (copies them from ffmpeg_dir)"))
     want = [f"{fam.replace(' ', '')}-{w}.ttf" for fam, ws in FONTS.items() for w in ws] + alias_names()
@@ -241,10 +288,88 @@ def status(probe_gpu: bool = True) -> dict:
             code = e.exit
     # the build tools: needed only for `fframes build`, listed for the owner (not asked of Windows in tests)
     if not fake:
-        parts.extend(_build_parts(c, needed=not (b.is_file() and built.get("src_hash") == src_hash())))
+        parts.extend(_build_parts(c, needed=not fresh))
         if any(not p["ok"] and p.get("needed") for p in parts):
             code = code or 4
-    return {"parts": parts, "usable": code == 0, "exit": code}
+    return {"parts": parts, "usable": code == 0, "exit": code,
+            "program": {"kind": pr["kind"], "exe": to_win(pr["exe"]), "version": pr["version"]} if pr else None}
+
+
+# ------------------------------------------------------------------ the default of new films (specs/083 R5)
+CHECK_TTL = 600                                          # seconds a check result is reused for a new film
+
+
+def check_path() -> Path:
+    return conf_path().parent / "fframes-check.json"
+
+
+def _check_key() -> list:
+    """What a cached check depends on: the config file and the app's bundle.json (their mtimes)."""
+    out = []
+    for p in (conf_path(),):
+        out.append(p.stat().st_mtime if p.is_file() else 0)
+    try:
+        out.append((win_dir() / "bundle.json").stat().st_mtime)
+    except (OSError, FFError):
+        out.append(0)
+    return out
+
+
+def _first_fail(st: dict) -> tuple:
+    bad = next((p for p in st["parts"] if not p["ok"] and p.get("needed", True)), None)
+    return (f"{bad['name']}: {bad['info']}", bad["fix"]) if bad else ("not usable", "sh bin/studio fframes status")
+
+
+def write_check(st: dict) -> dict:
+    gpu = next((p["info"].split(" (")[0] for p in st["parts"] if p["name"] == "gpu" and p["ok"]), None)
+    why, fix = (None, None) if st["usable"] else _first_fail(st)
+    r = {"at": time.time(), "key": _check_key(), "ok": st["usable"], "gpu": gpu, "why": why, "fix": fix,
+         "program": (st.get("program") or {}).get("kind")}
+    try:
+        check_path().parent.mkdir(parents=True, exist_ok=True)
+        check_path().write_text(json.dumps(r) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return r
+
+
+def default(cache: bool = True) -> dict:
+    """The renderer a new Remotion film gets on this machine: {"renderer", "reason", "gpu"}. Never raises.
+    A team server (online mode with container jobs) and machines that are not Windows + WSL get Remotion without
+    probing anything. The desktop app also runs in online mode, with RUNNER=local: it is checked like the CLI."""
+    if os.environ.get("STUDIO_MODE") == "online" and os.environ.get("RUNNER") != "local":   # the desktop app is local
+        return {"renderer": "remotion", "reason": "team server: jobs run without the Windows GPU", "gpu": None}
+    if not available():
+        return {"renderer": "remotion", "reason": "the fast path runs only on Windows + WSL", "gpu": None}
+    try:
+        r = None
+        if cache:
+            try:
+                r = json.loads(check_path().read_text(encoding="utf-8"))
+                if time.time() - r["at"] > CHECK_TTL or r.get("key") != _check_key():
+                    r = None
+            except (OSError, ValueError, KeyError):
+                r = None
+        r = r or write_check(status())
+    except Exception as e:                               # noqa: BLE001 - a film is still made, on Remotion
+        return {"renderer": "remotion", "reason": f"the fast path check failed: {e}", "gpu": None}
+    if r["ok"]:
+        return {"renderer": "fframes", "reason": None, "gpu": r.get("gpu")}
+    return {"renderer": "remotion", "reason": f"{r['why']} → {r['fix']}", "gpu": None}
+
+
+def peek() -> dict:
+    """The last check as default() would answer it, without probing (None when never checked or the key changed);
+    fresh is False when it is older than CHECK_TTL. For pages that must not wait (the app's /me)."""
+    try:
+        r = json.loads(check_path().read_text(encoding="utf-8"))
+        if r.get("key") != _check_key():
+            return None
+    except (OSError, ValueError):
+        return None
+    out = ({"renderer": "fframes", "reason": None, "gpu": r.get("gpu")} if r.get("ok")
+           else {"renderer": "remotion", "reason": f"{r.get('why')} → {r.get('fix')}", "gpu": None})
+    return {**out, "fresh": time.time() - r.get("at", 0) <= CHECK_TTL}
 
 
 def _build_parts(c: dict, needed: bool) -> list:
@@ -267,8 +392,22 @@ def _build_parts(c: dict, needed: bool) -> list:
 
 
 # ------------------------------------------------------------------ build, fonts
+def busy() -> dict:
+    """The live holder of <win_dir>\\lock ({film, pid, at}) or None: a fast-path render using the program now."""
+    try:
+        cur = json.loads((win_dir() / "lock").read_text())
+        if cur.get("pid") and Path(f"/proc/{cur['pid']}").exists() and cur["pid"] != os.getpid():
+            return cur
+    except (OSError, ValueError, FFError):
+        pass
+    return None
+
+
 def build(say=print) -> dict:
     c = load_conf()
+    b = busy()
+    if b:                                            # Windows will not replace an .exe that is running
+        raise FFError("busy", f"a fast-path render is running ({b.get('film')}): build when it is done")
     st = {p["name"]: p for p in _build_parts(c, needed=True)}
     miss = [p for p in st.values() if not p["ok"]]
     if miss:
@@ -383,12 +522,9 @@ def rename_font(data: bytes, family: str, sub: str) -> bytes:
 def lock(film: str) -> Path:
     p = win_dir() / "lock"
     p.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        cur = json.loads(p.read_text())
-        if cur.get("pid") and Path(f"/proc/{cur['pid']}").exists() and cur["pid"] != os.getpid():
-            raise FFError("busy", f"a fast-path render is running ({cur.get('film')})")
-    except (OSError, ValueError):
-        pass
+    b = busy()
+    if b:
+        raise FFError("busy", f"a fast-path render is running ({b.get('film')})")
     p.write_text(json.dumps({"film": film, "pid": os.getpid(), "at": time.strftime("%Y-%m-%dT%H:%M:%S")}))
     return p
 
@@ -408,19 +544,22 @@ def main(argv=None) -> int:
     p = sub.add_parser("status"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("config")
     p.add_argument("--ffmpeg"); p.add_argument("--libclang"); p.add_argument("--win-dir")
+    p.add_argument("--bin", help="your own studio-ff.exe (or its folder); '' to use the app's or fframes build's")
     sub.add_parser("build")
     sub.add_parser("fonts")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "status":
             st = status()
+            write_check(st)
             if a.json:
                 print(json.dumps(st, ensure_ascii=False))
             else:
                 for p in st["parts"]:
                     mark = "✓" if p["ok"] else ("✗" if p.get("needed", True) else "·")
                     print(f"{mark} {p['name']:<10} {p['info']}" + ("" if p["ok"] else f"  → {p['fix']}"))
-                print("✓ the fast path is usable" if st["usable"] else "✗ the fast path is not usable yet")
+                print("✓ the fast path is usable: new Remotion films use it" if st["usable"]
+                      else "✗ the fast path is not usable yet: new Remotion films use Remotion")
             return st["exit"]
         if a.cmd == "config":
             c = load_conf()
@@ -430,6 +569,11 @@ def main(argv=None) -> int:
                 c["libclang"] = a.libclang
             if a.win_dir:
                 c["win_dir"] = a.win_dir
+            if a.bin is not None:
+                if a.bin:
+                    c["bin"] = a.bin
+                else:
+                    c.pop("bin", None)
             save_conf(c)
             print(json.dumps({k: v for k, v in c.items() if k != "built"}, indent=1))
             return 0
