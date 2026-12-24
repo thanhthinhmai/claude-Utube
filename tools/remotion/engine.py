@@ -44,8 +44,15 @@ def probe() -> dict:
         return {"mode": "software", "reason": (r.stderr or "probe gave no answer").strip()[:160]}
 
 
-def browser() -> dict:
-    """{"browser": exe or "", "gl": … , "renderer": …}. GPU, or software only where allowed (FR-010)."""
+def browser(doc: dict = None, log=None) -> dict:
+    """{"browser": exe or "", "gl": … , "renderer": …}. GPU, or software only where allowed (FR-010).
+    specs/082: for a film with "renderer": "fframes", the fast path's answer ({"path": "fframes", …}) after every part
+    was checked; on a machine without the fast path (not Windows + WSL), Remotion's with a notice."""
+    if doc is not None and F.renderer(doc) == "fframes":
+        import ffpath
+        if ffpath.available():
+            return ffpath.browser(doc)
+        (log or (lambda m: print(m, file=sys.stderr)))(ffpath.notice())
     if os.environ.get("STUDIO_RM_BROWSER") is not None:
         return {"browser": os.environ["STUDIO_RM_BROWSER"], "gl": os.environ.get("STUDIO_RM_GL") or None, "renderer": "env"}
     p = probe()
@@ -79,8 +86,10 @@ def run(doc: dict, jobs: list, br: dict = None, on_line=None, comp: str = None) 
     """Render jobs (see render.mjs) through the film's stage; comp picks another composition (<Id>Board). Returns the
     done lines."""
     deps_ok()
-    rm = stage.build(doc["dir"], doc["slug"])
     br = br or browser()
+    if br.get("path") == "fframes":
+        return _run_ff(doc, jobs, br, on_line, comp)
+    rm = stage.build(doc["dir"], doc["slug"])
     h = F.hashes(doc)
     req = {"rm": str(rm), "id": comp or comp_id(doc), "key": bundle_key(doc, h), "browser": br["browser"],
            "gl": br["gl"], "jobs": jobs}
@@ -106,6 +115,32 @@ def run(doc: dict, jobs: list, br: dict = None, on_line=None, comp: str = None) 
     if rc != 0:
         tail = [x.rstrip() for x in tail_err if x.strip() and not x.startswith("Node.js v")][-8:] or ["?"]
         raise F.RmError("check", "render failed:\n  " + "\n  ".join(x[:300] for x in tail))
+    return done
+
+
+def _run_ff(doc: dict, jobs: list, br: dict, on_line, comp) -> list:
+    """specs/082: the fast path draws the film's own video jobs and mixes its sound; stills, camera data, other
+    compositions (Board, Design, Cam) and sound played by the film's code stay on Remotion (research R7, R8)."""
+    import ffpath
+    done, rest = [], []
+    key = bundle_key(doc, F.hashes(doc))
+    vids = [j for j in jobs if comp is None and j.get("kind") == "video"]
+    done += ffpath.videos(doc, vids, key, on_line=on_line)
+    for j in jobs:
+        if comp is None and j.get("kind") == "video":
+            continue
+        elif comp is None and j.get("kind") == "audio":
+            o = ffpath.sound(doc, j["out"])
+            if o is None:
+                rest.append(j)
+            else:
+                done.append(o)
+                if on_line:
+                    on_line(o)
+        else:
+            rest.append(j)
+    if rest:
+        done += run(doc, rest, browser(), on_line, comp)
     return done
 
 

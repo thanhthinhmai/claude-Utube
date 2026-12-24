@@ -212,11 +212,13 @@ type PoseLike = {
 /** Called at the top of Hero. Without an acting context: null (the rig draws exactly as before). */
 export const useActing = <P extends PoseLike>(pose: P, look: object): { pose: P } | null => {
   const ctx = React.useContext(ActingContext);
-  const uid = React.useId();
+  const rid = React.useId();
   if (!ctx) {
     FACE = null;
     return null;
   }
+  // an unnamed Hero's seed: its place in this frame's render order (same in Chrome and Node), not its React id
+  const uid = ctx.seq ? `${ctx.shot}#${ctx.seq.n++}` : rid;
   return actOn(pose, look, uid, ctx);
 };
 export const actOn = <P extends PoseLike>(pose: P, look: object, uid: string, ctx: ActingFrame): { pose: P } => {

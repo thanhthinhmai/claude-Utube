@@ -1,0 +1,449 @@
+"""The fframes render path's machine side (specs/082): config, status, build, fonts, and running a job of studio-ff.
+
+studio-ff (tools/fframes/src/main.rs) runs on the Windows side: in WSL only software Vulkan exists, the NVIDIA Vulkan
+driver is on Windows (research R1). Everything lives in one Windows folder, <win_dir> (default
+%LOCALAPPDATA%\\claude-utube\\ff): bin\\ (studio-ff.exe and the FFmpeg DLLs), src\\ (the build copy), fonts\\, jobs\\,
+lock. The studio installs nothing: a missing toolchain or FFmpeg build is named with how to install it.
+
+  sh bin/studio fframes status [--json]
+  sh bin/studio fframes config [--ffmpeg <win path>] [--libclang <win path>] [--win-dir <win path>]
+  sh bin/studio fframes build
+  sh bin/studio fframes fonts
+
+Exit codes: 0 ok, 2 bad input, 3 no GPU, 4 a part missing.
+Test hooks: STUDIO_FF_FAKE=<python script> runs instead of studio-ff.exe (args: probe | run <job.json in WSL>);
+STUDIO_FF_FAKE_DEVICE=cpu|none is passed to studio-ff (its probe answers that device).
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = Path(os.environ.get("STUDIO_ROOT") or HERE.parents[1])
+VERSION = "1.5.0"                                        # fframes, pinned in Cargo.toml
+DLLS = ("avcodec-63.dll", "avformat-63.dll", "avutil-61.dll", "swresample-7.dll", "swscale-10.dll",
+        "avfilter-12.dll", "avdevice-63.dll")            # FFmpeg 9.0 shared (research R9)
+FFMPEG_HINT = ("download ffmpeg-n9.0.2-39-g7adfbe40dc-win64-gpl-shared-9.0.zip from "
+               "https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-10-31-12-59, unzip it, then "
+               "sh bin/studio fframes config --ffmpeg '<its folder>' (9.1 does not build: CUarray unknown)")
+# fframes' font database answers the generic families with these names (fontdb defaults; fframes keeps the database
+# to itself, so they cannot be changed without changing fframes). Chrome draws an unknown family and the generic ones
+# with fontconfig's answer (DejaVu on WSL): copies of those faces renamed to these families make fframes draw the same.
+GENERIC = {"Arial": "sans-serif", "Times New Roman": "serif", "Courier New": "monospace"}
+# The kit's three Google faces (tools/remotion/kit/fonts.ts), OFL; the CSS API gives TrueType to an old agent
+FONTS = {"Bricolage Grotesque": (600, 700, 800), "Fragment Mono": (400,), "Kalam": (400, 700)}
+
+
+class FFError(Exception):
+    """code → exit: bad 2, software 3, deps 4, check 1."""
+    EXIT = {"bad": 2, "software": 3, "deps": 4, "check": 1, "busy": 1}
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code, self.message = code, message
+
+    @property
+    def exit(self) -> int:
+        return self.EXIT.get(self.code, 1)
+
+
+# ------------------------------------------------------------------ machine
+def available() -> bool:
+    """Windows + WSL: the fast path can reach the Windows side (research R1). A fake drawing program counts."""
+    if os.environ.get("STUDIO_FF_FAKE"):
+        return True
+    return Path("/proc/sys/fs/binfmt_misc/WSLInterop").exists() and shutil.which("cmd.exe") is not None
+
+
+def _cmd(parts, timeout: int = 60, env: dict = None) -> subprocess.CompletedProcess:
+    """Run a Windows command through cmd.exe from a Windows folder (cmd.exe refuses a WSL working folder). `parts` is
+    a list: WSL quotes each part itself (quotes written into a part arrive escaped). `env` reaches Windows by WSLENV."""
+    if isinstance(parts, str):
+        parts = [parts]
+    e = dict(os.environ)
+    if env:
+        e.update(env)
+        e["WSLENV"] = ":".join([x for x in (os.environ.get("WSLENV") or "").split(":") if x] + list(env))
+    return subprocess.run(["cmd.exe", "/c", *parts], capture_output=True, text=True, timeout=timeout, cwd="/mnt/c", env=e)
+
+
+def to_wsl(win: str) -> Path:
+    if os.environ.get("STUDIO_FF_FAKE"):                          # tests: paths stay as they are
+        return Path(win)
+    r = subprocess.run(["wslpath", "-u", win], capture_output=True, text=True)
+    if r.returncode:
+        raise FFError("bad", f"not a Windows path: {win}")
+    return Path(r.stdout.strip())
+
+
+def to_win(p) -> str:
+    if os.environ.get("STUDIO_FF_FAKE"):
+        return str(p)
+    r = subprocess.run(["wslpath", "-w", str(p)], capture_output=True, text=True)
+    if r.returncode:
+        raise FFError("bad", f"no Windows path for {p}")
+    return r.stdout.strip()
+
+
+# ------------------------------------------------------------------ config
+def conf_path() -> Path:
+    if os.environ.get("STUDIO_FF_CONF"):                          # tests
+        return Path(os.environ["STUDIO_FF_CONF"])
+    return ROOT / ".studio" / "fframes.json"
+
+
+def load_conf() -> dict:
+    try:
+        c = json.loads(conf_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        c = {}
+    return c
+
+
+def save_conf(c: dict) -> None:
+    conf_path().parent.mkdir(parents=True, exist_ok=True)
+    conf_path().write_text(json.dumps(c, indent=1) + "\n", encoding="utf-8")
+
+
+def win_dir(c: dict = None) -> Path:
+    """<win_dir> as a WSL path; the default is %LOCALAPPDATA%\\claude-utube\\ff."""
+    c = c if c is not None else load_conf()
+    if os.environ.get("STUDIO_FF_WIN_DIR"):                       # tests: a plain folder
+        return Path(os.environ["STUDIO_FF_WIN_DIR"])
+    if c.get("win_dir"):
+        return to_wsl(c["win_dir"])
+    r = _cmd("echo %LOCALAPPDATA%")
+    local = (r.stdout or "").strip()
+    if r.returncode or not local or "%" in local:
+        raise FFError("deps", "cannot read %LOCALAPPDATA% from Windows")
+    return to_wsl(local + "\\claude-utube\\ff")
+
+
+def exe(c: dict = None) -> Path:
+    return win_dir(c) / "bin" / "studio-ff.exe"
+
+
+def fonts_dir(c: dict = None) -> Path:
+    return win_dir(c) / "fonts"
+
+
+def src_hash() -> str:
+    h = hashlib.sha256()
+    for p in sorted([HERE / "Cargo.toml", HERE / "Cargo.lock", *(HERE / "src").rglob("*.rs")]):
+        if p.is_file():
+            h.update(p.name.encode() + p.read_bytes())
+    return h.hexdigest()[:16]
+
+
+# ------------------------------------------------------------------ the drawing program
+def _invoke(args: list, timeout: int) -> subprocess.CompletedProcess:
+    fake = os.environ.get("STUDIO_FF_FAKE")
+    if fake:
+        return subprocess.run([sys.executable, fake, *args], capture_output=True, text=True, timeout=timeout)
+    win_args = [a if not a.startswith("/") else to_win(a) for a in args]
+    env = {"STUDIO_FF_FAKE_DEVICE": os.environ["STUDIO_FF_FAKE_DEVICE"]} if os.environ.get("STUDIO_FF_FAKE_DEVICE") else None
+    return _cmd([to_win(exe()), *win_args], timeout=timeout, env=env)
+
+
+def _lines(out: str) -> list:
+    rows = []
+    for line in (out or "").splitlines():
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                pass
+    return rows
+
+
+def probe() -> dict:
+    """{"gpu", "type", "vulkan"}; FFError("software") when the first Vulkan device is not a GPU or there is none."""
+    r = _invoke(["probe"], timeout=60)
+    rows = _lines(r.stdout)
+    row = rows[0] if rows else {}
+    if r.returncode == 3 or row.get("type") not in ("discrete", "integrated"):
+        why = row.get("error") or f"{row.get('gpu', '?')} ({row.get('type', '?')})"
+        raise FFError("software", f"no GPU for the fast path: {why}")
+    if r.returncode:
+        raise FFError("deps", f"studio-ff probe failed: {(r.stderr or r.stdout).strip()[-200:]}")
+    return row
+
+
+def run_job(job: dict, job_file: Path, timeout: int = 6 * 3600, on_line=None) -> list:
+    """Write job.json (Windows paths inside) and run studio-ff on it; the JSON lines, or FFError on an error line."""
+    job_file.parent.mkdir(parents=True, exist_ok=True)
+    job_file.write_text(json.dumps(job, indent=1), encoding="utf-8")
+    r = _invoke(["run", str(job_file)], timeout=timeout)
+    rows = _lines(r.stdout)
+    for row in rows:
+        if on_line and "done" in row:
+            on_line(row)
+    err = next((x for x in rows if "error" in x), None)
+    if r.returncode or err:
+        msg = (err or {}).get("error") or (r.stderr or r.stdout or "no output").strip()[-300:]
+        code = "software" if r.returncode == 3 else "bad" if r.returncode == 2 else "check"
+        e = FFError(code, f"studio-ff: {msg}")
+        e.frame = (err or {}).get("frame")
+        raise e
+    return rows
+
+
+# ------------------------------------------------------------------ status
+def _part(name, ok, info="", fix=""):
+    return {"name": name, "ok": bool(ok), "info": info, "fix": fix}
+
+
+def status(probe_gpu: bool = True) -> dict:
+    """Each part of the fast path and a verdict: {"parts", "usable", "exit"} (contracts/cli.md)."""
+    c = load_conf()
+    parts = []
+    if not available():
+        parts.append(_part("windows", False, "not Windows + WSL", "the fast path runs only on Windows + WSL"))
+        return {"parts": parts, "usable": False, "exit": 4}
+    parts.append(_part("windows", True, "WSL interop"))
+    fake = bool(os.environ.get("STUDIO_FF_FAKE"))
+    try:
+        wd = win_dir(c)
+    except FFError as e:
+        parts.append(_part("win_dir", False, e.message, "set it: sh bin/studio fframes config --win-dir '<folder>'"))
+        return {"parts": parts, "usable": False, "exit": 4}
+    built = c.get("built") or {}
+    b = wd / "bin" / "studio-ff.exe"
+    if not b.is_file():
+        parts.append(_part("binary", False, "studio-ff.exe not built", "sh bin/studio fframes build"))
+    elif built.get("src_hash") != src_hash():
+        parts.append(_part("binary", False, "built from older sources", "sh bin/studio fframes build"))
+    else:
+        parts.append(_part("binary", True, f"fframes {built.get('version')} built {built.get('at', '')}"))
+    miss = [d for d in DLLS if not (wd / "bin" / d).is_file()]
+    parts.append(_part("ffmpeg", not miss, "FFmpeg 9.0 DLLs next to studio-ff.exe" if not miss
+                       else f"missing {', '.join(miss)}", "sh bin/studio fframes build (copies them from ffmpeg_dir)"))
+    want = [f"{fam.replace(' ', '')}-{w}.ttf" for fam, ws in FONTS.items() for w in ws] + alias_names()
+    have = {p.name for p in fonts_dir(c).glob("*.ttf")} if fonts_dir(c).is_dir() else set()
+    miss = [f for f in want if f not in have]
+    parts.append(_part("fonts", not miss, f"{len(want) - len(miss)}/{len(want)} faces (kit + fallbacks)", "sh bin/studio fframes fonts"))
+    code = 0 if all(p["ok"] for p in parts) else 4
+    if code == 0 and probe_gpu:
+        try:
+            g = probe()
+            parts.append(_part("gpu", True, f"{g['gpu']} ({g['type']}, Vulkan {g.get('vulkan', '?')})"))
+        except FFError as e:
+            parts.append(_part("gpu", False, e.message, "an NVIDIA (or other) GPU with its Windows Vulkan driver"))
+            code = e.exit
+    # the build tools: needed only for `fframes build`, listed for the owner (not asked of Windows in tests)
+    if not fake:
+        parts.extend(_build_parts(c, needed=not (b.is_file() and built.get("src_hash") == src_hash())))
+        if any(not p["ok"] and p.get("needed") for p in parts):
+            code = code or 4
+    return {"parts": parts, "usable": code == 0, "exit": code}
+
+
+def _build_parts(c: dict, needed: bool) -> list:
+    out = []
+    ff = c.get("ffmpeg_dir")
+    ok = bool(ff) and all((to_wsl(ff) / "bin" / d).is_file() for d in DLLS)
+    out.append({**_part("ffmpeg_dir", ok, ff or "not set", FFMPEG_HINT), "needed": needed})
+    prof = (_cmd("echo %USERPROFILE%").stdout or "").strip()
+    cargo = to_wsl(prof) / ".cargo" / "bin" / "cargo.exe" if prof and "%" not in prof else None
+    out.append({**_part("cargo", bool(cargo and cargo.is_file()), "Rust on Windows", "winget install Rustlang.Rustup"),
+                "needed": needed})
+    vs = Path("/mnt/c/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC")
+    out.append({**_part("msvc", vs.is_dir() and any(vs.iterdir()), "C++ Build Tools",
+                        'winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add '
+                        'Microsoft.VisualStudio.Workload.VCTools --includeRecommended"'), "needed": needed})
+    lib = c.get("libclang") or "C:\\Program Files\\LLVM\\bin"
+    out.append({**_part("llvm", (to_wsl(lib) / "libclang.dll").is_file(), lib, "winget install LLVM.LLVM"),
+                "needed": needed})
+    return out
+
+
+# ------------------------------------------------------------------ build, fonts
+def build(say=print) -> dict:
+    c = load_conf()
+    st = {p["name"]: p for p in _build_parts(c, needed=True)}
+    miss = [p for p in st.values() if not p["ok"]]
+    if miss:
+        raise FFError("deps", "missing for the build: " + "; ".join(f"{p['name']}: {p['fix']}" for p in miss))
+    wd = win_dir(c)
+    src = wd / "src"
+    (src / "src").mkdir(parents=True, exist_ok=True)
+    for f in ("Cargo.toml", "Cargo.lock"):
+        if (HERE / f).is_file():
+            shutil.copy2(HERE / f, src / f)
+    for f in (HERE / "src").glob("*.rs"):
+        shutil.copy2(f, src / "src" / f.name)
+    ff, lib = c["ffmpeg_dir"], c.get("libclang") or "C:\\Program Files\\LLVM\\bin"
+    bat = src / "build.bat"
+    # the proc-macro of fframes links FFmpeg: its DLLs must be on PATH while compiling (research R9)
+    bat.write_text("@echo off\r\n"
+                   f"set FFMPEG_DIR={ff}\r\nset LIBCLANG_PATH={lib}\r\n"
+                   f"set PATH={ff}\\bin;%USERPROFILE%\\.cargo\\bin;%PATH%\r\n"
+                   f'cd /d "{to_win(src)}"\r\ncargo build --release --message-format short\r\n', encoding="utf-8")
+    t0 = time.time()
+    say(f"building studio-ff (fframes {VERSION}) in {to_win(src)} …")
+    r = _cmd([to_win(bat)], timeout=3600)
+    if r.returncode:
+        tail = "\n".join([x for x in (r.stdout + r.stderr).splitlines() if "error" in x][-8:]) or r.stderr[-800:]
+        raise FFError("check", f"cargo build failed:\n{tail}")
+    (wd / "bin").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src / "target" / "release" / "studio-ff.exe", wd / "bin" / "studio-ff.exe")
+    for d in DLLS:
+        shutil.copy2(to_wsl(ff) / "bin" / d, wd / "bin" / d)
+    if (src / "Cargo.lock").is_file():                        # the lock is kept in the repo (pinned build)
+        shutil.copy2(src / "Cargo.lock", HERE / "Cargo.lock")
+    c["built"] = {"version": VERSION, "src_hash": src_hash(), "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    save_conf(c)
+    say(f"✓ studio-ff built in {time.time() - t0:.0f} s → {to_win(wd / 'bin' / 'studio-ff.exe')}")
+    return c["built"]
+
+
+def fonts(say=print) -> list:
+    d = fonts_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    got = []
+    for fam, weights in FONTS.items():
+        url = ("https://fonts.googleapis.com/css2?family=" + fam.replace(" ", "+") + ":wght@"
+               + ";".join(str(w) for w in weights))
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/4.0"})
+        css = urllib.request.urlopen(req, timeout=30).read().decode()
+        blocks = re.findall(r"font-weight:\s*(\d+);[^}]*?url\((https://[^)]+\.ttf)\)", css, re.S)
+        for w, u in blocks:
+            out = d / f"{fam.replace(' ', '')}-{w}.ttf"
+            if not out.is_file():
+                urllib.request.urlretrieve(u, out)
+            got.append(out.name)
+    for fam, generic in GENERIC.items():                       # the faces Chrome falls back to, renamed
+        for bold in (False, True):
+            src = _fc_match(generic, bold)
+            out = d / _alias_name(fam, bold)
+            out.write_bytes(rename_font(src.read_bytes(), fam, "Bold" if bold else "Regular"))
+            got.append(out.name)
+    say(f"✓ {len(got)} font files in {to_win(d)} (kit faces OFL; fallbacks = this machine's {', '.join(GENERIC.values())})")
+    return got
+
+
+def _alias_name(fam: str, bold: bool) -> str:
+    return f"fallback-{fam.replace(' ', '')}-{'700' if bold else '400'}.ttf"
+
+
+def alias_names() -> list:
+    return [_alias_name(f, b) for f in GENERIC for b in (False, True)]
+
+
+def _fc_match(generic: str, bold: bool) -> Path:
+    r = subprocess.run(["fc-match", "-f", "%{file}", f"{generic}:weight={'bold' if bold else 'regular'}"],
+                       capture_output=True, text=True)
+    p = Path(r.stdout.strip())
+    if r.returncode or not p.suffix.lower() == ".ttf" or not p.is_file():
+        raise FFError("deps", f"fontconfig gives no TrueType face for {generic} (fc-match): {r.stdout or r.stderr}")
+    return p
+
+
+def rename_font(data: bytes, family: str, sub: str) -> bytes:
+    """The TrueType font `data` with a new name table (family, subfamily, full and PostScript names; Windows Unicode
+    en-US): the old name table is left in place unreferenced and the new one appended (no font library needed)."""
+    import struct
+    if data[:4] not in (b"\x00\x01\x00\x00", b"true"):
+        raise FFError("bad", "not a TrueType font")
+    n = struct.unpack(">H", data[4:6])[0]
+    recs = {}
+    for i in range(n):
+        tag, chk, off, ln = struct.unpack(">4sIII", data[12 + 16 * i:28 + 16 * i])
+        recs[tag] = (i, off, ln)
+    if b"name" not in recs:
+        raise FFError("bad", "font has no name table")
+    names = [(1, family), (2, sub), (4, f"{family} {sub}" if sub != "Regular" else family),
+             (6, (family + "-" + sub).replace(" ", ""))]
+    store, rows = b"", b""
+    for nid, text in names:
+        t = text.encode("utf-16-be")
+        rows += struct.pack(">HHHHHH", 3, 1, 0x409, nid, len(t), len(store))
+        store += t
+    table = struct.pack(">HHH", 0, len(names), 6 + 12 * len(names)) + rows + store
+    out = bytearray(data)
+    out += b"\0" * (-len(out) % 4)
+    off = len(out)
+    out += table + b"\0" * (-len(table) % 4)
+    i = recs[b"name"][0]
+    chk = sum(struct.unpack(f">{(len(table) + 3) // 4}I", table + b"\0" * (-len(table) % 4))) & 0xFFFFFFFF
+    struct.pack_into(">4sIII", out, 12 + 16 * i, b"name", chk, off, len(table))
+    return bytes(out)
+
+
+# ------------------------------------------------------------------ lock (one fast-path job at a time)
+def lock(film: str) -> Path:
+    p = win_dir() / "lock"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        cur = json.loads(p.read_text())
+        if cur.get("pid") and Path(f"/proc/{cur['pid']}").exists() and cur["pid"] != os.getpid():
+            raise FFError("busy", f"a fast-path render is running ({cur.get('film')})")
+    except (OSError, ValueError):
+        pass
+    p.write_text(json.dumps({"film": film, "pid": os.getpid(), "at": time.strftime("%Y-%m-%dT%H:%M:%S")}))
+    return p
+
+
+def unlock(p: Path) -> None:
+    try:
+        if json.loads(p.read_text()).get("pid") == os.getpid():
+            p.unlink()
+    except (OSError, ValueError):
+        pass
+
+
+# ------------------------------------------------------------------ CLI
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="sh bin/studio fframes")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("status"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("config")
+    p.add_argument("--ffmpeg"); p.add_argument("--libclang"); p.add_argument("--win-dir")
+    sub.add_parser("build")
+    sub.add_parser("fonts")
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "status":
+            st = status()
+            if a.json:
+                print(json.dumps(st, ensure_ascii=False))
+            else:
+                for p in st["parts"]:
+                    mark = "✓" if p["ok"] else ("✗" if p.get("needed", True) else "·")
+                    print(f"{mark} {p['name']:<10} {p['info']}" + ("" if p["ok"] else f"  → {p['fix']}"))
+                print("✓ the fast path is usable" if st["usable"] else "✗ the fast path is not usable yet")
+            return st["exit"]
+        if a.cmd == "config":
+            c = load_conf()
+            if a.ffmpeg:
+                c["ffmpeg_dir"] = a.ffmpeg
+            if a.libclang:
+                c["libclang"] = a.libclang
+            if a.win_dir:
+                c["win_dir"] = a.win_dir
+            save_conf(c)
+            print(json.dumps({k: v for k, v in c.items() if k != "built"}, indent=1))
+            return 0
+        if a.cmd == "build":
+            build()
+            return 0
+        if a.cmd == "fonts":
+            fonts()
+            return 0
+    except FFError as e:
+        print(f"✗ {e.message}", file=sys.stderr)
+        return e.exit
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

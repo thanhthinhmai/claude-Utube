@@ -93,7 +93,7 @@ class FakeEngine:
         self.old = engine.run, engine.browser, os.environ.get("STUDIO_DATA")
         engine.run = fake_run
         COUNT.update(video_frames=0, audio=0, fail_after=None)
-        engine.browser = lambda: {"browser": "", "gl": None, "renderer": "fake"}
+        engine.browser = lambda *a, **k: {"browser": "", "gl": None, "renderer": "fake"}
         os.environ["STUDIO_DATA"] = str(self.tmp / "data")
         return self.tmp
 

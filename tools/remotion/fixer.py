@@ -174,6 +174,8 @@ def reuse_plan(doc: dict, fresh: bool = False, scale: float = 1) -> tuple:
         return "all", [], "scale changed"
     if rec.get("renderer") != "gpu":
         return "all", [], "software render"
+    if rec.get("path", "remotion") != F.renderer(doc):                     # specs/082: the other path's pixels
+        return "all", [], "drawn by the other path"
     if rec.get("segments_key") != F.segments_key(doc):
         return "all", [], "shot lengths changed"
     if rec["reuse_key"] != F.reuse_key(doc):
@@ -197,7 +199,7 @@ def render(doc: dict, fresh: bool = False, scale: float = 1, log=print) -> dict:
     if mode == "none":
         log(f"render: reusing {raw.name}: 0 shots to draw")
         return _keep_raw(doc, n_shots, log)
-    br = engine.browser()
+    br = _browser(doc, log)
     h = F.hashes(doc)
     work = F.out_dir(doc) / ".parts" / (h["kit_hash"] + h["film_hash"] + (f"-s{scale}" if scale != 1 else ""))
     if fresh:
@@ -230,9 +232,32 @@ def render(doc: dict, fresh: bool = False, scale: float = 1, log=print) -> dict:
            "shot_hashes": F.shot_hashes(doc), "kit_files": F.kit_hashes(doc),
            "reuse_key": F.reuse_key(doc), "segments_key": F.segments_key(doc), "scale": scale,
            "audio_key": akey, "sound": state, "reused": 0, "drawn": "all", "why_full": why, "frames_gen": old_gen + 1,
-           "prev": str(raw.parent / ".prev" / raw.name) if (raw.parent / ".prev" / raw.name).is_file() else None}
+           "prev": str(raw.parent / ".prev" / raw.name) if (raw.parent / ".prev" / raw.name).is_file() else None,
+           **_path_rec(br, log)}
     F.write_record(doc, rec)
     return rec
+
+
+def _browser(doc: dict, log=print) -> dict:
+    """engine.browser(doc), with the path and GPU logged (specs/082 FR-011); the fast path's stage times start at 0."""
+    br = engine.browser(doc, log=log)
+    if br.get("path") == "fframes":
+        import ffpath
+        for k in ffpath.STAGES:
+            ffpath.STAGES[k] = 0.0
+        log(f"path fframes · gpu {br['renderer']}")
+    return br
+
+
+def _path_rec(br: dict, log=print) -> dict:
+    """The record's path, gpu and stages (data-model.md); the stages are logged at the end."""
+    if br.get("path") != "fframes":
+        return {"path": "remotion"}
+    import ffpath
+    st = ffpath.stages()
+    log("stages: " + " · ".join(f"{k} {v} s" for k, v in st.items()))
+    ffpath.release()
+    return {"path": "fframes", "gpu": br["renderer"], "stages": st}
 
 
 def _keep_raw(doc: dict, n_shots: int, log=print) -> dict:
@@ -247,7 +272,7 @@ def _keep_raw(doc: dict, n_shots: int, log=print) -> dict:
         work = F.out_dir(doc) / ".fix"
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir()
-        snd, state, key = sound(doc, engine.browser(), work / "sound.aac", log=log)
+        snd, state, key = sound(doc, engine.browser(doc, log=log), work / "sound.aac", log=log)
         new = work / "raw.mp4"
         mux(raw, snd, new)
         check_frames(new, tl["total"])
@@ -277,15 +302,25 @@ def fix(doc: dict, wanted: list, log=print) -> dict:
         raise F.RmError("bad", f"{raw.name} has {n} frames but the timeline has {tl['total']}: shot lengths changed,"
                                f" so a fix cannot splice; run sh bin/studio remotion render {doc['dir'].name}")
     rows = F.ranges(doc, wanted)
-    br = engine.browser()
+    br = _browser(doc, log)
     work = F.out_dir(doc) / ".fix"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
     t0 = time.time()
-    jobs = [{"kind": "video", "from": a, "to": b - 1, "out": str(work / f"{s}.mp4"), "muted": True} for s, a, b in rows]
-    engine.run(doc, jobs, br, on_line=lambda o: log(f"  {Path(o['done']).stem}: {o['frames']} frames ({time.time() - t0:.0f} s)"))
     marks = F.marks(doc)
-    pieces = {s: (work / f"{s}.mp4", 0) for s, _, _ in rows}
+    draw, redrawn = rows, [s for s, _, _ in rows]
+    if br.get("path") == "fframes":
+        # specs/082 R6: a fast-path video has key frames at its part starts, not at every shot: draw the whole parts
+        # holding the shots and splice at the part edges, so every frame outside them is copied as it was
+        plan = parts(doc)
+        hit = [i for i, (a, b, _) in enumerate(plan) if any(a < rb and ra < b for _, ra, rb in rows)]
+        draw = [(f"P{i}", plan[i][0], plan[i][1]) for i in hit]
+        marks = [[round(a / doc["fps"], 4), round(b / doc["fps"], 4), "", f"P{i}"] for i, (a, b, _) in enumerate(plan)]
+        redrawn = [s["shot"] for s in doc["timeline"]["segments"] if any(a <= s["a"] < b for _, a, b in draw)]
+        log(f"fix: fast path draws whole part(s) {', '.join(f'{p} (frames {a}–{b - 1})' for p, a, b in draw)}")
+    jobs = [{"kind": "video", "from": a, "to": b - 1, "out": str(work / f"{s}.mp4"), "muted": True} for s, a, b in draw]
+    engine.run(doc, jobs, br, on_line=lambda o: log(f"  {Path(o['done']).stem}: {o['frames']} frames ({time.time() - t0:.0f} s)"))
+    pieces = {s: (work / f"{s}.mp4", 0) for s, _, _ in draw}
     spliced = work / "spliced.mp4"
     res = splice.splice(raw, marks, pieces, spliced, crf=16)
     check_frames(spliced, tl["total"])
@@ -301,18 +336,18 @@ def fix(doc: dict, wanted: list, log=print) -> dict:
     rk, sk = F.reuse_key(doc), F.segments_key(doc)
     rec.update({"reuse_key": rk if rec.get("reuse_key") == rk else None,          # the other shots: still the old code?
                 "segments_key": sk if rec.get("segments_key") == sk else None,
-                "audio_key": akey, "sound": state, "reused": len(F.shot_hashes(doc)) - len(rows),
+                "audio_key": akey, "sound": state, "reused": len(F.shot_hashes(doc)) - len(redrawn),
                 "drawn": [s for s, _, _ in rows], "why_full": None,
                 "frames_gen": (rec.get("frames_gen") or 0) + (0 if exact else 1)})   # specs/050 R1 (analyze R1)
     hashes = rec.get("shot_hashes") or {}
     now = F.shot_hashes(doc)
-    for s, _, _ in rows:
+    for s in redrawn:                       # every shot drawn again from the current code (whole parts on the fast path)
         if s in now:
             hashes[s] = now[s]
     rec.update({"kind": "fix", "at": time.strftime("%Y-%m-%dT%H:%M:%S"), **F.hashes(doc), "total": tl["total"],
                 "shots": [s for s, _, _ in rows], "renderer": "software" if br["renderer"] == "software" else "gpu",
                 "frames_ok": True, "shot_hashes": hashes, "exact": bool(res.get("exact")) if isinstance(res, dict) else False,
-                "prev": str(raw.parent / ".prev" / raw.name)})
+                "prev": str(raw.parent / ".prev" / raw.name), **_path_rec(br, log)})
     F.write_record(doc, rec)
     return rec
 
@@ -374,7 +409,7 @@ def render_clip(doc: dict, shot: str, out: Path, scale: float = 0.5) -> Path:
     """One shot as a short clip with its voice and music (GPU, software refused), for a step that shows a shot without
     a film video yet (specs/076 R11: the sample shot of an action). Nothing of the film's renders is touched."""
     (_, a, b), = F.ranges(doc, [shot])
-    br = engine.browser()
+    br = engine.browser(doc)
     if br["renderer"] == "software":
         raise F.RmError("software", "no GPU for the clip: stop and ask the owner")
     out = Path(out)
@@ -394,7 +429,7 @@ def render_part(doc: dict, pid: str, shots: list, log=print) -> dict:
     copy is kept as <pid>.prev.mp4. Returns {from, to, frames, renderer, seconds}."""
     rows = F.ranges(doc, shots)
     f0, f1 = rows[0][1], rows[-1][2] - 1
-    br = engine.browser()
+    br = _browser(doc, log)
     if br["renderer"] == "software":
         raise F.RmError("software", "no GPU for the part video: stop and ask the owner")
     pd = parts_dir(doc)
@@ -426,7 +461,7 @@ def render_part(doc: dict, pid: str, shots: list, log=print) -> dict:
     shutil.rmtree(work, ignore_errors=True)
     return {"from": f0, "to": f1, "frames": f1 - f0 + 1, "video": str(out.relative_to(doc["dir"])),
             "prev": str(prev.relative_to(doc["dir"])) if prev.is_file() else None,
-            "renderer": "gpu", "seconds": round(time.time() - t0, 1)}
+            "renderer": "gpu", "seconds": round(time.time() - t0, 1), **_path_rec(br, log)}
 
 
 def master_from_parts(doc: dict, order: list, log=print) -> dict:
@@ -447,7 +482,7 @@ def master_from_parts(doc: dict, order: list, log=print) -> dict:
     video = work / "video.mp4"
     _concat(files, video)
     check_frames(video, tl["total"])
-    br = engine.browser()
+    br = _browser(doc, log)
     snd, state, akey = sound(doc, br, work / "sound.aac", log=log)
     new = work / "raw.mp4"
     mux(video, snd, new)
@@ -461,7 +496,8 @@ def master_from_parts(doc: dict, order: list, log=print) -> dict:
            "kit_files": F.kit_hashes(doc), "reuse_key": F.reuse_key(doc), "segments_key": F.segments_key(doc), "scale": 1,
            "audio_key": akey, "sound": state, "reused": 0, "drawn": "parts", "why_full": None, "from_parts": list(order),
            "frames_gen": old_gen + 1,
-           "prev": str(raw.parent / ".prev" / raw.name) if (raw.parent / ".prev" / raw.name).is_file() else None}
+           "prev": str(raw.parent / ".prev" / raw.name) if (raw.parent / ".prev" / raw.name).is_file() else None,
+           **_path_rec(br, log)}
     F.write_record(doc, rec)
     log(f"master from parts: {len(order)} part(s) joined, {tl['total']} frames, sound {state}")
     return rec

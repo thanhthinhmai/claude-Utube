@@ -129,6 +129,17 @@ CAM = KIT / "cam"                                       # specs/065: the 3D came
 _USES_CAM = re.compile(r"""from\s+['"][./]*engine/cam['"]""")
 
 
+RENDERERS = ("remotion", "fframes")                          # specs/082: who draws the video
+
+
+def renderer(doc: dict) -> str:
+    """film.json → renderer: "remotion" (default) or "fframes" (the fast path, specs/082)."""
+    r = doc.get("renderer") or "remotion"
+    if r not in RENDERERS:
+        raise RmError("bad", f"film.json: renderer must be one of {', '.join(RENDERERS)}, not {r!r}")
+    return r
+
+
 def uses_cam(doc: dict) -> bool:
     """specs/065 research R1: does an episode/*.ts(x) of the film import '../../engine/cam'?"""
     ep = doc["dir"] / "episode"
