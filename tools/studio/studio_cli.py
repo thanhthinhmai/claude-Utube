@@ -118,11 +118,15 @@ def job_adopt(a) -> int:
         from studio import host
         owner = host.owner_id(Path(HOST["data"]))
         lib = Path(HOST["data"]) / "accounts" / owner / "films" / film if owner else None
-        st = appsync.find_store(film, app_film=lambda _n: lib if lib and lib.is_dir() else None)
-        r = appsync.pull(src, st)
-        out(f"✓ pulled {len(r['files'])} file(s) from {r['store']}")
-        appsync.push(src, st)
-        out("✓ pushed to the app")
+        if owner and not lib.exists() and not appsync.project_video(src).is_file():
+            # a film still being made: the app has no copy to pull from and there is no video to push yet
+            out("✓ a new film with no video yet: nothing to pull or push")
+        else:
+            st = appsync.find_store(film, app_film=lambda _n: lib if lib and lib.is_dir() else None)
+            r = appsync.pull(src, st)
+            out(f"✓ pulled {len(r['files'])} file(s) from {r['store']}")
+            appsync.push(src, st)
+            out("✓ pushed to the app")
     except appsync.SyncError as e:
         print(f"✗ {e}", file=sys.stderr)
         return 4 if e.code == 1 else e.code

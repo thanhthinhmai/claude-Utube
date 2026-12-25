@@ -82,6 +82,23 @@ class Adopt(unittest.TestCase):
         self.assertTrue(self.reviews.load(self.rv["id"])["moved_to_app"])
         self.assertEqual(self.run_adopt(True)[0], 2)                           # twice: already the app's
 
+    def test_film_with_no_video_yet(self):
+        """2026-12-25 (vay-gio): a film at the Voice step moves too; the app has no copy, there is no video to push."""
+        (self.proj / "films" / "coin" / "out" / "coin-final.mp4").unlink()
+        code, text, push = self.run_adopt(True, mock.Mock(side_effect=AssertionError("nothing to pull")))
+        self.assertEqual(code, 0, text)
+        self.assertFalse(push.called)
+        j = self.jobs.load(self.jid)
+        self.assertEqual(j["source"], "app")
+        self.assertTrue((Path(j["film_dir"]) / "episode" / "shots.tsx").is_file())
+
+    def test_no_video_but_in_the_app_still_syncs(self):
+        (self.proj / "films" / "coin" / "out" / "coin-final.mp4").unlink()
+        (self.data / "accounts" / "owner" / "films" / "coin").mkdir(parents=True)
+        code, text, push = self.run_adopt(True)
+        self.assertEqual(code, 0, text)
+        self.assertTrue(push.called)
+
     def test_unpulled_edits_refused(self):
         from filmcheck import appsync
 
