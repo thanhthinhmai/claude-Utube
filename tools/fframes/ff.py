@@ -55,11 +55,17 @@ class FFError(Exception):
 
 
 # ------------------------------------------------------------------ machine
+def cmd_exe():
+    """cmd.exe from PATH, or at its fixed place: the app's Linux (ClaudeUtube) sets appendWindowsPath=false, so PATH
+    has no Windows folders there even though Windows programs still run (WSL interop)."""
+    return shutil.which("cmd.exe") or next((str(p) for p in (Path("/mnt/c/Windows/System32/cmd.exe"),) if p.exists()), None)
+
+
 def available() -> bool:
     """Windows + WSL: the fast path can reach the Windows side (research R1). A fake drawing program counts."""
     if os.environ.get("STUDIO_FF_FAKE"):
         return True
-    return Path("/proc/sys/fs/binfmt_misc/WSLInterop").exists() and shutil.which("cmd.exe") is not None
+    return Path("/proc/sys/fs/binfmt_misc/WSLInterop").exists() and cmd_exe() is not None
 
 
 def _cmd(parts, timeout: int = 60, env: dict = None) -> subprocess.CompletedProcess:
@@ -71,7 +77,7 @@ def _cmd(parts, timeout: int = 60, env: dict = None) -> subprocess.CompletedProc
     if env:
         e.update(env)
         e["WSLENV"] = ":".join([x for x in (os.environ.get("WSLENV") or "").split(":") if x] + list(env))
-    return subprocess.run(["cmd.exe", "/c", *parts], capture_output=True, text=True, timeout=timeout, cwd="/mnt/c", env=e)
+    return subprocess.run([cmd_exe() or "cmd.exe", "/c", *parts], capture_output=True, text=True, timeout=timeout, cwd="/mnt/c", env=e)
 
 
 def to_wsl(win: str) -> Path:
