@@ -2211,6 +2211,18 @@ def app_film(name: str):
         return None
 
 
+def job_film(name: str):
+    """The film in the folder of its newest job of the running app (a film still being made has no library copy), else None."""
+    try:
+        sys.path.insert(0, str(HERE.parent / "studio"))
+        from studio import host
+        ptr = host.running_pointer(Path(os.environ.get("STUDIO_ROOT") or HERE.parents[1]))
+        found = [d for d in (Path(ptr["data"]) / "jobs").glob(f"*/films/{name}") if d.is_dir()] if ptr else []
+        return max(found, key=lambda d: d.parents[1].name, default=None)
+    except Exception:                       # as app_film: the app's state never stops a command
+        return None
+
+
 def shot_film(a, quiet=False) -> Path:
     """--dir, else the app owner's copy of the film, else films/<film> of the project. Prints `film: <folder>`."""
     import re
@@ -2291,7 +2303,7 @@ def _sync_store(a):
     film = (Path(os.environ.get("STUDIO_ROOT") or HERE.parents[1]) / "films" / a.film).resolve()
     if not film.is_dir():
         raise appsync.SyncError(2, f"film folder not found: {film}")
-    st = appsync.find_store(a.film, a.dir, app_film)
+    st = appsync.find_store(a.film, a.dir, lambda n: app_film(n) or job_film(n))
     print(f"store: {st.label()}")
     return film, st
 
@@ -2300,7 +2312,7 @@ def cmd_film_push(a) -> int:
     from filmcheck import appsync
     try:
         film, st = _sync_store(a)
-        r = appsync.push(film, st, a.video, a.shots)
+        r = appsync.push(film, st, a.video, a.shots, code=a.code, say=print)
     except appsync.SyncError as e:
         ch = getattr(e, "changes", None)
         print(f"✗ {e.message}" + ("; nothing was copied" if ch else ""), file=sys.stderr)
@@ -2687,6 +2699,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("film"); s.add_argument("video"); s.add_argument("--shots"); s.add_argument("--dir")
     s = fm.add_parser("push", help="guarded copy of the film to the app store (specs/067)")
     s.add_argument("film"); s.add_argument("--dir"); s.add_argument("--video"); s.add_argument("--shots")
+    s.add_argument("--code", action="store_true", help="code, Blender sets and pictures only, for a film with no video yet (specs/085)")
     s = fm.add_parser("pull", help="bring the app copy's changes into the project (specs/067)")
     s.add_argument("film"); s.add_argument("--dir")
     s.add_argument("--force", action="store_true", help="take the app's version of files changed on both sides")

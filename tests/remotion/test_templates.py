@@ -128,6 +128,13 @@ class SaveTest(Base):
             TPL.save("demo", "other")
         self.assertFalse([p for p in (self.tmp / "my-styles").iterdir() if p.name.startswith(".")])
 
+    def test_a_film_with_blender_backgrounds_is_not_saved(self):
+        (self.film / "episode" / "plates.ts").write_text("")                                 # specs/085 FR-012
+        with self.assertRaises(F.RmError) as e:
+            TPL.save("demo", "night")
+        self.assertIn("Blender backgrounds", e.exception.message)
+        self.assertFalse((self.tmp / "my-styles" / "night").exists())
+
     def test_no_parts_no_master_and_static_files(self):
         (self.film / "episode" / "parts.tsx").unlink()
         (self.film / "demo.mp4").unlink()

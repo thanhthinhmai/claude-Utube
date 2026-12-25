@@ -5,8 +5,10 @@
 //! The video encoder is NVENC by default (specs/083 research R1: the LGPL FFmpeg the app ships has no libx264);
 //! "encoder": "x264" is for a hand build linked to a GPL FFmpeg (spec 082).
 //! "encoder": "png" writes each clip as lossless PNG frames in a .mov: a batch of stills (specs/084).
+//! A clip's "images" (specs/085: background plates) are decoded before the clip and dropped after it; a bad one is exit 2.
 //! Frame n is read from <frames>\f<n:06>.svg.gz. JSON lines on stdout, logs on stderr.
 use ash::vk;
+use fframes::media::ImageData;
 use fframes::{AudioMap, DynamicMediaProvider, EncoderOptions, FFramesContext, Frame, RawFontData, RenderOptions, Svgr, Video};
 use fframes_skia_renderer::{SkiaFFramesRenderer, SkiaPipelineConfig, vulkan::SkiaVulkanCtx};
 use serde::Deserialize;
@@ -14,7 +16,17 @@ use serde_json::json;
 use std::{io::Read, path::{Path, PathBuf}, process::ExitCode, sync::Arc, time::Instant};
 
 #[derive(Deserialize)]
-struct Clip { name: String, from: usize, to: usize, out: String }
+struct Clip { name: String, from: usize, to: usize, out: String, #[serde(default)] images: Vec<Image> }
+
+/// A picture a clip's frames show: `name` is the exact href in the SVG.
+#[derive(Deserialize)]
+struct Image { name: String, path: String }
+
+/// Why a job stopped: the message, the frame, and the image that could not be read (exit 2: trying again is no use).
+struct Fault { msg: String, frame: Option<usize>, image: Option<String> }
+impl From<(String, Option<usize>)> for Fault {
+    fn from((msg, frame): (String, Option<usize>)) -> Self { Fault { msg, frame, image: None } }
+}
 
 #[derive(Deserialize)]
 struct Still { frame: usize, out: String }
@@ -146,29 +158,42 @@ fn fonts(dir: &Path) -> Result<DynamicMediaProvider<'static>, String> {
     Ok(m)
 }
 
-fn run_sized<const W: usize, const H: usize, const FPS: usize>(job: &Job, gpu: &SkiaVulkanCtx) -> Result<(), (String, Option<usize>)> {
-    let dir = PathBuf::from(&job.frames);
-    let media = fonts(Path::new(&job.fonts)).map_err(|e| (e, None))?;
-    let total = job.total.max(job.clips.iter().map(|c| c.to + 1).max().unwrap_or(0))
-        .max(job.still.as_ref().map(|s| s.frame + 1).unwrap_or(0));
-    let video = Frames::<W, H, FPS> { dir: &dir, total };
-    let (enc, params) = encoder_of(job).map_err(|e| (e, None))?;
-    if job.still.is_none() && !has_encoder(enc) {
-        return Err((format!("this FFmpeg has no {enc} encoder"), None));
+/// The fonts plus the clip's images, decoded to RGBA on all cores. Only the pixels are kept, not the files' bytes.
+fn with_images(fonts_dir: &Path, images: &[Image]) -> Result<DynamicMediaProvider<'static>, Fault> {
+    let mut m = fonts(fonts_dir).map_err(|e| (e, None))?;
+    let n = std::thread::available_parallelism().map(|x| x.get()).unwrap_or(4).min(images.len().max(1));
+    let decode = |im: &Image| -> Result<ImageData<'static>, Fault> {
+        let bad = |e: String| Fault { msg: format!("image {}: {e}", im.name), frame: None, image: Some(im.name.clone()) };
+        let bytes = std::fs::read(&im.path).map_err(|e| bad(e.to_string()))?;
+        let d = ImageData::new_from_bytes(&im.name, &bytes).map_err(|e| bad(format!("{e:?}")))?;
+        Ok(ImageData::new_from_raw_data(d.image.clone(), im.name.clone(), d.metadata.clone()))
+    };
+    let decode = &decode;
+    let done: Vec<Vec<Result<ImageData<'static>, Fault>>> = std::thread::scope(|s| {
+        let hs: Vec<_> = (0..n).map(|k| s.spawn(move || images.iter().skip(k).step_by(n).map(decode).collect::<Vec<_>>())).collect();
+        hs.into_iter().map(|h| h.join().expect("an image thread stopped")).collect()
+    });
+    for d in done.into_iter().flatten() {
+        let d = d?;
+        m = m.with_image(d.filename.clone(), d);
     }
-    let params: Vec<(&str, &str)> = params.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let tmp = std::env::temp_dir().join("studio-ff");
+    Ok(m)
+}
+
+/// The render options with one set of media: a clip with its own images gets its own.
+fn options<'a>(job: &Job, media: &'a DynamicMediaProvider<'static>, enc: &'static str, params: &'a [(&'a str, &'a str)],
+               tmp: &'a PathBuf) -> RenderOptions<'a, 'a> {
     let mut opts = RenderOptions {
-        media: Some(&media),
+        media: Some(media),
         logger: fframes::FFramesLoggerVariant::Silent,
         load_system_fonts: false,
         default_font: "Bricolage Grotesque",
-        tmp_files_directory: Some(&tmp),
+        tmp_files_directory: Some(tmp),
         scale_resolution: job.scale,
         video_encoder_options: EncoderOptions {
             preferred_encoder: Some(enc),
             color_matrix: fframes::pix_fmt::YuvMatrix::Bt709,
-            codec_params: Some(&params),
+            codec_params: Some(params),
             ..Default::default()
         },
         ..Default::default()
@@ -176,6 +201,22 @@ fn run_sized<const W: usize, const H: usize, const FPS: usize>(job: &Job, gpu: &
     if enc == "png" {
         opts.video_encoder_options.pixel_format = fframes::ffmpeg_sys_fframes::AVPixelFormat::AV_PIX_FMT_RGB24;
     }
+    opts
+}
+
+fn run_sized<const W: usize, const H: usize, const FPS: usize>(job: &Job, gpu: &SkiaVulkanCtx) -> Result<(), Fault> {
+    let dir = PathBuf::from(&job.frames);
+    let media = fonts(Path::new(&job.fonts)).map_err(|e| (e, None))?;
+    let total = job.total.max(job.clips.iter().map(|c| c.to + 1).max().unwrap_or(0))
+        .max(job.still.as_ref().map(|s| s.frame + 1).unwrap_or(0));
+    let video = Frames::<W, H, FPS> { dir: &dir, total };
+    let (enc, params) = encoder_of(job).map_err(|e| (e, None))?;
+    if job.still.is_none() && !has_encoder(enc) {
+        return Err((format!("this FFmpeg has no {enc} encoder"), None).into());
+    }
+    let params: Vec<(&str, &str)> = params.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let tmp = std::env::temp_dir().join("studio-ff");
+    let mut opts = options(job, &media, enc, &params, &tmp);
     if let Some(st) = &job.still {
         // a lossless still: PNG frames in a .mov (fframes picks the codec by extension); WSL cuts the PNG out
         opts.frame_range = Some(st.frame..st.frame + 1);
@@ -190,10 +231,12 @@ fn run_sized<const W: usize, const H: usize, const FPS: usize>(job: &Job, gpu: &
     }
     for c in &job.clips {
         if c.to < c.from {
-            return Err((format!("clip {}: to < from", c.name), Some(c.from)));
+            return Err((format!("clip {}: to < from", c.name), Some(c.from)).into());
         }
-        opts.frame_range = Some(c.from..c.to + 1);
         let t = Instant::now();
+        let own = if c.images.is_empty() { None } else { Some(with_images(Path::new(&job.fonts), &c.images)?) };   // dropped with the clip
+        let mut opts = options(job, own.as_ref().unwrap_or(&media), enc, &params, &tmp);
+        opts.frame_range = Some(c.from..c.to + 1);
         fframes::render(&c.out, &video, SkiaFFramesRenderer::new(SkiaPipelineConfig::default(), gpu), &opts)
             .map_err(|e| (format!("clip {}: {e}", c.name), Some(c.from)))?;
         say(json!({"done": c.out, "frames": c.to - c.from + 1, "seconds": t.elapsed().as_secs_f64()}));
@@ -227,7 +270,10 @@ fn run(path: &str) -> ExitCode {
     };
     match r {
         Ok(()) => { say(json!({"ok": true})); ExitCode::SUCCESS }
-        Err((e, f)) => fail(e, f, 1),
+        Err(e) => {
+            say(json!({"error": e.msg, "frame": e.frame, "image": e.image}));
+            ExitCode::from(if e.image.is_some() { 2 } else { 1 })
+        }
     }
 }
 

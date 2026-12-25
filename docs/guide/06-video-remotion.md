@@ -199,9 +199,35 @@ Kiểm hình giống Remotion: `sh bin/studio remotion ffcompare <phim>` vẽ 30
 
 Lưu ý:
 - Máy không phải Windows, hay xưởng nhóm (máy chủ), thì phim dựng bằng Remotion.
-- Một shot có thứ fframes không vẽ được (`<img>`, đoạn chữ HTML) thì việc dừng và nêu tên shot.
+- Một shot có thứ fframes không vẽ được (`<img>`, đoạn chữ HTML) thì việc dừng và nêu tên shot. Ảnh nền thì dùng nền Blender (mục dưới).
 - `fix` trên đường nhanh vẽ lại cả phần (khoảng 10 giây phim) chứa shot sửa.
 - Video dựng bằng bộ mã hoá cũ (x264, trước specs/083) được vẽ lại cả phim một lần.
+
+## Nền 3D dựng bằng Blender (specs/085)
+
+Phim Remotion có thể đặt nhân vật vẽ phẳng lên nền do Blender dựng từ code của chính phim. Nền đứng yên thì một ảnh, nền có máy quay chạy thì mỗi khung một ảnh. Cần Blender 5.2 trên máy và GPU (`sh bin/studio blender status`).
+
+1. Viết bối cảnh ở `films/<phim>/blender/sets/<tên>.py`: `views(v)` khai các góc máy, `build(k, variant)` dựng cảnh (hộp, trụ, gạch, đèn, trời).
+2. Dựng ảnh nền:
+```
+sh bin/studio remotion plates <phim> --status       # góc máy nào mới, cũ, thiếu khung
+sh bin/studio remotion plates <phim>                # chỉ vẽ góc máy đã đổi
+sh bin/studio remotion plates <phim> street/door    # một góc
+```
+3. Trong shot: `import { Plate, at } from '../../engine/plate'; import * as P from './plates';` rồi `<Plate view={P.street_door} t={t}>…</Plate>`. `at(P.street_door, t, x, y)` cho biết điểm (x, y) mét của bối cảnh nằm ở đâu trên hình và một mét dài mấy điểm ảnh, để đặt chân nhân vật đúng chỗ.
+
+Lúc nào làm: nền đứng yên dựng trước bước Design. Nền có máy chạy dài đúng bằng shot, nên dựng sau khi Animatic đã chốt độ dài; thu lại giọng thì chạy lại `--status`.
+
+Phim đang làm trên app: hỏi Claude trong chat, vì nền chỉ dựng ở máy chủ xưởng, không dựng trong việc của app.
+```
+sh bin/studio film pull <phim>            # lấy bản trên app về
+sh bin/studio remotion plates <phim>
+sh bin/studio film push <phim> --code     # đưa code và ảnh nền sang app, không cần video
+```
+
+Lưu ý:
+- Nền chưa dùng chung được với máy quay 3D `withCam`. Phim có nền chưa lưu thành template được.
+- Thiếu một ảnh nền thì việc dựng dừng và nêu tên ảnh, không ra khung trống.
 
 ## Đọc tiếp
 

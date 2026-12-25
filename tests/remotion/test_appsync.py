@@ -173,5 +173,80 @@ class AppSync(unittest.TestCase):
             self.assertTrue(appsync.synced(rel, "x"), rel)
 
 
+OLD, NEW = "public/plates/street/wide-11111111/0000.jpg", "public/plates/street/wide-22222222/0000.jpg"
+
+
+class Plates(unittest.TestCase):
+    """specs/085 T024: a film still being made in the app gets its Blender backgrounds."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.env = fake_wsl(self.base)
+        self.film = project_film(self.base, NAME, {"episode/index.tsx": "export {};\n", "episode/plates.ts": "// 1\n", OLD: b"picture 1",
+                                                   "blender/sets/street.py": "def views(v): pass\n", "blender/sets/__pycache__/street.pyc": b"x"})
+        self.app = Path(self.env["FAKE_WSL_HOME"]) / ".local/share/claude-utube/jobs/j-1/films" / NAME      # no library copy yet
+        write_tree(self.app, {"episode/index.tsx": "export {};\n", "film.json": "{}"})
+
+    def cli(self, *args):
+        r = studio(self.base, self.env, "film", *args)
+        return r, r.stdout + r.stderr
+
+    def test_code_without_a_video(self):
+        r, says = self.cli("push", NAME)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--code", says)
+        r, says = self.cli("push", NAME, "--code")
+        self.assertEqual(r.returncode, 0, says)
+        self.assertIn("copying 3 files, 0.0 MB", says)
+        for rel in ("episode/plates.ts", OLD, "blender/sets/street.py"):
+            self.assertEqual((self.app / rel).read_bytes(), (self.film / rel).read_bytes())
+        self.assertFalse(list(self.app.rglob("*.pyc")) + list(self.app.glob("*.mp4")))
+
+    def test_old_pictures_leave_the_app(self):
+        self.cli("push", NAME, "--code")
+        write_tree(self.app, {"public/plates/own.jpg": b"not from a push"})
+        (self.film / OLD).unlink()
+        write_tree(self.film, {NEW: b"picture 2", "episode/plates.ts": "// 2\n"})
+        r, says = self.cli("push", NAME, "--code")
+        self.assertEqual(r.returncode, 1, says)                                 # the app has a file the project does not
+        (self.app / "public/plates/own.jpg").unlink()
+        r, says = self.cli("push", NAME, "--code")
+        self.assertEqual(r.returncode, 0, says)
+        self.assertIn("1 old plate pictures", says)
+        self.assertEqual([p.relative_to(self.app).as_posix() for p in (self.app / "public").rglob("*") if p.is_file()], [NEW])
+        self.assertEqual(self.cli("push", NAME, "--code")[0].returncode, 0)
+
+    def test_app_edit_refuses_the_push(self):
+        self.cli("push", NAME, "--code")
+        write_tree(self.app, {"blender/sets/street.py": "# edited in the app\n"})
+        write_tree(self.film, {"episode/plates.ts": "// 2\n"})
+        before = snapshot(self.app)
+        r, says = self.cli("push", NAME, "--code")
+        self.assertEqual(r.returncode, 1, says)
+        self.assertIn("blender/sets/street.py", says)
+        self.assertEqual(snapshot(self.app), before)
+        r, says = self.cli("pull", NAME)
+        self.assertEqual(r.returncode, 0, says)
+        self.assertEqual((self.film / "blender/sets/street.py").read_text(), "# edited in the app\n")
+        self.assertEqual(self.cli("push", NAME, "--code")[0].returncode, 0)
+
+    def test_a_video_never_goes_into_a_job(self):
+        write_tree(self.film, {f"out/{NAME}-final.mp4": b"V"})
+        r, says = self.cli("push", NAME)
+        self.assertEqual(r.returncode, 2, says)
+        self.assertIn("still being made in the app", says)
+
+    def test_a_library_film_with_a_video_carries_its_plates(self):
+        home = Path(self.env["FAKE_WSL_HOME"])
+        lib = app_store(home, NAME, {"episode/index.tsx": "export {};\n"})
+        write_tree(self.film, {f"out/{NAME}-final.mp4": b"V"})
+        r, says = self.cli("push", NAME)
+        self.assertEqual(r.returncode, 0, says)
+        self.assertEqual((lib / OLD).read_bytes(), b"picture 1")
+        self.assertEqual((lib / f"{NAME}.mp4").read_bytes(), b"V")
+
+
 if __name__ == "__main__":
     unittest.main()

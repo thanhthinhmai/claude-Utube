@@ -5,6 +5,8 @@
                                             one ffmpeg clip per clip of the job, coloured by the SVG of its first frame; with
                                            encoder png (specs/084) a .mov of PNG frames, each in its own SVG's colour
 FF_FAKE_BY_FRAME=1 colours a frame of a stills batch by its number (red = 10 x the frame).
+FF_FAKE_HREFS=<json file {film frame: [href]}> (specs/085): the pictures the frames show, as hrefs.json; studio-ff logs
+the pictures of each clip and stops with exit 2 when one is missing or its first bytes are "bad".
 Every run of studio-ff appends a line to $FF_FAKE_LOG."""
 import gzip
 import json
@@ -29,6 +31,12 @@ def frames(a, b, out):
         if nums:
             c = f"#{nums[f] * 10:02x}0000"
         (out / f"f{f:06d}.svg.gz").write_bytes(gzip.compress(f'<svg fill="{c}"/>'.encode()))
+    if os.environ.get("FF_FAKE_HREFS"):
+        want = json.loads(Path(os.environ["FF_FAKE_HREFS"]).read_text())
+        nums = json.loads(lst.read_text()) if lst.is_file() else None
+        seen = {str(f): want[str(nums[f] if nums else f)] for f in range(a, b + 1) if str(nums[f] if nums else f) in want}
+        if seen:
+            (out / "hrefs.json").write_text(json.dumps(seen))
     print(json.dumps({"frames": b - a + 1, "ms": 1, "width": 320, "height": 180}))
     return 0
 
@@ -49,11 +57,18 @@ def run(job_file):
     job = json.loads(Path(job_file).read_text())
     if os.environ.get("FF_FAKE_LOG"):
         with open(os.environ["FF_FAKE_LOG"], "a") as f:
-            f.write(json.dumps({"clips": [[c["from"], c["to"]] for c in job["clips"]], "encoder": job.get("encoder")}) + "\n")
+            row = {"clips": [[c["from"], c["to"]] for c in job["clips"]], "encoder": job.get("encoder")}
+            if any(c.get("images") for c in job["clips"]):
+                row["images"] = [[i["name"] for i in c.get("images", [])] for c in job["clips"]]
+            f.write(json.dumps(row) + "\n")
     if probe():
         return 3
     fr = Path(job["frames"])
     for c in job["clips"]:
+        for i in c.get("images", []):
+            if not Path(i["path"]).is_file() or Path(i["path"]).read_bytes()[-3:] == b"bad":
+                print(json.dumps({"error": f"{i['name']}: not a picture", "image": i["name"], "frame": c["from"]}))
+                return 2
         left = Path(os.environ.get("FF_FAKE_FAILS") or "/nonexistent")     # a file: the outcomes to come, "x" = this clip fails
         if left.is_file() and left.read_text():
             now, rest = left.read_text()[0], left.read_text()[1:]

@@ -11,7 +11,7 @@ locally or through wsl.exe, so both kinds of store behave the same; files go in 
 folder inside the film, then each is renamed into place (a new file: hard links of the old one are untouched).
 
 Sync record `.sync.json` in the app copy: {"at", "by": "push"|"pull", "files": {relpath: md5}} over episode/**,
-public/**, shot-notes.json, shots.json and <film>.mp4 (data-model.md)."""
+public/**, blender/**, shot-notes.json, shots.json and <film>.mp4 (data-model.md)."""
 import datetime as dt
 import hashlib
 import io
@@ -20,14 +20,16 @@ import os
 import shutil
 import subprocess
 import tarfile
+import tempfile
 from pathlib import Path
 
 DISTRO = "ClaudeUtube"          # desktop/core.js DISTRO
 WSL_USER = "studio"
 RECORD = ".sync.json"
 NOTES = "shot-notes.json"
-CODE_DIRS = ("episode", "public")
-SKIP_PARTS = ("out", "node_modules")
+CODE_DIRS = ("episode", "public", "blender")
+SKIP_PARTS = ("out", "node_modules", "__pycache__")
+PLATES = "public/plates/"        # Blender pictures: old ones leave the app copy with a push (specs/085)
 
 
 class SyncError(Exception):
@@ -75,7 +77,7 @@ def md5_file(p: Path) -> str:
 
 # ---------- the store ----------
 LIST_SH = r'''cd "$1" || exit 3
-{ for d in episode public; do [ -d "$d" ] && find "$d" -type f; done
+{ for d in episode public blender; do [ -d "$d" ] && find "$d" -type f; done
   for f in shot-notes.json shots.json "$2.mp4"; do [ -f "$f" ] && echo "$f"; done; } | while IFS= read -r f; do md5sum "$f"; done'''
 PUT_SH = r'''set -e
 cd "$1"
@@ -92,7 +94,11 @@ fi
   f=${f#./}; mkdir -p "$(dirname "$f")"; mv -f "$s/$f" "$f"
 done
 rm -rf "$s"'''
-FIND_SH = r'''ls -dt "$HOME"/.local/share/claude-utube/accounts/*/films/"$1" 2>/dev/null | head -n 1'''
+DROP_SH = r'''cd "$1" || exit 3
+while IFS= read -r f; do rm -f "./$f"; rmdir "$(dirname "./$f")" 2>/dev/null || :; done'''
+FIND_SH = r'''ls -dt "$HOME"/.local/share/claude-utube/accounts/*/films/"$1" 2>/dev/null | head -n 1 | grep . ||
+ls -dt "$HOME"/.local/share/claude-utube/jobs/*/films/"$1" 2>/dev/null | head -n 1'''
+JOBS = "/jobs/"                 # a film still being made lives in its job's folder until it is finished (specs/085)
 
 
 def wsl_exe() -> str:
@@ -107,6 +113,9 @@ class Store:
 
     def label(self) -> str:
         return self.path if self.where == "local" else f"{self.where}:{self.path}"
+
+    def in_job(self) -> bool:
+        return JOBS in self.path and self.path.rstrip("/").endswith(f"/films/{self.name}") and "/accounts/" not in self.path
 
     def _argv(self, script: str, *args) -> list:
         return [*self.prefix, "sh", "-c", script, "sh", self.path, *args]
@@ -172,6 +181,13 @@ class Store:
         if p.wait() != 0:
             raise SyncError(2, f"copy into the store failed ({self.label()}): {err.decode(errors='replace').strip()[:300]}")
 
+    def drop(self, rels: list) -> None:
+        if rels:
+            with tempfile.TemporaryFile() as f:
+                f.write("".join(f"{r}\n" for r in rels).encode())
+                f.seek(0)
+                self._run(DROP_SH, stdin=f)
+
     def record(self):
         b = self.read(RECORD)
         try:
@@ -230,7 +246,7 @@ def project_video(film: Path) -> Path:
 
 
 def project_code(film: Path, name: str) -> dict:
-    """{relpath: local path} of the project's code and sound layers (episode/**, public/**)."""
+    """{relpath: local path} of the project's code and sound layers (episode/**, public/**, blender/**)."""
     out = {}
     for top in CODE_DIRS:
         base = film / top
@@ -284,7 +300,7 @@ def app_changes(film: Path, store: Store, app: dict = None) -> dict:
             files.append({"file": rel, "app": "deleted" if rel not in app else ("new" if rel not in base else "changed")})
         notes = _notes_after(store.read(NOTES), _when(rec.get("at"))) if app.get(NOTES) != base.get(NOTES) else []
     else:
-        for rel in sorted(r for r in app if r.startswith("episode/")):
+        for rel in sorted(r for r in app if r.startswith(("episode/", "blender/"))):
             if app[rel] != proj.get(rel):
                 files.append({"file": rel, "app": "differs" if rel in proj else "only in app"})
         notes = _notes_after(store.read(NOTES), None) if files else []
@@ -348,14 +364,15 @@ def pull(film: Path, store: Store, stamp: str = None, force: bool = False) -> di
             "video": video, "record": rec["at"]}
 
 
-def push(film: Path, store: Store, video=None, shots=None) -> dict:
+def push(film: Path, store: Store, video=None, shots=None, code: bool = False, say=lambda m: None) -> dict:
     """Refuse (SyncError 1, details in .changes) when the app holds unpulled work; else keep the app's current
-    video as previous (only when the new one differs), copy video, shots.json, episode/, public/, check md5 (4)."""
+    video as previous (only when the new one differs), copy video, shots.json, episode/, public/, blender/, check md5 (4).
+    code: leave the video and shots.json alone (a film with no video yet); the same refusal."""
     name = store.name
     film = Path(film)
     src_video = Path(video).expanduser().resolve() if video else project_video(film)
-    if not src_video.is_file():
-        raise SyncError(2, f"no video to push: {src_video}")
+    if not code and not src_video.is_file():
+        raise SyncError(2, f"no video to push: {src_video} (--code copies the code and pictures without a video)")
     shots_src = Path(shots).expanduser().resolve() if shots else film / "out" / "shots.json"
     app = store.md5s()
     ch = app_changes(film, store, app)
@@ -363,26 +380,35 @@ def push(film: Path, store: Store, video=None, shots=None) -> dict:
         e = SyncError(1, "the app copy has changes the project does not have")
         e.changes = ch
         raise e
+    if not code and store.in_job():
+        raise SyncError(2, f"{name} is still being made in the app ({store.label()}): the app draws its video; push the code and pictures with --code")
     want = {}
-    new_md5 = md5_file(src_video)
     vrel = f"{name}.mp4"
-    video_new = app.get(vrel) != new_md5
-    if video_new:
+    new_md5 = None if code else md5_file(src_video)
+    video_new = not code and app.get(vrel) != new_md5
+    if code:
+        pass
+    elif video_new:
         want[vrel] = (src_video, new_md5)
         if shots_src.is_file():
             want["shots.json"] = (shots_src, md5_file(shots_src))
     elif shots_src.is_file() and app.get("shots.json") != md5_file(shots_src):
         want["shots.json"] = (shots_src, md5_file(shots_src))
-    for rel, p in project_code(film, name).items():
+    proj = project_code(film, name)
+    for rel, p in proj.items():
         h = md5_file(p)
         if app.get(rel) != h:
             want[rel] = (p, h)
+    old = sorted(r for r in ch["record"]["files"] if r.startswith(PLATES) and r in app and r not in proj) if ch["record"] else []
+    say(f"copying {len(want)} files, {sum(p.stat().st_size for p, _ in want.values()) / 1e6:.1f} MB"
+        + (f", and taking {len(old)} old plate pictures out of the app copy" if old else ""))
     store.put({rel: p for rel, (p, _) in want.items()}, rotate=video_new)
+    store.drop(old)
     after = store.md5s()
     bad = [rel for rel, (_, h) in want.items() if after.get(rel) != h]
     if bad:
         raise SyncError(4, f"copied files differ from the source: {', '.join(bad[:10])}")
     rec = _write_record(store, "push", after)
-    return {"store": store.label(), "video": "copied, previous kept" if video_new and vrel in app else
+    return {"store": store.label(), "video": "not touched" if code else "copied, previous kept" if video_new and vrel in app else
             ("copied" if video_new else "identical, not copied"), "files": sorted(r for r in want if is_code(r)),
-            "shots": "shots.json" in want, "checked": len(want), "record": rec["at"]}
+            "shots": "shots.json" in want, "checked": len(want), "dropped": old, "record": rec["at"]}

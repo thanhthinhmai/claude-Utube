@@ -21,7 +21,7 @@ from pathlib import Path
 import engine
 import film as F
 
-sys.path.insert(0, str(F.ROOT / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ae import splice  # noqa: E402
 
 SOUND_SLACK = 0.15       # s: AAC frames (1024 samples) at both ends; a cut file is far shorter
@@ -297,6 +297,20 @@ def changed_shots(doc: dict) -> list:
     return [s for s in F.shots(doc) if s in now and old.get(s) != now[s]]
 
 
+def _splice_plan(doc: dict, raw: Path, rows: list) -> list:
+    """The parts a fast-path fix draws whole and splices at: parts(doc), as render made them. A master joined from
+    approved parts (specs/076) starts its groups again in every part, so an edge of parts(doc) may not be a key frame there
+    and the splice would encode the whole film again (specs/085): then the shot starts that are key frames are the edges."""
+    plan = parts(doc)
+    total = doc["timeline"]["total"]
+    keys = splice.key_frames(raw, doc["timeline"].get("fps") or doc["fps"])
+    need = {e for a, b, _ in plan if any(a < rb and ra < b for _, ra, rb in rows) for e in (a, b)} - {0, total}
+    if need <= keys:
+        return plan
+    starts = sorted({0} | {s["a"] for s in doc["timeline"]["segments"] if s["a"] in keys})
+    return [(a, b, []) for a, b in zip(starts, [*starts[1:], total])]
+
+
 def fix(doc: dict, wanted: list, log=print) -> dict:
     tl, raw = doc["timeline"], F.raw(doc)
     if not raw.is_file():
@@ -316,7 +330,7 @@ def fix(doc: dict, wanted: list, log=print) -> dict:
     if br.get("path") == "fframes":
         # specs/082 R6: a fast-path video has key frames at its part starts, not at every shot: draw the whole parts
         # holding the shots and splice at the part edges, so every frame outside them is copied as it was
-        plan = parts(doc)
+        plan = _splice_plan(doc, raw, rows)
         hit = [i for i, (a, b, _) in enumerate(plan) if any(a < rb and ra < b for _, ra, rb in rows)]
         draw = [(f"P{i}", plan[i][0], plan[i][1]) for i in hit]
         marks = [[round(a / doc["fps"], 4), round(b / doc["fps"], 4), "", f"P{i}"] for i, (a, b, _) in enumerate(plan)]

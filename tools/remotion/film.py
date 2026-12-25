@@ -168,6 +168,11 @@ WALK = KIT / "walk.tsx"                                 # specs/068: counted onl
 _USES_WALK = re.compile(r"""from\s+['"][./]*engine/walk['"]""")
 
 
+PLATE = KIT / "plate.tsx"                               # specs/085: counted only for films importing it
+_USES_PLATE = re.compile(r"""from\s+['"][./]*engine/plate['"]""")
+PLATES_FILE = "plates.ts"                                # specs/085: episode/plates.ts, one declaration per camera view (generated)
+
+
 def _imports(doc: dict, pat) -> bool:
     ep = doc["dir"] / "episode"
     return ep.is_dir() and any(pat.search(f.read_text(encoding="utf-8", errors="replace"))
@@ -181,6 +186,10 @@ def has_design(doc: dict) -> bool:
 
 def uses_walk(doc: dict) -> bool:
     return _imports(doc, _USES_WALK)
+
+
+def uses_plate(doc: dict) -> bool:
+    return _imports(doc, _USES_PLATE)
 
 
 def uses_follow(doc: dict) -> bool:
@@ -241,6 +250,8 @@ def kit_files(doc: dict = None) -> list:
         files = [f for f in files if f != FOLLOW]
     if doc is not None and not uses_walk(doc):
         files = [f for f in files if f != WALK]
+    if doc is not None and not uses_plate(doc):
+        files = [f for f in files if f != PLATE]
     if _strip(doc):
         files = [f for f in files if f not in ACTING]
     if _strip_build(doc):
@@ -320,20 +331,24 @@ def helpers(doc: dict) -> dict:
 
 
 def _helpers(files: list) -> dict:
-    blocks, shared = {}, []
+    blocks, shared, views = {}, [], set()
     for fname, src in files:
         decls, other = _split_top(src)
         shared.append(f"== {fname}\n" + "".join(other))
+        if fname == PLATES_FILE:                     # specs/085: data; its words (ids, paths) are not uses
+            views = {n for n, _ in decls}
         for name, text in decls:
             if name in blocks:                       # declared twice: the whole film depends on both
                 shared.append(f"== {fname} {name}\n{text}")
             blocks[name] = blocks.get(name, "") + text
     names = sorted(blocks)
-    shared.append("names " + " ".join(names))
+    # specs/085: a view added or removed must not touch the shots that do not use it, so its name is not shared
+    shared.append("names " + " ".join(n for n in names if n not in views))
     # a shot's id named inside a non-shot declaration (FOLLOW's per-shot table, a list of shots) is data, not a use:
     # following it made every shot reach every other shot (coin-flip: editing S20 made S1 "changed")
     ids = {n for n in names if _SHOT_ID.fullmatch(n)}
     deps = {n: _words(t, names) - {n} - (set() if n in ids else ids) for n, t in blocks.items()}
+    deps.update({n: set() for n in views})
     return {"decls": {n: hashlib.sha256(t.encode()).hexdigest()[:12] for n, t in blocks.items()},
             "deps": deps, "shared": "\n".join(shared)}
 

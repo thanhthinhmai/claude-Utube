@@ -10,19 +10,22 @@ ffmpeg mix of the timeline's sound files (research R8) when the film's own code 
 import atexit
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import film as F
+import plates
 import stage
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(F.ROOT / "tools" / "fframes"))
-sys.path.insert(0, str(F.ROOT / "tools"))
+sys.path.insert(0, str(HERE.parent / "fframes"))         # the code's own folder: in a job of the app STUDIO_ROOT is the job folder
+sys.path.insert(0, str(HERE.parent))
 import ff  # noqa: E402
 from ae import splice  # noqa: E402
 
@@ -138,8 +141,51 @@ def frames(doc: dict, prog: Path, a: int, b: int, out: Path, comp: str = None, o
         if row.get("unsupported"):
             raise F.RmError("check", f"{where(doc, f, comp)} (frame {f}): {row['error']}; draw it in SVG or render this "
                                      f"film with Remotion (remove \"renderer\" from film.json)")
-        raise F.RmError("check", f"drawing the frames failed at frame {f}: {row.get('error') or r.stderr.strip()[-600:]}")
+        raise F.RmError("check", f"drawing the frames failed at {where(doc, f, comp)} (frame {f}): {row.get('error') or r.stderr.strip()[-600:]}")
     return row
+
+
+def shown(doc: dict, svg: Path, shot_of) -> dict:
+    """specs/085: the plates of the frames in `svg` ({file number: [src]}), checked against the film's views."""
+    p = svg / "hrefs.json"
+    return plates.shown(doc, json.loads(p.read_text()), shot_of) if p.is_file() else {}
+
+
+def with_plates(doc: dict, clips: list, show: dict, jd: Path) -> list:
+    """specs/085: the clips with the pictures their frames show, copied to the Windows side; a clip whose pictures pass
+    plates.CAP becomes several (`of`: the clip it is a part of), joined by _join without a new encode."""
+    if not show:
+        return [{**c, "of": c["out"]} for c in clips]
+    size, img, name, out = plates.weights(doc), jd / "img", {}, []
+    img.mkdir(parents=True, exist_ok=True)
+    for c in clips:
+        runs = plates.split(c["from"], c["to"], show, size)
+        for k, (a, b, srcs) in enumerate(runs):
+            for s in srcs:
+                name.setdefault(s, f"{len(name):05d}{Path(s).suffix.lower()}")
+            o = c["out"] if len(runs) == 1 else re.sub(r"(\.\w+)$", rf"_{k:03d}\1", c["out"])
+            out.append({**c, "name": f"{c['name']}_{k}" if len(runs) > 1 else c["name"], "from": a, "to": b, "out": o, "of": c["out"],
+                        "images": [{"name": plates.href(s), "path": ff.to_win(img / name[s])} for s in srcs]})
+    with ThreadPoolExecutor(8) as ex:
+        list(ex.map(lambda s: shutil.copyfile(plates.file_of(doc, s), img / name[s]), name))
+    return out
+
+
+def _join(jd: Path, clips: list) -> None:
+    """The parts of each split clip into the clip, stream copy (every part starts on a key frame)."""
+    by = {}
+    for c in clips:
+        by.setdefault(c["of"], []).append(c["out"])
+    for of, outs in by.items():
+        if outs == [of]:
+            continue
+        here = lambda o: jd / re.split(r"[\\/]", o)[-1]  # noqa: E731
+        lst = jd / "join.txt"
+        lst.write_text("".join(f"file '{here(o)}'\n" for o in outs))
+        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-map", "0:v", "-c", "copy",
+                            str(here(of))], capture_output=True, text=True)
+        if r.returncode:
+            raise F.RmError("check", f"joining {here(of).name}: {r.stderr.strip()[-300:]}")
 
 
 def _tag_sar(src: Path, out: Path) -> None:
@@ -171,12 +217,14 @@ def videos(doc: dict, jobs: list, key: str, comp: str = None, on_line=None) -> l
     shutil.rmtree(jd, ignore_errors=True)
     svg = jd / "svg"
     t0 = time.time()
-    row, have = {}, set()
+    row, have, show = {}, set(), {}
     for j in jobs:
         a, b = int(j["from"]), int(j["to"])
         if not set(range(a, b + 1)) <= have:
             row = frames(doc, prog, a, b, svg, comp)
             have |= set(range(a, b + 1))
+            show.update(shown(doc, svg, lambda f: where(doc, f, comp)))
+            (svg / "hrefs.json").unlink(missing_ok=True)
     t1 = time.time()
     W, H = _size(doc, row)
     scales = {float(j.get("scale") or 1) for j in jobs}
@@ -184,10 +232,13 @@ def videos(doc: dict, jobs: list, key: str, comp: str = None, on_line=None) -> l
         raise F.RmError("bad", "fast path: jobs of one run must share a scale")
     clips = [{"name": f"c{i}", "from": int(j["from"]), "to": int(j["to"]), "out": ff.to_win(jd / f"c{i}.mp4")}
              for i, j in enumerate(jobs)]
+    total = max(c["to"] for c in clips) + 1
+    clips = with_plates(doc, clips, show, jd)
     spec = {"width": W, "height": H, "fps": int(doc["timeline"].get("fps") or doc.get("fps") or 30),
             "frames": ff.to_win(svg), "fonts": ff.to_win(ff.fonts_dir()), "crf": int(jobs[0].get("crf") or 16),
-            "preset": "medium", "encoder": ENCODER, "scale": scales.pop(), "total": max(c["to"] for c in clips) + 1, "clips": clips}
+            "preset": "medium", "encoder": ENCODER, "scale": scales.pop(), "total": total, "clips": clips}
     _run(doc, spec, jd, at=lambda f: shot_at(doc, f))
+    _join(jd, clips)
     t2 = time.time()
     done = []
     for i, j in enumerate(jobs):
@@ -246,11 +297,13 @@ def stills(doc: dict, jobs: list, key: str, comp: str = None, on_line=None) -> l
             row = frames(doc, prog, 0, 0, jd / "svg", comp, only=nums)
             t1 = time.time()
             W, H = _size(doc, row)
+            clips = [{"name": "stills", "from": 0, "to": len(nums) - 1, "out": ff.to_win(jd / "stills.mov")}]
+            clips = with_plates(doc, clips, shown(doc, jd / "svg", lambda i: where(doc, nums[i], comp)), jd)
             _run(doc, {"width": W, "height": H, "fps": int(doc["timeline"].get("fps") or doc.get("fps") or 30),
                        "frames": ff.to_win(jd / "svg"), "fonts": ff.to_win(ff.fonts_dir()), "encoder": "png",
-                       "scale": scale, "total": len(nums),
-                       "clips": [{"name": "stills", "from": 0, "to": len(nums) - 1, "out": ff.to_win(jd / "stills.mov")}]},
+                       "scale": scale, "total": len(nums), "clips": clips},
                  jd, at=lambda i: where(doc, nums[i], comp) if i < len(nums) else "?")
+            _join(jd, clips)
             t2 = time.time()
             for i, j in enumerate(_cut(jd / "stills.mov", todo)):
                 done.append({"done": str(j["out"]), "frames": 1})

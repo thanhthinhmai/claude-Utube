@@ -4,6 +4,7 @@
 //   START, VERSION, GPU <renderer> <backend>, frame S<n> i/N, shot S<n> ok, DONE (or ERR <code> <msg>).
 // kind render: PNG frames <run>/<shot>/f0001.png… (ffmpeg testsrc); frames already there are kept (resume).
 // kind check: <run>/<shot>/check.json. kind plan: <run>/<shot>/plan.json (no characters, card angle 0). kind plate: <run>/<shot>/plate.png. kind probe: log only.
+// A request with "sets" (specs/085, tools/blender/sets/entry.py): out/<key>/NNNN.png and view.json for every view.
 // FAKE_BLENDER_MODE: gpu_software (ERR gpu_software, exit 3, no frames), hang (sleeps), err (ERR script), slow (100 ms a frame)
 // FAKE_BLENDER_STOP=<n>: stop after n new frames without DONE (exit 1), like a machine that went off mid-shot
 // FAKE_BLENDER_LOCK=<file>: counts overlapping runs into <file>.overlap
@@ -44,6 +45,25 @@ log("GPU Fake GPU OPENGL");
 if (mode === "err") { log(`ERR script ${req.shots?.[0]?.id || "S1"}: NameError: name 'k2' is not defined line 3`); leave(1); }
 
 let made = 0;
+for (const set of req.sets || []) {
+  for (const v of set.views) {
+    const out = path.join(dir, "out", v.key);
+    fs.mkdirSync(out, { recursive: true });
+    for (let i = 0; i < v.frames; i++) {
+      const file = path.join(out, `${String(i).padStart(4, "0")}.png`);
+      if (fs.existsSync(file)) continue;
+      if (stopAfter && made >= stopAfter) leave(1);
+      const hue = parseInt(v.key.slice(0, 6), 16) % 360;
+      spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i",
+        `color=c=red:s=${Math.round(W * v.over)}x${Math.round(H * v.over)},format=gbrp,hue=h=${hue}:b=${i / 10}${v.alpha ? ",format=rgba,colorchannelmixer=aa=0.5" : ""}`,
+        "-frames:v", "1", file]);
+      made += 1;
+      log(`frame ${v.id} ${i + 1}/${v.frames}`);
+    }
+    fs.writeFileSync(path.join(out, "view.json"), JSON.stringify({ gamma: 1.2, saturation: 0.96,
+      cams: Array.from({ length: v.frames }, () => ({ loc: v.loc, R: [[1, 0, 0], [0, 0, 1], [0, -1, 0]], F: v.lens / 36 * Math.max(W, H) })) }));
+  }
+}
 for (const s of req.shots || []) {
   const out = path.join(dir, s.id);
   fs.mkdirSync(out, { recursive: true });
