@@ -24,5 +24,5 @@
 ## Phase 5: Kết
 - [X] T012 Tài liệu (FR-010): `CLAUDE.md`, `tools/**/CLAUDE.md`, `docs/guide/06`
 - [X] T013 Chạy thật mọi bước khi chặn Chrome (SC-003), hai phim cùng lúc (SC-005)
-- [ ] T014 Mọi bộ test (SC-006)
+- [X] T014 Mọi bộ test (SC-006): ba bài `ui`, `online` trượt vì thời gian khi máy tải nặng, chạy riêng đạt
 - [ ] T015 Sau khi merge, khi không có phim đang vẽ: `fframes build` ở cây chính, khởi động lại app của xưởng
