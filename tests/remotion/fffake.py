@@ -2,7 +2,9 @@
   python3 fffake.py frames <a> <b> <out>    : tiny SVG frames (colour from FF_FAKE_COLOR, default red); with
                                             FF_FAKE_UNSUPPORTED=<frame> it answers an unsupported element there
   python3 fffake.py probe | run <job.json>  : studio-ff: a GPU named "Fake GPU" (STUDIO_FF_FAKE_DEVICE=cpu → llvmpipe),
-                                            one ffmpeg clip per clip of the job, coloured by the SVG of its first frame
+                                            one ffmpeg clip per clip of the job, coloured by the SVG of its first frame; with
+                                           encoder png (specs/084) a .mov of PNG frames, each in its own SVG's colour
+FF_FAKE_BY_FRAME=1 colours a frame of a stills batch by its number (red = 10 x the frame).
 Every run of studio-ff appends a line to $FF_FAKE_LOG."""
 import gzip
 import json
@@ -21,7 +23,11 @@ def frames(a, b, out):
                           "unsupported": {"element": "foreignObject"}}))
         return 1
     c = os.environ.get("FF_FAKE_COLOR", "red")
+    lst = out.parent / "frames.json"                          # specs/084: the batch of a stills job
+    nums = json.loads(lst.read_text()) if os.environ.get("FF_FAKE_BY_FRAME") and lst.is_file() else None
     for f in range(a, b + 1):
+        if nums:
+            c = f"#{nums[f] * 10:02x}0000"
         (out / f"f{f:06d}.svg.gz").write_bytes(gzip.compress(f'<svg fill="{c}"/>'.encode()))
     print(json.dumps({"frames": b - a + 1, "ms": 1, "width": 320, "height": 180}))
     return 0
@@ -48,6 +54,24 @@ def run(job_file):
         return 3
     fr = Path(job["frames"])
     for c in job["clips"]:
+        left = Path(os.environ.get("FF_FAKE_FAILS") or "/nonexistent")     # a file: the outcomes to come, "x" = this clip fails
+        if left.is_file() and left.read_text():
+            now, rest = left.read_text()[0], left.read_text()[1:]
+            left.write_text(rest)
+            if now == "x":
+                print(json.dumps({"error": f"clip {c['name']}: No capable devices found", "frame": c["from"]}))
+                return 1
+        print(json.dumps({"done": c["out"]}))
+        if job.get("encoder") == "png":
+            w, h = round(job["width"] * job["scale"]), round(job["height"] * job["scale"])
+            raw = b""
+            for f in range(c["from"], c["to"] + 1):
+                col = gzip.decompress((fr / f"f{f:06d}.svg.gz").read_bytes()).decode().split('fill="')[1].split('"')[0]
+                rgb = bytes.fromhex(col[1:]) if col.startswith("#") else bytes([254, 0, 0])
+                raw += rgb * (w * h)
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", "30",
+                            "-i", "-", "-c:v", "png", c["out"]], input=raw, check=True)
+            continue
         n = c["to"] - c["from"] + 1
         svg = gzip.decompress((fr / f"f{c['from']:06d}.svg.gz").read_bytes()).decode()
         color = svg.split('fill="')[1].split('"')[0]

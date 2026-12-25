@@ -525,20 +525,44 @@ def rename_font(data: bytes, family: str, sub: str) -> bytes:
 
 
 # ------------------------------------------------------------------ lock (one fast-path job at a time)
-def lock(film: str) -> Path:
+LOCK_WAIT = 600                                          # seconds a render waits for the one before it (specs/084)
+HOLDER = "STUDIO_FF_HOLDER"                              # the pid whose lock this process works under
+
+
+def lock(film: str, wait: float = 0, say=None) -> Path:
+    """Take <win_dir>\\lock for this process, waiting up to `wait` seconds for a live holder (FR-006). None when the
+    holder is the process that started this one (a step that draws, then calls `remotion frames`): its lock covers us."""
     p = win_dir() / "lock"
     p.parent.mkdir(parents=True, exist_ok=True)
-    b = busy()
-    if b:
-        raise FFError("busy", f"a fast-path render is running ({b.get('film')})")
-    p.write_text(json.dumps({"film": film, "pid": os.getpid(), "at": time.strftime("%Y-%m-%dT%H:%M:%S")}))
-    return p
+    end, told = time.time() + wait, False
+    while True:
+        b = busy()
+        if b and str(b["pid"]) == os.environ.get(HOLDER):
+            return None
+        if not b:
+            try:
+                if p.exists():                               # left by a process that is gone, or our own
+                    p.unlink()
+                with open(p, "x") as f:                      # only one of two waiters makes the file
+                    f.write(json.dumps({"film": film, "pid": os.getpid(), "at": time.strftime("%Y-%m-%dT%H:%M:%S")}))
+                os.environ[HOLDER] = str(os.getpid())
+                return p
+            except (FileExistsError, FileNotFoundError):
+                b = busy() or {}
+        if time.time() >= end:
+            raise FFError("busy", f"a fast-path render is running ({b.get('film')})"
+                          + (f": still busy after {wait / 60:.0f} min, run this again later" if wait else ""))
+        if say and not told:
+            say(f"waiting: a fast-path render is running ({b.get('film')})")
+            told = True
+        time.sleep(min(1.0, max(0.05, end - time.time())))
 
 
 def unlock(p: Path) -> None:
     try:
         if json.loads(p.read_text()).get("pid") == os.getpid():
             p.unlink()
+            os.environ.pop(HOLDER, None)
     except (OSError, ValueError):
         pass
 

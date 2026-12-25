@@ -86,7 +86,7 @@ def run(doc: dict, jobs: list, br: dict = None, on_line=None, comp: str = None) 
     """Render jobs (see render.mjs) through the film's stage; comp picks another composition (<Id>Board). Returns the
     done lines."""
     deps_ok()
-    br = br or browser()
+    br = br or browser(doc)
     if br.get("path") == "fframes":
         return _run_ff(doc, jobs, br, on_line, comp)
     rm = stage.build(doc["dir"], doc["slug"])
@@ -119,26 +119,29 @@ def run(doc: dict, jobs: list, br: dict = None, on_line=None, comp: str = None) 
 
 
 def _run_ff(doc: dict, jobs: list, br: dict, on_line, comp) -> list:
-    """specs/082: the fast path draws the film's own video jobs and mixes its sound; stills, camera data, other
-    compositions (Board, Design, Cam) and sound played by the film's code stay on Remotion (research R7, R8)."""
+    """specs/082, 084: the fast path draws every picture of the film (videos, stills, Board, Design, the camera board)
+    and mixes its sound; only sound played by the film's own code stays on Remotion."""
     import ffpath
-    done, rest = [], []
     key = bundle_key(doc, F.hashes(doc))
-    vids = [j for j in jobs if comp is None and j.get("kind") == "video"]
-    done += ffpath.videos(doc, vids, key, on_line=on_line)
-    for j in jobs:
-        if comp is None and j.get("kind") == "video":
-            continue
-        elif comp is None and j.get("kind") == "audio":
-            o = ffpath.sound(doc, j["out"])
+    of = lambda k: [j for j in jobs if j.get("kind") == k]  # noqa: E731
+    ffpath.hold(doc)                                        # browser(doc) took it; a second run with the same answer takes it again
+    try:
+        done = ffpath.videos(doc, of("video"), key, comp, on_line)
+        done += ffpath.stills(doc, of("still"), key, comp, on_line)
+        rest = []
+        for j in jobs:
+            if j.get("kind") in ("video", "still"):
+                continue
+            o = (ffpath.camdata(doc, j["out"], key) if j.get("kind") == "camdata"
+                 else ffpath.sound(doc, j["out"]) if j.get("kind") == "audio" and comp is None else None)
             if o is None:
                 rest.append(j)
             else:
                 done.append(o)
                 if on_line:
                     on_line(o)
-        else:
-            rest.append(j)
+    finally:
+        ffpath.release()
     if rest:
         done += run(doc, rest, browser(), on_line, comp)
     return done

@@ -207,7 +207,7 @@ def default_draw(d: Path, jobs: list) -> str:
     F = _rm()
     import engine
     doc = _doc(d)
-    br = engine.browser()
+    br = engine.browser(doc)
     engine.run(doc, jobs, br, comp=engine.comp_id(doc) + "Design")
     return "software" if br["renderer"] == "software" else "gpu"
 

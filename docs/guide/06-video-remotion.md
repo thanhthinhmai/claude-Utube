@@ -164,9 +164,11 @@ Agent **không bao giờ** tiêu credit ElevenLabs, miễn luật qc, trả lờ
 - Mỗi bước, autopilot quyết tối đa 3 lần kể từ lần duyệt gần nhất. Quá 3 lần thì bước đó chờ bạn.
 - Autopilot không trả lời câu hỏi của Claude (credit ElevenLabs), không miễn luật qc và không thay phim trên app.
 
-## Dựng nhanh bằng fframes (specs/082, 083)
+## Dựng nhanh bằng fframes (specs/082, 083, 084)
 
 Trên máy Windows có GPU NVIDIA, xưởng vẽ video của phim Remotion mà không cần Chrome, nhanh khoảng 4–5 lần (phim 16 phút: khoảng 15 phút thay vì khoảng 1 giờ). Kịch bản, shot và kit giữ nguyên; chỉ bộ vẽ đổi.
+
+Từ specs/084, các bước Design, Animatic, Camera, Actions, Board và ảnh kiểm của phim fframes cũng vẽ bằng fframes: 155 ảnh Board khoảng 4 giây, 37 bảng Design khoảng 7 giây. Ảnh bạn duyệt vì thế cùng bộ vẽ với video cuối. Hai phim cùng cần vẽ thì phim sau tự chờ phim trước (tối đa 10 phút).
 
 **Mặc định cho phim mới (specs/083).** Phim Remotion mới (`remotion new`, cả `--whatif`, `--template`, và New film → Remotion trên app) tự dùng fframes khi máy dùng được, không thì dùng Remotion và in một dòng lý do:
 ```
@@ -196,8 +198,8 @@ Bản tự build ưu tiên hơn bản kèm app khi nó build từ cùng nguồn;
 Kiểm hình giống Remotion: `sh bin/studio remotion ffcompare <phim>` vẽ 30 khung cả hai cách, in SSIM từng khung và ghi `out/ffcompare/sheet.jpg` (trái Remotion, phải fframes).
 
 Lưu ý:
-- Ảnh tĩnh, Board, Design vẫn vẽ bằng Remotion. Máy không phải Windows, hay xưởng nhóm (máy chủ), thì phim dựng bằng Remotion.
-- Một shot có thứ fframes không vẽ được (`<img>`, chữ HTML) thì việc dừng và nêu tên shot.
+- Máy không phải Windows, hay xưởng nhóm (máy chủ), thì phim dựng bằng Remotion.
+- Một shot có thứ fframes không vẽ được (`<img>`, đoạn chữ HTML) thì việc dừng và nêu tên shot.
 - `fix` trên đường nhanh vẽ lại cả phần (khoảng 10 giây phim) chứa shot sửa.
 - Video dựng bằng bộ mã hoá cũ (x264, trước specs/083) được vẽ lại cả phim một lần.
 

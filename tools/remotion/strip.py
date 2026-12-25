@@ -1,5 +1,5 @@
 """specs/067 US2 (T015): stills of a film shot beside its reference shot (research R5). The film's frames are drawn on
-the CPU (engine stills, software GL: never disturbs a running GPU render); the reference's frames are cut from the
+the CPU (engine stills, software GL: never disturbs a running GPU render), or by fframes for a film drawn by it; the reference's frames are cut from the
 reference video at the same share of the shot. One image per shot, out/strips/S#.jpg: film on top, reference below."""
 import subprocess
 import tempfile
@@ -54,7 +54,7 @@ def strip(doc: dict, shots=None, n: int = 5, run=None) -> list:
         if not plan:
             raise FW.FollowError("no followed shot to draw")
         src = {v: ref_video(fol["set"], v) for _, v, _, _, _ in plan}
-        run(doc, jobs, CPU)
+        run(doc, jobs, engine.browser(doc) if F.renderer(doc) == "fframes" else CPU)
         for sid, v, rshot, fr, length in plan:
             t0, t1 = float(rshot["t0"]), float(rshot["t1"])
             t1 = max(t0, t1 - 0.1)      # a detected cut can land a few frames late: never sample the next shot
