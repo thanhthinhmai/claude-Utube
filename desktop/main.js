@@ -240,8 +240,13 @@ function setTrayMenu() {
     { label: "Change setup…", click: changeSetup },
     ...(LIC && !isClient() ? [{ label: "License…", click: () => showLicense("info") }] : []),
     { label: "Third-party licenses", click: () => appUrl && shell.openExternal(new URL("/credits", appUrl).href) },   // specs/044 FR-024
-    ...(isClient() ? [] : [{ label: "Updates…", click: showUpdates }]),
-    { label: "Check for updates", click: () => checkUpdates(true) },
+    { label: "Updates", submenu: [                                                  // like the owner's other app's tray
+      { label: `Version ${app.getVersion()}`, enabled: false },
+      { label: "Check for updates", click: () => checkUpdates(true) },
+      ...(isClient() ? [] : [
+        { label: "Updates…", click: showUpdates },
+        { label: "Releases folder", click: () => { fs.mkdirSync(RELEASES, { recursive: true }); shell.openPath(RELEASES); } }]),
+    ] },
     { type: "separator" },
     { label: "Quit", click: () => app.quit() },
   ]));
