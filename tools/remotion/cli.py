@@ -308,7 +308,7 @@ def cmd_build(a) -> int:
     rows = F.ranges(doc, want)
     st = F.out_dir(doc) / ".stills"
     st.mkdir(exist_ok=True)
-    br = engine.browser() if not a.cpu else {"browser": "", "gl": "swangle", "renderer": "software"}
+    br = engine.browser(doc) if not a.cpu else {"browser": "", "gl": "swangle", "renderer": "software"}
     jobs = [{"kind": "still", "frame": (a0 + b0) // 2, "out": str(st / f"{s}.png"), "scale": a.scale} for s, a0, b0 in rows]
     t0 = time.time()
     engine.run(doc, jobs, br)
@@ -383,12 +383,12 @@ def cmd_frames(a) -> int:
     if _from_raw(doc, rows, w):
         mode, renderer = "video", "raw"
     else:
-        br = engine.browser()
+        br = engine.browser(doc)
         still = lambda sub: [{"kind": "still", "frame": n, "out": o, "scale": w / 1920} for n, o in sub]  # noqa: E731
         engine.run(doc, still(rows), br)
         mode, renderer = ("software" if br["renderer"] == "software" else "gpu"), br["renderer"]
         # specs/053: a blank or black drawing is drawn again in a new browser (each engine.run is a new Chrome)
-        blank = blankcheck.redraw(rows, lambda sub: engine.run(doc, still(sub), engine.browser()))
+        blank = blankcheck.redraw(rows, lambda sub: engine.run(doc, still(sub), engine.browser(doc)))
     key = {f["file"]: f["key"] for f in mids + mot}
     print(json.dumps({"mode": mode, "renderer": renderer, "frames": mids, "motion": mot,
                       "redrawn": [key[o] for o in blank["redrawn"]], "still_blank": [key[o] for o in blank["still_blank"]]}))

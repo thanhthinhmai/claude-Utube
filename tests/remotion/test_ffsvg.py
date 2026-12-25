@@ -57,6 +57,29 @@ class FFSvgTest(unittest.TestCase):
         self.assertEqual(s.count('color-interpolation-filters="sRGB"'), 1)
         self.assertRegex(s, r'<filter id="d"[^>]*color-interpolation-filters="sRGB"')
 
+    # specs/084: the 3D camera board's boxes and lines of text
+    def test_pixel_box(self):
+        s = self.ok('<div style="position:absolute;left:20px;top:40px;width:200px;height:100px;background:#0b0f16;'
+                    'border:2px solid #223344;border-radius:8px;overflow:hidden">'
+                    '<div style="position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;'
+                    f'transform:scale(0.1)">{SVG}</div></div>')
+        self.assertIn('translate(20 40)', s)
+        self.assertRegex(s, r'<rect x="1" y="1" width="198" height="98" rx="8" fill="#0b0f16" stroke="#223344"')
+        self.assertRegex(s, r'<clipPath id="ffbox0"><rect width="196" height="96"')
+        self.assertIn('translate(2 2)', s)                       # the content starts inside the border
+        self.assertIn('scale(0.1 0.1)', s)
+        self.assertNotIn('translate(960', s)                     # scaled about its own corner
+
+    def test_line_of_text(self):
+        s = self.ok('<div style="position:absolute;left:10px;top:10px"><div style="font-family:&#x27;DejaVu Sans&#x27;, '
+                    'sans-serif;color:#fff;font-size:20px;font-weight:700">A &amp; B<span style="color:#888;'
+                    'font-size:12px;margin-left:8px">small</span></div></div>')
+        self.assertIn("A &amp; B<tspan", s)
+        self.assertIn("font-family=\"'DejaVu Sans', sans-serif\"", s)
+        self.assertIn('dx="8"', s)
+        self.assertEqual(conv('<div style="position:absolute;left:1px"><div style="font-size:9px"><b>x</b></div></div>')
+                         ["unsupported"]["element"], "text")
+
     def test_unsupported(self):
         for inner, what in ((f'<div style="position:absolute;border-radius:4px">{SVG}</div>', "border-radius"),
                             ('<img src="a.png"/>', "img"), ('<span>hi</span>', "span"),

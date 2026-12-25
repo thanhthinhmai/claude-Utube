@@ -3,7 +3,8 @@
 film.json "renderer": "fframes" → engine.browser(doc) returns {"path": "fframes", ...} and engine.run() sends the
 film's video jobs here: Node draws each frame of the composition as SVG (tools/remotion/svg/, research R2, R3) into
 <win_dir>\\jobs\\<film>\\<job>\\svg, studio-ff (tools/fframes/) draws them on the GPU on the Windows side and encodes one
-H.264 clip per job (research R6), the clip is moved to the job's output and the frames are removed. The audio job is an
+H.264 clip per job (research R6), the clip is moved to the job's output and the frames are removed. Stills (specs/084)
+take the same way as one clip of lossless PNG frames, for every composition of the film (Board, Design, Cam, CamEdge). The audio job is an
 ffmpeg mix of the timeline's sound files (research R8) when the film's own code plays no <Audio>.
 """
 import atexit
@@ -12,6 +13,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -43,6 +45,9 @@ def _err(e: "ff.FFError") -> F.RmError:
     return F.RmError(code, e.message)
 
 
+RETRY_AFTER = (5, 20)                                    # seconds before a failed clip is tried again, twice
+
+
 def browser(doc: dict) -> dict:
     """Check every part before anything is drawn (FR-004, SC-006), take the lock for this process, and answer like
     engine.browser(): {"browser": "", "gl": None, "renderer": <GPU>, "path": "fframes"}."""
@@ -54,13 +59,19 @@ def browser(doc: dict) -> dict:
             raise F.RmError(code, "the fast path cannot run: " + "; ".join(f"{p['name']}: {p['info']} → {p['fix']}" for p in bad))
         gpu = next((p["info"] for p in st["parts"] if p["name"] == "gpu"), "gpu")
         _STATE["gpu"] = gpu.split(" (")[0]
+    hold(doc)
+    return {"browser": "", "gl": None, "renderer": _STATE["gpu"], "path": "fframes"}
+
+
+def hold(doc: dict) -> None:
+    """The fast path's lock for this film, waiting for another film's run; engine.run gives it back after each run, so
+    a long-lived process never keeps others out and two films take turns (specs/084 FR-006)."""
     if not _STATE["lock"]:
         try:
-            _STATE["lock"] = ff.lock(doc["dir"].name)
+            _STATE["lock"] = ff.lock(doc["dir"].name, wait=ff.LOCK_WAIT, say=lambda m: print(m, file=sys.stderr, flush=True))
         except ff.FFError as e:
             raise F.RmError("check", e.message)
         atexit.register(release)
-    return {"browser": "", "gl": None, "renderer": _STATE["gpu"], "path": "fframes"}
 
 
 def release() -> None:
@@ -76,7 +87,8 @@ def bundle(doc: dict, key: str) -> Path:
     if os.environ.get("STUDIO_FF_FRAMES_FAKE"):                     # tests: no Node bundle
         return Path("frames.cjs")
     rm = stage.build(doc["dir"], doc["slug"])
-    out = rm / ".ffbundle" / key / "frames.cjs"
+    own = F._hash_files(p for p in SVG.iterdir() if p.is_file())[:8]      # a new converter draws with a new bundle (specs/084)
+    out = rm / ".ffbundle" / f"{key}-{own}" / "frames.cjs"
     if not out.is_file():
         shutil.rmtree(rm / ".ffbundle", ignore_errors=True)
         out.parent.mkdir(parents=True)
@@ -94,9 +106,27 @@ def shot_at(doc: dict, frame) -> str:
     return "?"
 
 
-def frames(doc: dict, prog: Path, a: int, b: int, out: Path, comp: str = None) -> dict:
-    """Frames a..b (inclusive) as f<NNNNNN>.svg.gz in `out`; RmError naming the shot on an unsupported thing."""
+def where(doc: dict, frame, comp: str = None) -> str:
+    """What a frame shows, for an error: its shot, or on the Board and Design (one frame per shot, per sheet) that one."""
+    if comp and frame is not None:
+        if comp.endswith("Board"):
+            ids = [s["id"] for s in doc["timeline"].get("shots") or []]
+            return ids[frame] if frame < len(ids) else "?"
+        if comp.endswith("Design"):
+            return f"model sheet {frame + 1}"
+    return shot_at(doc, frame)
+
+
+def frames(doc: dict, prog: Path, a: int, b: int, out: Path, comp: str = None, only: list = None) -> dict:
+    """Frames a..b (inclusive) as f<NNNNNN>.svg.gz in `out`, or the frames of `only` numbered from 0 in its order;
+    RmError naming the shot on an unsupported thing."""
     cmd = ["node", str(prog), str(a), str(b), str(out)] + (["--id", comp] if comp else [])
+    if only is not None:
+        out.mkdir(parents=True, exist_ok=True)
+        lst = out.parent / "frames.json"
+        lst.write_text(json.dumps(only))
+        cmd = ["node", str(prog), "--frames", str(lst), str(out)] + (["--id", comp] if comp else [])
+        a, b = 0, len(only) - 1
     fake = os.environ.get("STUDIO_FF_FRAMES_FAKE")                  # tests: a script writing tiny SVGs
     if fake:
         cmd = [sys.executable, fake, str(a), str(b), str(out)]
@@ -106,7 +136,7 @@ def frames(doc: dict, prog: Path, a: int, b: int, out: Path, comp: str = None) -
     if r.returncode or "error" in row:
         f = row.get("frame")
         if row.get("unsupported"):
-            raise F.RmError("check", f"{shot_at(doc, f)} (frame {f}): {row['error']}; draw it in SVG or render this "
+            raise F.RmError("check", f"{where(doc, f, comp)} (frame {f}): {row['error']}; draw it in SVG or render this "
                                      f"film with Remotion (remove \"renderer\" from film.json)")
         raise F.RmError("check", f"drawing the frames failed at frame {f}: {row.get('error') or r.stderr.strip()[-600:]}")
     return row
@@ -137,7 +167,7 @@ def videos(doc: dict, jobs: list, key: str, comp: str = None, on_line=None) -> l
     if not jobs:
         return []
     prog = bundle(doc, key)
-    jd = ff.win_dir() / "jobs" / doc["dir"].name / Path(jobs[0]["out"]).stem
+    jd = ff.win_dir() / "jobs" / doc["dir"].name / ((comp or "") + Path(jobs[0]["out"]).stem)
     shutil.rmtree(jd, ignore_errors=True)
     svg = jd / "svg"
     t0 = time.time()
@@ -157,11 +187,7 @@ def videos(doc: dict, jobs: list, key: str, comp: str = None, on_line=None) -> l
     spec = {"width": W, "height": H, "fps": int(doc["timeline"].get("fps") or doc.get("fps") or 30),
             "frames": ff.to_win(svg), "fonts": ff.to_win(ff.fonts_dir()), "crf": int(jobs[0].get("crf") or 16),
             "preset": "medium", "encoder": ENCODER, "scale": scales.pop(), "total": max(c["to"] for c in clips) + 1, "clips": clips}
-    try:
-        ff.run_job(spec, jd / "job.json")
-    except ff.FFError as e:
-        f = getattr(e, "frame", None)
-        raise _err(ff.FFError(e.code, e.message + (f" ({shot_at(doc, f)})" if f is not None else "")))
+    _run(doc, spec, jd, at=lambda f: shot_at(doc, f))
     t2 = time.time()
     done = []
     for i, j in enumerate(jobs):
@@ -182,6 +208,89 @@ def videos(doc: dict, jobs: list, key: str, comp: str = None, on_line=None) -> l
     STAGES["draw"] += t2 - t1
     STAGES["transfer"] += time.time() - t2
     return done
+
+
+def _run(doc: dict, spec: dict, jd: Path, at=None) -> None:
+    """studio-ff on `spec`; a failed clip is tried again, with the clips after it: while other programs fill the GPU's
+    memory, it runs out ("AllocImageMemory", NVENC's "No capable devices found") and works a moment later (specs/084)."""
+    made = set()
+    for wait in (*RETRY_AFTER, None):
+        todo = {**spec, "clips": [c for c in spec["clips"] if c["out"] not in made]}
+        try:
+            ff.run_job(todo, jd / "job.json", on_line=lambda r: made.add(r["done"]))
+            return
+        except ff.FFError as e:
+            f = getattr(e, "frame", None)
+            if wait is not None and e.code == "check":
+                print(f"{e.message.strip()}: trying again in {wait} s", file=sys.stderr, flush=True)
+                time.sleep(wait)
+                continue
+            raise _err(ff.FFError(e.code, e.message + (f" ({at(f)})" if f is not None and at else "")))
+
+
+def stills(doc: dict, jobs: list, key: str, comp: str = None, on_line=None) -> list:
+    """Still jobs of render.mjs's shape ({"frame", "out", "scale"}) on the fast path (specs/084): Node writes just those
+    frames, studio-ff draws them in one run as lossless PNG frames of a .mov, ffmpeg takes the PNGs out (copied, not
+    decoded) and makes the JPEGs. No video codec in between: H.264 breaks fine detail (research R2)."""
+    if not jobs:
+        return []
+    prog = bundle(doc, key)
+    jd = ff.win_dir() / "jobs" / doc["dir"].name / f"stills-{os.getpid()}"
+    done = []
+    try:
+        for scale in sorted({float(j.get("scale") or 1) for j in jobs}):
+            todo = [j for j in jobs if float(j.get("scale") or 1) == scale]
+            nums = [int(j["frame"]) for j in todo]
+            shutil.rmtree(jd, ignore_errors=True)
+            t0 = time.time()
+            row = frames(doc, prog, 0, 0, jd / "svg", comp, only=nums)
+            t1 = time.time()
+            W, H = _size(doc, row)
+            _run(doc, {"width": W, "height": H, "fps": int(doc["timeline"].get("fps") or doc.get("fps") or 30),
+                       "frames": ff.to_win(jd / "svg"), "fonts": ff.to_win(ff.fonts_dir()), "encoder": "png",
+                       "scale": scale, "total": len(nums),
+                       "clips": [{"name": "stills", "from": 0, "to": len(nums) - 1, "out": ff.to_win(jd / "stills.mov")}]},
+                 jd, at=lambda i: where(doc, nums[i], comp) if i < len(nums) else "?")
+            t2 = time.time()
+            for i, j in enumerate(_cut(jd / "stills.mov", todo)):
+                done.append({"done": str(j["out"]), "frames": 1})
+                if on_line:
+                    on_line(done[-1])
+            STAGES["svg"] += t1 - t0
+            STAGES["draw"] += t2 - t1
+            STAGES["transfer"] += time.time() - t2
+    finally:
+        shutil.rmtree(jd, ignore_errors=True)
+    return done
+
+
+def _cut(mov: Path, jobs: list) -> list:
+    """Frame i of the .mov to the out of job i (.png as it is, .jpg at high quality)."""
+    with tempfile.TemporaryDirectory(prefix="ffstills-") as td:
+        kinds = {("jpg" if Path(j["out"]).suffix.lower() in (".jpg", ".jpeg") else "png") for j in jobs}
+        for k in kinds:
+            enc = ["-c:v", "copy"] if k == "png" else ["-q:v", "2", "-pix_fmt", "yuvj420p"]
+            r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(mov), "-map", "0:v", "-fps_mode", "passthrough",
+                                *enc, "-f", "image2", "-start_number", "0", f"{td}/%06d.{k}"], capture_output=True, text=True)
+            n = len(list(Path(td).glob(f"*.{k}")))
+            if r.returncode or n != len(jobs):
+                raise F.RmError("check", f"stills: {n} pictures drawn, {len(jobs)} asked {r.stderr.strip()[-300:]}")
+        for i, j in enumerate(jobs):
+            out = Path(j["out"])
+            out.parent.mkdir(parents=True, exist_ok=True)
+            k = "jpg" if out.suffix.lower() in (".jpg", ".jpeg") else "png"
+            shutil.copyfile(f"{td}/{i:06d}.{k}", out)
+    return jobs
+
+
+def camdata(doc: dict, out: Path, key: str) -> dict:
+    """camera.json of a 3D-camera film (specs/065) from Node, without a browser (specs/084)."""
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run(["node", str(bundle(doc, key)), "--camdata", str(out)], capture_output=True, text=True)
+    if r.returncode:
+        raise F.RmError("check", f"camera data failed: {(r.stdout or r.stderr).strip()[-600:]}")
+    return {"done": str(out), "frames": 1}
 
 
 def sound_files(doc: dict) -> list:

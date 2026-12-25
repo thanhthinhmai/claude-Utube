@@ -4,6 +4,7 @@
 //!   studio-ff run <job.json>     → one H.264 clip per clip of the job (or one PNG still)
 //! The video encoder is NVENC by default (specs/083 research R1: the LGPL FFmpeg the app ships has no libx264);
 //! "encoder": "x264" is for a hand build linked to a GPL FFmpeg (spec 082).
+//! "encoder": "png" writes each clip as lossless PNG frames in a .mov: a batch of stills (specs/084).
 //! Frame n is read from <frames>\f<n:06>.svg.gz. JSON lines on stdout, logs on stderr.
 use ash::vk;
 use fframes::{AudioMap, DynamicMediaProvider, EncoderOptions, FFramesContext, Frame, RawFontData, RenderOptions, Svgr, Video};
@@ -51,7 +52,8 @@ fn encoder_of(job: &Job) -> Result<(&'static str, Vec<(String, String)>), String
             ("bf".into(), "2".into()), ("spatial-aq".into(), "1".into()), ("g".into(), (job.fps * 2).to_string()),
         ])),
         "x264" => Ok(("libx264", vec![("crf".into(), job.crf.to_string()), ("preset".into(), job.preset.clone())])),
-        e => Err(format!("unknown encoder \"{e}\" (nvenc or x264)")),
+        "png" => Ok(("png", vec![("compression_level".into(), "1".into())])),          // specs/084: a batch of lossless stills, one PNG per frame in a .mov
+        e => Err(format!("unknown encoder \"{e}\" (nvenc, x264 or png)")),
     }
 }
 fn one() -> f64 { 1.0 }
@@ -171,6 +173,9 @@ fn run_sized<const W: usize, const H: usize, const FPS: usize>(job: &Job, gpu: &
         },
         ..Default::default()
     };
+    if enc == "png" {
+        opts.video_encoder_options.pixel_format = fframes::ffmpeg_sys_fframes::AVPixelFormat::AV_PIX_FMT_RGB24;
+    }
     if let Some(st) = &job.still {
         // a lossless still: PNG frames in a .mov (fframes picks the codec by extension); WSL cuts the PNG out
         opts.frame_range = Some(st.frame..st.frame + 1);

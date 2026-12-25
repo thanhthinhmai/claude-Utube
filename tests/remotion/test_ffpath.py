@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from rmfake import COUNT, F, ROOT, add_sound, engine, fake_run, frame_md5, make_film
@@ -292,7 +293,7 @@ class FFPathTest(unittest.TestCase):
         live = subprocess.Popen(["sleep", "30"])
         try:
             (self.win / "lock").write_text(json.dumps({"film": "other", "pid": live.pid}))
-            with self.assertRaises(F.RmError) as e:
+            with self.assertRaises(F.RmError) as e, mock.patch.object(ff, "LOCK_WAIT", 0.2):
                 engine.browser(self.doc())
             self.assertIn("a fast-path render is running (other)", e.exception.message)
         finally:
