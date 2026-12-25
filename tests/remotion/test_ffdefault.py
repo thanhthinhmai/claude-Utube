@@ -142,3 +142,26 @@ class FFDefaultTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CmdExeTest(unittest.TestCase):
+    """The app's Linux (ClaudeUtube) has appendWindowsPath=false: no cmd.exe on PATH, yet it is at its fixed place."""
+
+    def test_fixed_place_when_path_has_none(self):
+        from unittest import mock
+        real = Path.exists
+        with mock.patch.object(ff.shutil, "which", return_value=None), \
+             mock.patch.object(Path, "exists", lambda p: True if str(p) == "/mnt/c/Windows/System32/cmd.exe" else real(p)):
+            self.assertEqual(ff.cmd_exe(), "/mnt/c/Windows/System32/cmd.exe")
+
+    def test_none_off_windows(self):
+        from unittest import mock
+        real = Path.exists
+        with mock.patch.object(ff.shutil, "which", return_value=None), \
+             mock.patch.object(Path, "exists", lambda p: False if str(p).startswith("/mnt/c/") else real(p)):
+            self.assertIsNone(ff.cmd_exe())
+
+    def test_path_first(self):
+        from unittest import mock
+        with mock.patch.object(ff.shutil, "which", return_value="/usr/bin/cmd.exe"):
+            self.assertEqual(ff.cmd_exe(), "/usr/bin/cmd.exe")
