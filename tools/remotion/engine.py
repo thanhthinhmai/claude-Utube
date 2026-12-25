@@ -9,6 +9,7 @@ import threading
 from pathlib import Path
 
 import film as F
+import plates
 import stage
 
 HERE = Path(__file__).resolve().parent
@@ -86,6 +87,7 @@ def run(doc: dict, jobs: list, br: dict = None, on_line=None, comp: str = None) 
     """Render jobs (see render.mjs) through the film's stage; comp picks another composition (<Id>Board). Returns the
     done lines."""
     deps_ok()
+    plates.check(doc, jobs, comp)                           # specs/085: before either path draws anything
     br = br or browser(doc)
     if br.get("path") == "fframes":
         return _run_ff(doc, jobs, br, on_line, comp)

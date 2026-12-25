@@ -109,6 +109,7 @@ Bạn đang ở dự án claude-Utube. Luật chung (hiến pháp, mức quy tr�
   Luật của `camcheck`: máy trong tường hoặc ngoài bối cảnh, viền trống, đi lùi giữa hai điểm khoá (đặt điểm khoá ở chỗ đổi chiều), giật, lượn > 30° quanh người đang thấy, phòng cũ xoay > 10°, người lật trước–sau quá một lần. Miễn theo shot chỉ người dùng (`qc except <phim> S3 cam_orbit --reason …`).
 
   Người xoay theo máy (`cardPose`); khối và bóng đổ bật theo `volume`. Shot chỉ có khung 2D thì máy tự động (`auto`) đi ngang, tiến nhẹ. Xoá dòng `withCam` thì phim về máy 2D, hình y hệt trước.
+- **Nền Blender** (specs/085), khi người dùng muốn nền 3D dưới nhân vật vẽ phẳng: viết `films/<phim>/blender/sets/<tên>.py`, chạy `sh bin/studio remotion plates <phim>`, dùng `<Plate>` và `at()` từ `'../../engine/plate'`. Nền đứng yên dựng trước Design; nền có máy chạy dựng sau khi Animatic chốt độ dài shot. Chỉ chạy từ chat trên máy chủ xưởng. Phim đang làm trên app: `film pull` → `remotion plates` → `film push <phim> --code`. Trong việc của app thì không dựng được: hỏi chủ xưởng làm bước này từ chat. Chỉ GPU, mã 3 thì dừng và hỏi. Hướng dẫn: `docs/guide/06-video-remotion.md`.
 - Giấy phép: Remotion 4.x theo Remotion License (miễn phí cho tổ chức ≤ 3 người, xưởng dùng nội bộ), ghi ở `CREDITS`; mỗi lượt `render`/`fix` của việc online được đếm (không chặn), `remotion status` in tổng tháng.
 
 ## What If Remotion: 8 bước theo template (specs/048)

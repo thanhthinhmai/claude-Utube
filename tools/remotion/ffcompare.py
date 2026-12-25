@@ -13,6 +13,7 @@ from pathlib import Path
 import engine
 import ffpath
 import film as F
+import plates
 
 MIN, MEDIAN = 0.97, 0.98
 REMOTION = None                      # tests: a browser answer; None = engine.browser() without the film (Chrome)
@@ -89,6 +90,7 @@ def compare(doc: dict, n: int = 30, at: list = None, log=print) -> dict:
     br = ffpath.browser(doc)
     try:
         key = engine.bundle_key(doc, F.hashes(doc))
+        plates.check(doc, [{"kind": "still", "frame": f} for _, f in picks])
         ffpath.videos(doc, [{"kind": "video", "from": f, "to": f, "out": str(d / f"ff-{f:06d}.mp4")} for _, f in picks], key)
     finally:
         ffpath.release()
@@ -108,10 +110,12 @@ def compare(doc: dict, n: int = 30, at: list = None, log=print) -> dict:
            "frames": rows, "min": min(vals), "median": round(statistics.median(vals), 4),
            "bar": {"min": MIN, "median": MEDIAN}, "remotion_s": round(t1 - t0, 1), "fframes_s": round(t2 - t1, 1)}
     rep["pass"] = passes(vals)
+    blur = [r["ssim_blur2"] for r in rows]
+    rep["blur2"] = {"min": min(blur), "median": round(statistics.median(blur), 4)}
     sheet(rows, d, d / "sheet.jpg")
     (d / "report.json").write_text(json.dumps(rep, indent=1), encoding="utf-8")
     log(("✓" if rep["pass"] else "✗") + f" {len(rows)} frames: min {rep['min']:.4f}, median {rep['median']:.4f} "
-        f"(bar: min {MIN}, median {MEDIAN}) → {d / 'sheet.jpg'}")
+        f"(bar: min {MIN}, median {MEDIAN}); blurred 2 px: min {rep['blur2']['min']:.4f}, median {rep['blur2']['median']:.4f} → {d / 'sheet.jpg'}")
     return rep
 
 

@@ -298,6 +298,8 @@ def save(film: str, name: str, force: bool = False) -> dict:
         raise F.RmError("bad", f"{d} is not a Remotion film (film.json → engine \"remotion\")")
     if not (d / "episode" / "index.tsx").is_file() or not (d / "episode" / "episode.json").is_file():
         raise F.RmError("bad", f"{d}/episode needs index.tsx and episode.json")
+    if (d / "episode" / "plates.ts").exists() or (d / "blender" / "sets").is_dir():
+        raise F.RmError("bad", f"{film} has Blender backgrounds (specs/085): a template cannot carry them yet, so it is not saved")
     dest = styles_dir() / name
     if dest.exists():
         if not is_template(dest):

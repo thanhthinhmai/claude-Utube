@@ -27,7 +27,8 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = Path(os.environ.get("STUDIO_ROOT") or HERE.parents[1])
+# in a job of the app STUDIO_ROOT is the job folder, which has no .studio/: the machine's settings stay with the code
+ROOT = HERE.parents[1] if os.environ.get("STUDIO_JOB") else Path(os.environ.get("STUDIO_ROOT") or HERE.parents[1])
 VERSION = "1.5.0"                                        # fframes, pinned in Cargo.toml
 DLLS = ("avcodec-63.dll", "avformat-63.dll", "avutil-61.dll", "swresample-7.dll", "swscale-10.dll",
         "avfilter-12.dll", "avdevice-63.dll")            # FFmpeg 9.0 shared (research R9)
@@ -242,6 +243,7 @@ def run_job(job: dict, job_file: Path, timeout: int = 6 * 3600, on_line=None) ->
         code = "software" if r.returncode == 3 else "bad" if r.returncode == 2 else "check"
         e = FFError(code, f"studio-ff: {msg}")
         e.frame = (err or {}).get("frame")
+        e.image = (err or {}).get("image")                      # specs/085: the plate it could not read
         raise e
     return rows
 

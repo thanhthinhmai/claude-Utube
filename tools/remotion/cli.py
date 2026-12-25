@@ -598,6 +598,23 @@ def cmd_fix(a) -> int:
     return 0
 
 
+def cmd_plates(a) -> int:
+    """specs/085: the Blender backgrounds of the film (contracts/plates.md): 0 done · 1 a set script failed · 2 bad input ·
+    3 no Blender, no GPU, or inside a job of the app."""
+    from blender import views
+    from blender.config import BlenderError
+    doc = load(a.film)
+    try:
+        if a.status:
+            views.status(doc, a.names, say)
+        else:
+            views.make(doc, a.names, a.force, say)
+    except BlenderError as e:
+        say(f"✗ {e.message}" + (f"\n{e.log_tail}" if e.log_tail else ""))
+        return 2 if e.code == "bad_work" else e.exit_code()
+    return 0
+
+
 # ------------------------------------------------------------------ uses / wi
 def cmd_uses(a) -> int:
     kit = U.kit_names()
@@ -993,6 +1010,9 @@ def main(argv=None) -> int:
     p = sub.add_parser("render"); p.add_argument("film"); p.add_argument("--fresh", action="store_true")
     p.add_argument("--scale", type=float, default=1); p.add_argument("--no-mix", action="store_true")
     p = sub.add_parser("fix"); p.add_argument("film"); p.add_argument("shots", nargs="?"); p.add_argument("--no-mix", action="store_true")
+    p = sub.add_parser("plates", help="specs/085: the Blender backgrounds of the film (blender/sets/*.py → episode/plates.ts)")
+    p.add_argument("film"); p.add_argument("names", nargs="*", metavar="SET[/VIEW]")
+    p.add_argument("--status", action="store_true"); p.add_argument("--force", action="store_true")
     p = sub.add_parser("uses"); p.add_argument("film"); p.add_argument("names", nargs="+")
     p = sub.add_parser("part", help="specs/076: the video of one part (its Board approved)"); p.add_argument("film")
     p.add_argument("part"); p.add_argument("--force", action="store_true")
@@ -1049,7 +1069,7 @@ def main(argv=None) -> int:
                 "camboard": cmd_camboard, "follow": cmd_follow, "compare": cmd_compare, "strip": cmd_strip,
                 "sbs": cmd_sbs, "words": cmd_words, "sound-suggest": cmd_sound_suggest,
                 "acting": cmd_acting, "acting-learn": cmd_acting_learn,
-                "part": cmd_part, "master": cmd_master, "workflow": cmd_workflow, "ffcompare": cmd_ffcompare}[a.cmd](a)
+                "plates": cmd_plates, "part": cmd_part, "master": cmd_master, "workflow": cmd_workflow, "ffcompare": cmd_ffcompare}[a.cmd](a)
     except F.RmError as e:
         print(f"✗ {e.message}", file=sys.stderr)
         return e.exit
