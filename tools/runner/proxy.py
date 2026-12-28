@@ -22,7 +22,8 @@ from pathlib import Path
 from typing import Optional
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi import Body, FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -660,6 +661,66 @@ def create_app() -> FastAPI:
         _own(request, rid)
         p = aeq(aequeue.result_path, rid, name)
         return p if isinstance(p, JSONResponse) else FileResponse(p, media_type="video/mp4")
+
+    # ---------- Blender pictures for a job (specs/087): it names scenes, the worker draws (blender/draws.py)
+    def _draws():
+        from blender import draws
+        return draws
+
+    def draw_call(fn):
+        try:
+            return fn()
+        except _draws().DrawError as e:
+            return JSONResponse({"error": {"code": e.code, "message": e.message}}, status_code=e.status)
+
+    def own_draw(request: Request, rid: str):
+        job, _ = job_of(request)
+        r = _draws().get(rid)
+        if r["job"] != job["id"]:
+            raise _draws().DrawError("not_found", "no such drawing request", 404)
+        return r
+
+    @app.get("/internal/draw/status")
+    def draw_status(request: Request):
+        job_of(request)
+        return _draws().told()
+
+    @app.post("/internal/draw", status_code=201)
+    async def draw_new(request: Request):
+        n = request.headers.get("content-length", "")          # looked at before the body is read; not a middleware: that breaks streams
+        if not (n.isdigit() and int(n) <= 4_000_000):
+            return JSONResponse({"error": {"code": "invalid", "message": "a drawing request is at most 4 MB", "fix": None}}, status_code=413)
+        try:
+            body = json.loads(await request.body())
+        except (ValueError, RecursionError):
+            body = None
+        if not isinstance(body, dict):
+            return JSONResponse({"error": {"code": "invalid", "message": "the request is no JSON object", "fix": None}}, status_code=422)
+        return await run_in_threadpool(ask_draw, request, body)
+
+    def ask_draw(request: Request, body: dict):
+        job, _ = job_of(request)
+        st = _draws().told()
+        if not st["ready"]:
+            return JSONResponse({"error": {k: st[k] for k in ("code", "message", "fix")}}, status_code=409)
+
+        def new():
+            r = _draws().create(job, body)
+            log.info("job %s drawing %s: %s %s", job["id"], r["id"], len(r["items"]), r["kind"])
+            return {"id": r["id"]}
+        return draw_call(new)
+
+    @app.get("/internal/draw/{rid}")
+    def draw_state(rid: str, request: Request):
+        def state():
+            r = own_draw(request, rid)
+            _draws().seen(rid)
+            return _draws().public(r)
+        return draw_call(state)
+
+    @app.delete("/internal/draw/{rid}")
+    def draw_drop(rid: str, request: Request):
+        return draw_call(lambda: _draws().public(_draws().drop(own_draw(request, rid))))
 
     @app.get("/internal/reviews/{rid}")
     def review_status(rid: str, request: Request):

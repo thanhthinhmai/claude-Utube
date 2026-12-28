@@ -13,16 +13,18 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parent / "remotion"))
+sys.path.insert(0, str(HERE.parent / "fframes"))
 
 import film as F  # noqa: E402
 import plates  # noqa: E402
-from blender import config, local  # noqa: E402
+from blender import config, drawclient, local, safeset  # noqa: E402
 from blender.config import BlenderError  # noqa: E402
 
 KIT = HERE / "sets"
@@ -140,6 +142,7 @@ def read(doc: dict, say=print) -> list:
             say(f"⚠ {p.name}: views() reads {', '.join(outside)} from outside: a change there redraws every view of the set; "
                 "write camera numbers inside views()")
         env = {"__name__": "set", "__file__": str(p)}
+        safeset.guard(src, p.stem, d.name)
         try:
             exec(compile(src, str(p), "exec"), env)
             variants = env.get("VARIANTS") or (None,)
@@ -268,15 +271,150 @@ def launch(s: dict, run: Path, entry: str, shots: list, progress=None, procs=Non
         raise BlenderError("no_blender", f"Blender could not be started: {e}") from None
     if procs is not None:
         procs.append(proc)
+    low, watch = [], _watch(s)
+    if watch:
+        threading.Thread(target=_mind, args=(watch, proc, low), daemon=True).start()
     try:
         local.wait_log(s, run / "log.txt", shots, proc, progress)
+    except BlenderError as e:
+        if not low:
+            raise
+        e = BlenderError("memory", f"Windows had only {low[0]:.1f} GB of memory left while Blender drew, so Blender was closed")
+        e.crashed = True                                    # one more try, with one Blender
+        raise e from None
     finally:
         local._kill(proc)
+        local._kill(watch)
 
 
-def _blender(s: dict, doc: dict, rows: list, progress=None) -> Path:
+def _watch(s: dict):
+    """A program of Windows that tells every 3 s how much memory it can still give out, in KB."""
+    if s.get("kind") != "windows":
+        return None
+    try:
+        return subprocess.Popen([str(PS), "-NoProfile", "-NonInteractive", "-Command",
+                                 "trap { exit } while ($true) { [Console]::Out.WriteLine((Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory); "
+                                 "Start-Sleep 3 }"], cwd="/mnt/c", stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    except OSError:
+        return None
+
+
+def _mind(watch, proc, low: list) -> None:
+    """End Blender before Windows runs out of memory: out of it, Windows ends programs at random, WSL with this studio too."""
+    n = 0
+    for line in watch.stdout:
+        try:
+            gb = int(line) / 1024 ** 2
+        except ValueError:
+            continue
+        n = n + 1 if gb < STOP_GB else 0
+        if n == 2:
+            low.append(gb)
+            local._kill(proc)
+            return
+
+
+PS = Path("/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe")
+STOP_GB = 2.5                                                     # less than this twice in a row closes Blender
+BACK_S = 120                                                      # Windows takes about 80 s to see what Linux gave back
+BLENDER_GB, SPARE_GB = 4, 3                                       # one Blender takes about 3 GB of a small set; the rest stays Windows' own
+
+
+def free_gb(s: dict):
+    """Memory Windows can still give out (its commit limit, WSL's share taken off), in GB; None when it cannot be known."""
+    if s.get("kind") != "windows":
+        return None
+    try:
+        r = subprocess.run([str(PS), "-NoProfile", "-NonInteractive", "-Command", "(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory"],
+                           cwd="/mnt/c", stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+        return int(r.stdout.strip()) / 1024 ** 2
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _give_back() -> bool:
+    """Ask Linux to drop the files it only keeps to read them again sooner: Windows counts them as used by WSL (12 GB on
+    2026-12-28). No root needed for our own part. False when there is little to give or it cannot be asked."""
+    try:
+        kb = {x.split(":")[0]: int(x.split()[1]) for x in Path("/proc/meminfo").read_text().splitlines()}
+        cache = kb["Cached"] - kb.get("Shmem", 0) - 1024 ** 2
+    except (OSError, ValueError, KeyError, IndexError):
+        return False
+    if cache < 1024 ** 2:
+        return False
+    uid = os.getuid()
+    try:
+        with open(f"/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/memory.reclaim", "w") as f:
+            f.write(f"{cache}K")
+    except BlockingIOError:                                  # less than asked for: what there was is given back
+        pass
+    except OSError:
+        return False
+    return True
+
+
+def room(s: dict, want: int = 1, say=print) -> int:
+    """How many Blenders (1…want) fit in memory now. Windows out of memory ends programs at random, WSL among them, so
+    with no room for one this stops here (specs/087)."""
+    gb = free_gb(s)
+    if gb is not None and gb < BLENDER_GB * want + SPARE_GB and _give_back():
+        say("  Windows is short of memory: giving back what Linux only keeps to read files faster (up to 2 minutes)")
+        end = time.time() + BACK_S
+        while gb is not None and gb < BLENDER_GB * want + SPARE_GB and time.time() < end:
+            time.sleep(BACK_S / 12)
+            gb = free_gb(s)
+    if gb is None:
+        return want
+    if gb < BLENDER_GB + SPARE_GB:
+        raise BlenderError("memory", f"Windows has {gb:.1f} GB of memory left and Blender needs {BLENDER_GB + SPARE_GB}; close programs "
+                                     "you do not need (WSL gives memory back after `wsl --shutdown`), then run again")
+    return max(1, min(want, int((gb - SPARE_GB) // BLENDER_GB)))
+
+
+def once_more(work, say=print):
+    """work(False); when Blender crashed (it did not name a fault), work(True) once: it goes on from the pictures already drawn."""
+    try:
+        return work(False)
+    except BlenderError as e:
+        if not getattr(e, "crashed", False):
+            raise
+        say(f"  {e.message if e.code == 'memory' else e.message.split(' before')[0] + ' on its own'}: going on once with one Blender")
+    return work(True)
+
+
+class Yield(Exception):
+    """Another run waits for the GPU: this one stops after the picture it is on and lines up again (specs/087 FR-007)."""
+
+
+def turns(film: str, work, say=print, on_wait=None) -> None:
+    """Run work(tick) with the GPU to ourselves; work calls tick() after each picture and may be stopped there by Yield, then it
+    runs again (it goes on from the pictures already drawn) after whoever waited."""
+    import ff
+    while True:
+        try:
+            mine = ff.lock(film, wait=ff.wait_s(), say=say, on_wait=on_wait)
+        except ff.FFError as e:
+            raise F.RmError("check", e.message) from None
+        t0, asked = time.time(), [time.time()]
+
+        def tick():
+            now = time.time()
+            if mine and now - t0 > ff.YIELD_S and now - asked[0] > 2:
+                asked[0] = now
+                if ff.waiting():
+                    raise Yield
+        try:
+            return work(tick)
+        except Yield:
+            say("  another film waits for the GPU: it goes first, then this one goes on")
+        finally:
+            if mine:
+                ff.unlock(mine)
+
+
+def _blender(s: dict, doc: dict, rows: list, progress=None, run: Path = None, size: list = None, say=print, on_wait=None) -> Path:
     """Draw the views in one run of Blender; the run folder with out/<key>/NNNN.png and view.json."""
-    run = local.work_root(s, doc["dir"]) / doc["dir"].name / "plates"
+    run = run or local.work_root(s, doc["dir"]) / doc["dir"].name / "plates"
     run.mkdir(parents=True, exist_ok=True)
     lock = run / "lock"
     if lock.is_file() and _alive(lock.read_text().strip()) and lock.read_text().strip() != str(os.getpid()):
@@ -291,13 +429,21 @@ def _blender(s: dict, doc: dict, rows: list, progress=None) -> Path:
         groups = {}
         for r in rows:
             groups.setdefault((r["set"], r["variant"]), []).append(r)
-        req = {"size": frame_size(doc), "sets": []}
+        req = {"size": size or frame_size(doc), "sets": []}
         for (name, var), rs in groups.items():
             shutil.copyfile(sets_dir(doc["dir"]) / f"{name}.py", run / "scripts" / f"{name}.py")
             req["sets"].append({"set": name, "variant": var, "script": f"scripts/{name}.py",
                                 "views": [{**r["data"], "id": r["id"], "key": r["key"], "frames": r["frames"]} for r in rs]})
         (run / "request.json").write_text(json.dumps(req, indent=1))
-        launch(s, run, "entry.py", [{"id": r["id"], "frames": r["frames"]} for r in rows], progress)
+
+        def work(tick):
+            def on(p):
+                if progress:
+                    progress(p)
+                tick()
+            room(s)
+            once_more(lambda again: launch(s, run, "entry.py", [{"id": r["id"], "frames": r["frames"]} for r in rows], on), say)
+        turns(doc["dir"].name, work, say, on_wait)
         return run
     finally:
         lock.unlink(missing_ok=True)
@@ -372,9 +518,6 @@ def _finish(doc: dict, have: dict, new: dict, idx: dict) -> None:
 
 def make(doc: dict, wanted: list = (), force: bool = False, say=print) -> list:
     """Draw the views that changed and write plates.ts. Returns the ids drawn."""
-    if os.environ.get("STUDIO_JOB"):
-        raise F.RmError("software", "backgrounds are drawn from the chat or the command line on the owner's machine, not inside a job "
-                                    "of the app (specs/085); the film's finished pictures can be used here")
     if F.uses_cam(doc):
         raise bad("this film uses the kit's 3D camera (withCam): Blender backgrounds are not supported with it yet (specs/085)")
     rows = read(doc, say)
@@ -382,9 +525,11 @@ def make(doc: dict, wanted: list = (), force: bool = False, say=print) -> list:
     have = plates.read(doc)
     if not rows and not have:
         raise bad(f"no set yet: write films/{doc['dir'].name}/blender/sets/<name>.py with views(v) and build(k, variant)")
-    s = config.settings()
-    config.check(s)
-    version = blender_version(s)
+    far = drawclient.active()                              # inside a job of the app its core draws (specs/087)
+    s = None if far else config.settings()
+    if not far:
+        config.check(s)
+    version = drawclient.version() if far else blender_version(s)
     idx = index(doc)
     todo = [r for r in mine if force or state(doc, r, have, idx, version) != "ok"]
     ids = {r["decl"]: r["id"] for r in rows}
@@ -404,9 +549,16 @@ def make(doc: dict, wanted: list = (), force: bool = False, say=print) -> list:
             if p["shot"] != last[0]:
                 last[0] = p["shot"]
                 say(f"  {p['shot']} ({p['frame']}/{p['frames']}, {time.time() - t0:.0f} s)")
-        run = _blender(s, doc, todo, progress)
+        if far:
+            rid, run = drawclient.draw(doc, "plates", [{"id": r["id"], "place": r["set"], "variant": r["variant"], "key": r["key"],
+                                                        "frames": r["frames"], "data": r["data"]} for r in todo], frame_size(doc), "full", say)
+        else:
+            run = _blender(s, doc, todo, progress, say=say)
         made = {r["decl"]: _take(doc, run, r) for r in todo}
-        shutil.rmtree(run / "out", ignore_errors=True)
+        if far:
+            drawclient.taken(rid)
+        else:
+            shutil.rmtree(run / "out", ignore_errors=True)
         say(f"  drawn in {time.time() - t0:.0f} s")
         for r in todo:
             idx["views"][r["id"]] = {"key": r["key"], "blender": version, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}

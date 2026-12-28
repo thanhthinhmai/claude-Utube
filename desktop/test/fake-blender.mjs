@@ -5,9 +5,11 @@
 // kind render: PNG frames <run>/<shot>/f0001.png… (ffmpeg testsrc); frames already there are kept (resume).
 // kind check: <run>/<shot>/check.json. kind plan: <run>/<shot>/plan.json (no characters, card angle 0). kind plate: <run>/<shot>/plate.png. kind probe: log only.
 // A request with "sets" (specs/085, tools/blender/sets/entry.py): out/<key>/NNNN.png and view.json for every view.
+// A request with "scenes" (specs/086, tools/blender/sets/stage.py): <root>/out/<id>/NNNN.png for every frame asked for.
 // FAKE_BLENDER_MODE: gpu_software (ERR gpu_software, exit 3, no frames), hang (sleeps), err (ERR script), slow (100 ms a frame)
 // FAKE_BLENDER_STOP=<n>: stop after n new frames without DONE (exit 1), like a machine that went off mid-shot
 // FAKE_BLENDER_LOCK=<file>: counts overlapping runs into <file>.overlap
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -63,6 +65,26 @@ for (const set of req.sets || []) {
     fs.writeFileSync(path.join(out, "view.json"), JSON.stringify({ gamma: 1.2, saturation: 0.96,
       cams: Array.from({ length: v.frames }, () => ({ loc: v.loc, R: [[1, 0, 0], [0, 0, 1], [0, -1, 0]], F: v.lens / 36 * Math.max(W, H) })) }));
   }
+}
+for (const s of req.scenes || []) {
+  const root = path.resolve(dir, req.root || ".");
+  const rows = JSON.parse(fs.readFileSync(path.join(root, "scenes", s.id, "scene.json"), "utf8")).rows;
+  const colour = (t) => createHash("sha1").update(JSON.stringify(rows.find((r) => r.i === t))).digest("hex").slice(0, 6);
+  const out = path.join(root, "out", s.id);
+  fs.mkdirSync(out, { recursive: true });
+  s.frames.forEach((t, n) => {
+    const file = path.join(out, `${String(t).padStart(4, "0")}.png`);
+    if (!fs.existsSync(file)) {
+      if (stopAfter && made >= stopAfter) leave(1);
+      if (mode === "slow") sleep(100);
+      spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=0x${colour(t)}:s=${w}x${h},format=rgb24`,
+        "-frames:v", "1", file + ".part.png"]);
+      fs.renameSync(file + ".part.png", file);
+      made += 1;
+    }
+    log(`frame ${s.id} ${n + 1}/${s.frames.length}`);
+  });
+  log(`scene ${s.id}`);
 }
 for (const s of req.shots || []) {
   const out = path.join(dir, s.id);

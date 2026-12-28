@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 FAKE = Path(__file__).resolve().parents[2] / "desktop" / "test" / "fake-blender.mjs"
@@ -20,7 +21,7 @@ WIN_DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
 
 
 class BlenderError(Exception):
-    EXIT = {"no_blender": 3, "gpu_software": 3, "bridge_lost": 3, "bad_work": 2}
+    EXIT = {"no_blender": 3, "gpu_software": 3, "bridge_lost": 3, "bad_work": 2, "no_gpu": 3, "not_here": 3}
 
     def __init__(self, code: str, message: str, log_tail: str = ""):
         super().__init__(message)
@@ -103,12 +104,24 @@ def settings() -> dict:
     return {"kind": kind, "argv": [loc] if loc else [], "exe": exe, "work": cfg.get("work", ""), **common}
 
 
+def default_work() -> str:
+    """The work folder when none is set: beside the fast path's (specs/087 FR-012). "" when Windows does not answer."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fframes"))
+    import ff
+    try:
+        return str(ff.win_dir().parent / "blender")
+    except (ff.FFError, OSError, subprocess.SubprocessError):
+        return ""
+
+
 def check(s: dict) -> None:
     if s["kind"] == "fake":
         return
     if not s["argv"] or not Path(s["argv"][0]).exists():
         raise BlenderError("no_blender", "Blender was not found on this machine" + (f" ({s['exe']})" if s.get("exe") else "")
                            + "; install it from blender.org, then: sh bin/studio blender config --exe <blender.exe>")
+    if not s.get("work") and s["kind"] == "windows":
+        s["work"] = default_work()
     if not s.get("work"):
         raise BlenderError("bad_work", "no Blender work folder; set one with: sh bin/studio blender config --work "
                                        "/mnt/e/claude-utube-ae/blender")

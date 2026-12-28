@@ -16,6 +16,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 
 import blankcheck  # noqa: E402
+from blender.config import BlenderError  # noqa: E402
 import camcheck as CC  # noqa: E402
 import counter  # noqa: E402
 import engine  # noqa: E402
@@ -152,6 +153,10 @@ def _new_renderer(a) -> dict:
     that cannot use it stops before the film is made (exit 4)."""
     if a.renderer == "remotion":
         return {"renderer": "remotion", "reason": "asked for", "gpu": None}
+    if a.look == "stage":                               # specs/087: in a job of the app its core knows the machine
+        from blender import drawclient
+        if drawclient.active():
+            return {"renderer": "fframes", "reason": None, "gpu": drawclient.status()["gpu"]}
     d = F.default_renderer()
     if a.renderer == "fframes" and d["renderer"] != "fframes":
         raise F.RmError("deps", f"the fast path is not usable here: {d['reason']}")
@@ -177,7 +182,26 @@ def cmd_new(a) -> int:
         raise F.RmError("bad", f"{d} already has a film.json")
     if (d / "episode").exists():
         raise F.RmError("bad", f"{d}/episode already exists")
-    rnd = _new_renderer(a)                              # specs/083: decided before anything is written
+    try:
+        rnd = _new_renderer(a)                          # specs/083: decided before anything is written
+    except BlenderError as e:
+        raise F.RmError("deps", e.message) from None
+    if a.look == "stage":                               # specs/087: flat characters in 3D sets
+        if a.template or a.source or a.whatif:
+            raise F.RmError("bad", "--look stage has its own starter: not with --template, --from or --whatif")
+        if rnd["renderer"] != "fframes":
+            raise F.RmError("deps", f"flat characters in 3D sets need the fast path (fframes): {rnd['reason']}")
+        d.mkdir(parents=True, exist_ok=True)
+        for sub in ("episode", "blender"):
+            shutil.copytree(HERE / "template-stage" / sub, d / sub, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(HERE / "template-stage" / "film.json", d / "film.json")
+        (d / "public").mkdir(exist_ok=True)
+        _set_slug(d, a.film)
+        _board_on(d)
+        _set_renderer(d, rnd)
+        say(f"✓ new Remotion film {a.film}: flat characters in 3D sets (2 scenes, 1 set, 2 people). "
+            f"Next: sh bin/studio remotion stage {a.film} --check")
+        return 0
     if a.template:                                      # specs/052: a film opened from a template in my-styles/
         if a.source or a.whatif:
             raise F.RmError("bad", "--template takes the method of the template: not with --from or --whatif")
@@ -1018,6 +1042,7 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("new"); p.add_argument("film"); p.add_argument("--from", dest="source"); p.add_argument("--slug")
     p.add_argument("--whatif", action="store_true", help="film.json method whatif: the 8-step flow with the self-check gate")
+    p.add_argument("--look", choices=("stage",), help="specs/087: stage = flat characters in 3D sets (needs fframes and Blender)")
     p.add_argument("--template", help="specs/052: open the film from a template saved in my-styles/<name>/")
     p.add_argument("--renderer", choices=("fframes", "remotion"), help="specs/083: who draws the video (default: fframes when this machine can)")
     p = sub.add_parser("template"); p.add_argument("action", choices=("save", "list"))

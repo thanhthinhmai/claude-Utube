@@ -22,8 +22,10 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -401,14 +403,12 @@ def _build_parts(c: dict, needed: bool) -> list:
 
 # ------------------------------------------------------------------ build, fonts
 def busy() -> dict:
-    """The live holder of <win_dir>\\lock ({film, pid, at}) or None: a fast-path render using the program now."""
+    """The live holder of <win_dir>\\lock ({film, who, token, pid, at}) or None: a program drawing on the GPU now."""
     try:
-        cur = json.loads((win_dir() / "lock").read_text())
-        if cur.get("pid") and Path(f"/proc/{cur['pid']}").exists() and cur["pid"] != os.getpid():
-            return cur
-    except (OSError, ValueError, FFError):
-        pass
-    return None
+        cur = _live(win_dir() / "lock")
+    except FFError:
+        return None
+    return cur if cur and cur.get("token") not in _MINE and (cur.get("token") or cur.get("pid") != os.getpid()) else None
 
 
 def build(say=print) -> dict:
@@ -526,44 +526,201 @@ def rename_font(data: bytes, family: str, sub: str) -> bytes:
     return bytes(out)
 
 
-# ------------------------------------------------------------------ lock (one fast-path job at a time)
+# ------------------------------------------------------------------ lock (one program on the GPU at a time)
 LOCK_WAIT = 600                                          # seconds a render waits for the one before it (specs/084)
-HOLDER = "STUDIO_FF_HOLDER"                              # the pid whose lock this process works under
+HOLDER = "STUDIO_FF_HOLDER"                              # the token of the lock this process works under
+BEAT_S, DEAD_S = 5, 30                                   # a holder or a waiter touches its file; silent for DEAD_S: it is gone
+YIELD_S = 60                                             # a long run gives the GPU to a waiter after this long (specs/087)
+_MINE = {}                                               # token → the stop event of its heartbeat
 
 
-def lock(film: str, wait: float = 0, say=None) -> Path:
-    """Take <win_dir>\\lock for this process, waiting up to `wait` seconds for a live holder (FR-006). None when the
-    holder is the process that started this one (a step that draws, then calls `remotion frames`): its lock covers us."""
+def wait_s() -> float:
+    """How long a render waits for its turn: a job of the app has no limit, its page says what it waits for (specs/087)."""
+    return float("inf") if _who() == "app" else LOCK_WAIT
+
+
+def _who() -> str:
+    return "app" if os.environ.get("STUDIO_JOB") or os.environ.get("STUDIO_GPU_WHO") == "app" else "chat"
+
+
+def _space() -> str:
+    """The pid namespace: a pid of another Linux on this machine, or of a sandbox, says nothing here."""
+    try:
+        return f"{Path('/proc/sys/kernel/random/boot_id').read_text().strip()}:{os.readlink('/proc/self/ns/pid')}"
+    except OSError:
+        return ""
+
+
+def _live(p: Path):
+    """The lock or ticket in `p` when its process still lives, else None."""
+    try:
+        cur, age = json.loads(p.read_text()), time.time() - p.stat().st_mtime
+    except (OSError, ValueError):
+        return None
+    if not isinstance(cur, dict):
+        return None
+    if not cur.get("token"):                             # written by a version before specs/087: the pid is all it has
+        return cur if cur.get("pid") and Path(f"/proc/{cur['pid']}").exists() else None
+    if cur.get("space") and cur["space"] == _space():     # we see that process ourselves: how old the file is says nothing
+        born = _born(cur.get("pid"))
+        return cur if born and cur.get("born") in (None, born) else None
+    return cur if age < DEAD_S else None
+
+
+def _born(pid):
+    """When this process started: a pid used again is another process. None when there is none."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def _row(film: str, token: str) -> str:
+    return json.dumps({"film": film, "who": _who(), "token": token, "pid": os.getpid(), "born": _born(os.getpid()),
+                       "space": _space(), "at": time.strftime("%Y-%m-%dT%H:%M:%S")})
+
+
+def waiting(token: str = None) -> list:
+    """The live waiters for the GPU, first come first (without the one of `token`)."""
+    try:
+        rows = sorted((win_dir() / "queue").glob("*.json"))
+    except (OSError, FFError):
+        return []
+    out = []
+    for p in rows:
+        cur = _live(p)
+        if cur is None:
+            p.unlink(missing_ok=True)
+        elif cur.get("token") != token:
+            out.append({**cur, "file": p.name})
+    return out
+
+
+def _beat(p: Path, token: str) -> None:
+    stop = _MINE[token] = threading.Event()
+
+    def run():
+        while not stop.wait(BEAT_S):
+            try:
+                if json.loads(p.read_text()).get("token") != token:
+                    return
+                os.utime(p)
+            except FileNotFoundError:
+                return
+            except (OSError, ValueError):                 # a drive that did not answer once: the next beat tries again
+                continue
+    threading.Thread(target=run, daemon=True, name="gpu-lock").start()
+
+
+def _age(p: Path) -> float:
+    try:
+        return time.time() - p.stat().st_mtime
+    except OSError:
+        return float("inf")
+
+
+def _sweep(p: Path) -> None:
+    """Remove a dead lock. One process at a time does it: with two, the slower one could remove the new lock of the faster."""
+    if not p.exists():
+        return
+    guard = p.with_name("lock.sweep")
+    try:
+        os.close(os.open(guard, os.O_CREAT | os.O_EXCL))
+    except FileExistsError:
+        if DEAD_S < _age(guard) < float("inf"):                      # whoever swept was stopped in the middle
+            guard.unlink(missing_ok=True)
+        return
+    try:
+        if _live(p):
+            return
+        try:
+            other = json.loads(p.read_text()).get("space") != _space()
+        except (OSError, ValueError, AttributeError):
+            other = False
+        if other:                                         # after the computer slept every beat looks old: let it beat once more
+            was = _age(p)
+            time.sleep(BEAT_S + 1)
+            if _age(p) < was:
+                return
+        p.unlink(missing_ok=True)
+    finally:
+        guard.unlink(missing_ok=True)
+
+
+def _take(p: Path, film: str, token: str) -> bool:
+    """Make the lock file, if nobody holds it. It appears whole (a link to a written file): a lock seen empty for a moment
+    looked dead to the next one, and two held the GPU."""
+    if _live(p):
+        return False
+    if p.exists():
+        try:
+            json.loads(p.read_text())
+        except ValueError:
+            if _age(p) < 2:                               # a version before this one is writing it
+                return False
+        except OSError:
+            return False
+        _sweep(p)
+    tmp = p.with_name(f"lock.{token}")
+    try:
+        tmp.write_text(_row(film, token))
+        os.link(tmp, p)
+        return True
+    except FileExistsError:
+        return False
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def lock(film: str, wait: float = 0, say=None, on_wait=None) -> Path:
+    """Take <win_dir>\\lock for this process, waiting up to `wait` seconds for a live holder (FR-006); who came first
+    goes first. None when the holder is the process that started this one (a step that draws, then calls `remotion
+    frames`): its lock covers us. on_wait({film, who, ahead}) runs while it waits."""
     p = win_dir() / "lock"
     p.parent.mkdir(parents=True, exist_ok=True)
-    end, told = time.time() + wait, False
-    while True:
-        b = busy()
-        if b and str(b["pid"]) == os.environ.get(HOLDER):
-            return None
-        if not b:
-            try:
-                if p.exists():                               # left by a process that is gone, or our own
-                    p.unlink()
-                with open(p, "x") as f:                      # only one of two waiters makes the file
-                    f.write(json.dumps({"film": film, "pid": os.getpid(), "at": time.strftime("%Y-%m-%dT%H:%M:%S")}))
-                os.environ[HOLDER] = str(os.getpid())
+    cur = _live(p)
+    if cur and cur.get("token") and cur["token"] == os.environ.get(HOLDER):
+        return None
+    if cur and (cur.get("token") in _MINE or not cur.get("token") and cur.get("pid") == os.getpid()):      # our own, left by an error
+        unlock(p)
+    token, end, told = uuid.uuid4().hex[:12], time.time() + wait, False
+    ticket = p.parent / "queue" / f"{time.time_ns():020d}-{token}.json"
+    try:
+        while True:
+            ahead = [x for x in waiting(token) if x["file"] < ticket.name]
+            if not ahead and _take(p, film, token):
+                _beat(p, token)
+                os.environ[HOLDER] = token
                 return p
-            except (FileExistsError, FileNotFoundError):
-                b = busy() or {}
-        if time.time() >= end:
-            raise FFError("busy", f"a fast-path render is running ({b.get('film')})"
-                          + (f": still busy after {wait / 60:.0f} min, run this again later" if wait else ""))
-        if say and not told:
-            say(f"waiting: a fast-path render is running ({b.get('film')})")
-            told = True
-        time.sleep(min(1.0, max(0.05, end - time.time())))
+            b = _live(p) or (ahead[0] if ahead else {})
+            if time.time() >= end:
+                raise FFError("busy", f"a fast-path render is running ({b.get('film')})"
+                              + (f": still busy after {wait / 60:.0f} min, run this again later" if wait else ""))
+            if ticket.exists():
+                os.utime(ticket)
+            else:
+                ticket.parent.mkdir(exist_ok=True)
+                tmp = ticket.with_suffix(".tmp")
+                tmp.write_text(_row(film, token))
+                os.replace(tmp, ticket)
+            if say and not told:
+                say(f"waiting: a fast-path render is running ({b.get('film')})")
+                told = True
+            if on_wait:
+                on_wait({"film": b.get("film"), "who": b.get("who"), "ahead": len(ahead) + 1})
+            time.sleep(min(1.0, max(0.05, end - time.time())))
+    finally:
+        ticket.unlink(missing_ok=True)
 
 
 def unlock(p: Path) -> None:
     try:
-        if json.loads(p.read_text()).get("pid") == os.getpid():
+        cur = json.loads(p.read_text())
+        if cur.get("token") in _MINE or not cur.get("token") and cur.get("pid") == os.getpid():
             p.unlink()
+            stop = _MINE.pop(cur.get("token"), None)
+            if stop:
+                stop.set()
             os.environ.pop(HOLDER, None)
     except (OSError, ValueError):
         pass

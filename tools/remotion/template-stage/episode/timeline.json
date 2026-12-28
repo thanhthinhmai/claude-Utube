@@ -1,0 +1,42 @@
+{
+ "slug": "starter",
+ "title": "STARTER",
+ "fps": 30,
+ "total": 162,
+ "segments": [
+  {
+   "shot": "S1",
+   "a": 0,
+   "b": 96,
+   "t0": 0,
+   "t1": 96,
+   "line": ""
+  },
+  {
+   "shot": "S2",
+   "a": 96,
+   "b": 162,
+   "t0": 0,
+   "t1": 66,
+   "line": ""
+  }
+ ],
+ "shots": [
+  {
+   "id": "S1",
+   "size": "wide",
+   "key": 48,
+   "len": 96,
+   "first": 0
+  },
+  {
+   "id": "S2",
+   "size": "med",
+   "key": 33,
+   "len": 66,
+   "first": 96
+  }
+ ],
+ "fx": [],
+ "audio": {}
+}

@@ -78,14 +78,15 @@ def run(job_file):
                 return 1
         print(json.dumps({"done": c["out"]}))
         if job.get("encoder") == "png":
-            w, h = round(job["width"] * job["scale"]), round(job["height"] * job["scale"])
-            raw = b""
+            w, h = round(job["width"] * job.get("scale", 1)), round(job["height"] * job.get("scale", 1))
+            pipe = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", "30",
+                                     "-i", "-", "-c:v", "png", "-compression_level", "1", "-pred", "none", c["out"]], stdin=subprocess.PIPE)
             for f in range(c["from"], c["to"] + 1):
                 col = gzip.decompress((fr / f"f{f:06d}.svg.gz").read_bytes()).decode().split('fill="')[1].split('"')[0]
                 rgb = bytes.fromhex(col[1:]) if col.startswith("#") else bytes([254, 0, 0])
-                raw += rgb * (w * h)
-            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", "30",
-                            "-i", "-", "-c:v", "png", c["out"]], input=raw, check=True)
+                pipe.stdin.write(rgb * (w * h))
+            pipe.stdin.close()
+            assert pipe.wait() == 0
             continue
         n = c["to"] - c["from"] + 1
         svg = gzip.decompress((fr / f"f{c['from']:06d}.svg.gz").read_bytes()).decode()

@@ -278,6 +278,31 @@ Remotion sections of {st}/.claude/skills/film-make/SKILL.md first. Instead of st
 """
 
 
+RM_STAGE = """
+The customer asked for flat characters standing in 3D sets (specs/086, 087). Read the section "Người phẳng trong bối cảnh
+3D" of {st}/.claude/skills/film-make/SKILL.md and {st}/tools/remotion/CLAUDE.md (the same section) before the script. The
+style gives the mood, the colours and the pace; the people and the sets are this film's own. Differences from the steps above:
+- The film starts from a small example (episode/stage/cast.ts, S1.tsx, S2.tsx, blender/sets/kitchen.py). Replace its
+  people, scenes and set with this film's; keep nothing of the example's story. One scene file per shot, one set per place.
+- episode/shots.tsx only shows the pictures: one line per scene, `<Stage view={{P.stage_S1}} t={{t}} />`. No withCam, no drawn sets.
+- A set script draws with the kit `k`, sums and plain lists only: no import, no class, no file or name with underscores.
+  A refused line is named; change that line.
+- After Voice, write the scenes, then `sh {st}/bin/studio remotion stage {film} --check` until it is clean (seconds, no
+  drawing). A cut that changes the hour or an object on purpose goes into episode/stage/ledger.json with the reason. Never
+  ask to be let off a fault: change the scene.
+- Pictures are drawn by Blender on the customer's computer, through the studio; you never start Blender yourself.
+  Before Design, Animatic, Camera and Board: `sh {st}/bin/studio job run {job} --step <Step> -- sh {st}/bin/studio remotion
+  stage {film} --draft` (a few frames per scene). Before the Video of a part: the same without --draft for the scenes of
+  that part, `remotion stage {film} S1,S2,S3` (every frame, about a second each).
+- A command of yours may be cut off after some minutes: give a few scenes per command (about 400 pictures), and run the
+  same command again when it was cut off. It goes on from the pictures already drawn. It may wait for the graphics card
+  while another film is drawn: that is normal, never work around it.
+- Only scenes that changed are drawn. `remotion stage {film} --status` says which are old and why.
+- When a drawing fails, the message says the scene, the reason and what to do. If the reason is the computer (no Blender,
+  no graphics card, no space), do not switch the film to another look: `job fail` with that reason, `--by studio`.
+"""
+
+
 def film_prompt(inp: dict) -> str:
     if inp.get("revise_of"):
         return revise_prompt(inp)
@@ -288,10 +313,14 @@ def film_prompt(inp: dict) -> str:
         new = (f"`sh {STUDIO}/bin/studio remotion new {inp['film']} --template {inp['style']}{rn}` when "
                f"`sh {STUDIO}/bin/studio remotion template list` lists `{inp['style']}` (its drawings, look and voice "
                f"come with it), otherwise `sh {STUDIO}/bin/studio remotion new {inp['film']}{rn}`")
+        if inp.get("look") == "stage":                                 # specs/087: its own starter; templates have flat sets
+            new = f"`sh {STUDIO}/bin/studio remotion new {inp['film']} --look stage`"
         if inp.get("workflow") == "full":
             ae += RM_WORKFLOW.format(st=STUDIO, film=inp["film"], new=new)
         else:
             ae += f"\nStep 1 uses: {new}.\n"
+        if inp.get("look") == "stage":
+            ae += RM_STAGE.format(st=STUDIO, film=inp["film"], job=os.environ.get("STUDIO_JOB", ""))
     treat = ("Before making the picture, write the treatment and, for a film with narration, get the script "
              "passed (the Script step of JOB.md). Then send both for review with "
              f"`review request --kind treatment --film {inp['film']}`, and end your turn."
@@ -398,6 +427,20 @@ def _engine(film: str) -> str:
         return "page"
 
 
+def _stage_fix(film: str) -> str:
+    """specs/087 FR-013: where the picture of a shot is, in a film with 3D scenes; "" for every other film."""
+    d = Path(WORK) / "films" / film / "episode" / "stage"
+    if not (d.is_dir() and any(d.glob("S*.tsx"))):
+        return ""
+    return f"""
+   This film has flat characters in 3D sets: the picture of a shot is its scene episode/stage/<shot>.tsx, its people
+   episode/stage/cast.ts, its places blender/sets/. Change the scene, then `sh {STUDIO}/bin/studio remotion stage {film} --check`
+   until it is clean, `remotion stage {film} --status` (which scenes are old now; a changed set or cast makes more of them
+   old: write how many to the job log) and `remotion stage {film} S<n>[,S<m>…]` for every old scene, before step 3. Blender
+   draws them on the customer's computer; a command that was cut off goes on when it is run again. In step 3 rebuild every
+   shot whose scene was drawn again."""
+
+
 def remotion_fix_prompt(inp: dict) -> str:
     """"Fix with Claude" on a Remotion film's shot notes (specs/044 T033)."""
     st, job, film = STUDIO, os.environ.get("STUDIO_JOB", ""), inp["film"]
@@ -414,7 +457,7 @@ camera, Callout/Bubble) is read-only; the film imports it as '../../engine'. Rea
    notes (shot, second, text) to the job log: `sh {st}/bin/studio job log {job} "<shot · second · text>"`, one per note.
    Open every picture a note names.
 2. Fix each note in its shot's code in episode/shots.tsx (or episode/parts.tsx). Do not change timeline.json or any shot
-   length: a fix keeps every shot's frames. When the cause is in the kit, do not change the kit: write a film-local
+   length: a fix keeps every shot's frames.{_stage_fix(film)} When the cause is in the kit, do not change the kit: write a film-local
    version in episode/parts.tsx and use it; `sh {st}/bin/studio remotion uses {film} <name…>` lists the shots that use a
    kit or local name: they all need rebuilding.
 3. Check quickly: `sh {st}/bin/studio remotion build {film} --shots S<n>` (types and a quarter still in out/.stills/;

@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from blender import bundle, config, estimate, local, remote  # noqa: E402
+from blender import bundle, config, estimate, local, remote, safeset  # noqa: E402
 from blender.config import BlenderError  # noqa: E402
 
 
@@ -213,6 +213,19 @@ def cmd_plate(a) -> int:
     return 0
 
 
+def cmd_trust(a) -> int:
+    if os.environ.get("STUDIO_JOB"):
+        return fail(BlenderError("not_here", "only the owner trusts a set, from their own shell"))
+    p = Path(os.environ.get("STUDIO_ROOT") or HERE.parents[1]) / "films" / a.film / "blender" / "sets" / f"{a.set}.py"
+    if not p.is_file():
+        return fail(BlenderError("script", f"no {p}"))
+    src = p.read_text(encoding="utf-8")
+    got = safeset.problems(src)
+    safeset.trust(src, f"{a.film}/{a.set}")
+    print(f"✓ {a.film}/{a.set}.py runs with your rights as it is now" + (f" (it uses: {'; '.join(got[:8])})" if got else " (it was safe already)"))
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sh bin/studio blender")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -223,6 +236,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--work")
     s.add_argument("--timeout", type=int)
     s.set_defaults(fn=cmd_config)
+    s = sub.add_parser("trust", help="a set script you wrote or read yourself may use more than the kit (specs/087)")
+    s.add_argument("film")
+    s.add_argument("set")
+    s.set_defaults(fn=cmd_trust)
     s = sub.add_parser("build")
     s.add_argument("film")
     s.add_argument("shots", nargs="+")

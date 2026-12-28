@@ -141,7 +141,16 @@ def get_me(request: Request):
     st = aequeue.bridge_status()
     return {**accounts.public(a), "quota": quotas.summary(a),
             "limits": limits(), "ae": {"ready": st["ready"], "message": None if st["ready"] else st["message"]},
-            "fframes": fframes_state()}
+            "fframes": fframes_state(), "blender": blender_state()}
+
+
+def blender_state() -> dict:
+    """specs/087 FR-012: can films with 3D scenes be made here? (cached, asked again in the background)."""
+    try:
+        from blender import draws
+        return draws.peek()
+    except Exception:                                  # noqa: BLE001
+        return {"ready": False, "version": None, "gpu": None, "message": "Blender could not be checked"}
 
 
 def fframes_state() -> dict:
@@ -200,6 +209,7 @@ class JobIn(BaseModel):
     language: Optional[str] = Field(default=None, pattern=r"^[a-z]{2}(-[A-Za-z]{2})?$")
     reviewer: bool = False                        # specs/077: the reviewer agent reviews the steps for the owner
     renderer: Optional[Literal["fframes", "remotion"]] = None     # specs/083: who draws a Remotion film's video
+    look: Optional[Literal["stage"]] = None       # specs/087 FR-020: flat characters in 3D sets (Blender on this computer)
     revise_of: Optional[str] = Field(default=None, max_length=60)
     note: Optional[str] = Field(default=None, max_length=2000)
     # learn
@@ -319,6 +329,14 @@ def make_job(body: JobIn, a) -> dict:
         if body.engine != "remotion":
             raise StudioError("invalid", "chỉ phim Remotion mới chọn bộ dựng", 422)
         inp["renderer"] = body.renderer
+    if body.look:                                      # specs/087 FR-012: no job that is sure to fail
+        if body.engine != "remotion" or body.renderer == "remotion":
+            raise StudioError("invalid", "nhân vật phẳng trong bối cảnh 3D cần phim Remotion vẽ bằng fframes", 422)
+        from blender import draws
+        st = draws.ready()
+        if not st["ready"]:
+            raise StudioError("blender_not_ready", draws.SAY.get(st["code"], "Blender could not be checked"), 409)
+        inp["look"], inp["renderer"] = body.look, "fframes"
     if body.language:
         inp["language"] = body.language
     if body.reviewer:
@@ -1031,6 +1049,46 @@ def get_settings(request: Request):
             "youtube_key_set": bool(key), "youtube_key_last4": key[-4:] if key else None,
             "youtube_units_today": yt_topics.online_usage(db.data_dir(), s.get("youtube_daily_units", 9000)).today(),
             "elevenlabs": voicekeys.public()}                 # specs/036: never the key itself
+
+
+# ---------- Blender of this computer (specs/087 FR-011) ----------
+class BlenderIn(BaseModel):
+    exe: Optional[str] = Field(default=None, max_length=400)     # "" = find it again
+    work: Optional[str] = Field(default=None, max_length=400)    # "" = the default folder
+
+
+def blender_settings(fresh: bool = False) -> dict:
+    from blender import config, draws
+    st, cfg = draws.ready(fresh), config.load()
+    return {**st, "exe": cfg.get("blender") or "", "work": cfg.get("work") or "", "found": config.find_default()}
+
+
+@router.get("/admin/blender")
+def get_blender(request: Request):
+    admin(request)
+    return blender_settings()
+
+
+@router.put("/admin/blender")
+def put_blender(body: BlenderIn, request: Request):
+    admin(request)
+    if os.environ.get("RUNNER") != "local":            # only the owner's own computer has a Blender to choose
+        raise StudioError("not_here", "chỉ đổi được trên máy của chủ xưởng", 409)
+    from blender import draws
+    from blender.config import BlenderError
+    try:
+        draws.choose(body.exe, body.work)
+    except BlenderError as e:
+        raise StudioError(e.code, e.message, 422) from None
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        raise StudioError("no_blender", f"Blender did not answer ({type(e).__name__})", 422) from None
+    return blender_settings(True)
+
+
+@router.post("/admin/blender/test")
+def test_blender(request: Request):
+    admin(request)
+    return blender_settings(True)
 
 
 class YouTubeKeyIn(BaseModel):

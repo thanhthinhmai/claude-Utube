@@ -218,12 +218,7 @@ sh bin/studio remotion plates <phim> street/door    # một góc
 
 Lúc nào làm: nền đứng yên dựng trước bước Design. Nền có máy chạy dài đúng bằng shot, nên dựng sau khi Animatic đã chốt độ dài; thu lại giọng thì chạy lại `--status`.
 
-Phim đang làm trên app: hỏi Claude trong chat, vì nền chỉ dựng ở máy chủ xưởng, không dựng trong việc của app.
-```
-sh bin/studio film pull <phim>            # lấy bản trên app về
-sh bin/studio remotion plates <phim>
-sh bin/studio film push <phim> --code     # đưa code và ảnh nền sang app, không cần video
-```
+Phim đang làm trên app thì Claude trong việc của app tự dựng nền, bạn không phải làm gì (specs/087). Muốn dựng từ chat thì `film pull <phim>`, `remotion plates <phim>`, rồi `film push <phim> --code`.
 
 Lưu ý:
 - Nền chưa dùng chung được với máy quay 3D `withCam`. Phim có nền chưa lưu thành template được.
@@ -231,7 +226,17 @@ Lưu ý:
 
 ## Người vẽ phẳng đi lại trong bối cảnh 3D (specs/086)
 
-Nhân vật vẽ phẳng đứng thật trong phòng, trong phố 3D: có bóng, đi sau bàn, cầm đồ, ngồi, ôm nhau. Hỏi Claude trong chat ("làm phim người phẳng trong bối cảnh 3D về…"). Cần Blender 5.2, đường dựng nhanh fframes và GPU trên máy này.
+Nhân vật vẽ phẳng đứng thật trong phòng, trong phố 3D: có bóng, đi sau bàn, cầm đồ, ngồi, ôm nhau. Cần Blender 5.2, đường dựng nhanh fframes và GPU NVIDIA trên máy Windows của chủ xưởng.
+
+**Làm trên app (specs/087):**
+1. Cài Blender từ blender.org. Vào **Settings** › **Blender (3D scenes)** xem đã "Ready" chưa. App không tìm thấy thì điền đường dẫn `blender.exe`, bấm **Save**, rồi **Test**.
+2. **New film** › Remotion › tick **Flat characters in 3D sets**. Ô mờ là máy chưa dùng được; lý do ghi ngay bên dưới.
+3. Duyệt từng bước như phim khác: Script, Voice, Design, Animatic, Camera, Actions, Board, Video, Sound. Claude viết cảnh, tự soi lỗi, rồi xin app dựng bằng Blender. Trang việc hiện "Drawing 3D scenes: 3 of 12 done", cảnh đang vẽ và thời gian còn lại.
+4. Ghim ghi chú vào shot rồi "Send notes to Claude": chỉ cảnh đã đổi được dựng lại. Đổi một căn phòng hay một nhân vật dùng chung thì mọi cảnh có nó phải dựng lại; Claude ghi số cảnh vào nhật ký việc.
+
+Mỗi lúc chỉ một phim dùng card đồ hoạ. Phim khác chờ tới lượt và trang việc nói đang chờ. Dừng việc giữa chừng thì Blender tắt theo; chạy tiếp thì dựng nối từ ảnh đã có. Thiếu Blender, card bận hay hết chỗ trống thì việc nêu lý do và cách sửa, không ra khung trống.
+
+**Làm từ chat** ("làm phim người phẳng trong bối cảnh 3D về…"), hoặc `sh bin/studio remotion new <phim> --look stage` để có phim mẫu hai cảnh:
 
 ```
 sh bin/studio remotion stage <phim> --check       # chỉ tính và soi lỗi, vài giây
@@ -243,7 +248,7 @@ sh bin/studio remotion stage <phim> --status      # cảnh nào mới, cũ, thi�
 
 - Lệnh soi báo tay rời đồ, đồ lơ lửng, người nhảy dáng, mặt bị cắt, và sai lệch giữa hai cảnh liền nhau. Mỗi lỗi kèm cách sửa.
 - Đủ khung rồi thì `remotion render <phim>` như phim khác. Sửa một cảnh: `remotion stage <phim> S12`, rồi `remotion fix <phim> S12`.
-- Phim đang làm trên app: `film pull`, dựng, rồi `film push <phim> --code`.
+- Phim đang làm trên app mà muốn dựng từ chat: `film pull`, dựng, rồi `film push <phim> --code`.
 - Chưa dùng chung được với máy quay 3D `withCam`, chưa lưu thành template được.
 
 ## Đọc tiếp

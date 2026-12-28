@@ -29,7 +29,7 @@ sys.path.insert(0, str(HERE.parent / "fframes"))
 import film as F  # noqa: E402
 import plates  # noqa: E402
 import stage as rmstage  # noqa: E402
-from blender import config, local, views  # noqa: E402
+from blender import config, drawclient, local, safeset, views  # noqa: E402
 from blender.config import BlenderError  # noqa: E402
 
 SVG = HERE / "svg"
@@ -273,14 +273,14 @@ def scene(out: Path, shot: str) -> dict:
 
 
 # ---------------------------------------------------------------- step 2 and 3: the cards, the set
-def draw_cards(work: Path, got: list, say=print) -> int:
+def draw_cards(work: Path, got: list, say=print, film: str = "stage", on_wait=None) -> int:
     """got: [scene.json]; the card pictures of these scenes into <work>/scenes/<shot>/pics/, one run of fframes."""
     import ff
     import layers
     sheets = [(work / "scenes" / s["id"] / "sheets" / f"{i}.svg",
                [(work / "scenes" / s["id"] / c["file"], c["x"], c["y"], c["w"], c["h"]) for c in sh]) for s in got for i, sh in enumerate(s["sheets"])]
     try:
-        lock = ff.lock("stage", wait=ff.LOCK_WAIT, say=say)
+        lock = ff.lock(film, wait=ff.wait_s(), say=say, on_wait=on_wait)
         try:
             return layers.draw(sheets, got[0]["sheet"] if got else [1920, 1080], WORKERS)
         finally:
@@ -322,25 +322,49 @@ class _Running(list):
             views.local._kill(x)
 
 
-def draw_set(s: dict, doc: dict, work: Path, batch: list, quality: str, say=print) -> None:
+def draw_set(s: dict, doc: dict, work: Path, batch: list, quality: str, say=print, size: list = None, on=None, on_wait=None) -> None:
     """batch: [(row, [tick])] of one place → <work>/out/<shot>/NNNN.png. A long one is drawn by two Blenders at once: one
-    alone leaves the GPU waiting most of the time (specs/086 research R10)."""
-    lanes = _lanes(batch, 2 if sum(len(t) for _, t in batch) >= TWO_FROM else 1)
-    q, on, procs = QUALITY[quality], _progress(say, "Blender", len(lanes)), _Running()
+    alone leaves the GPU waiting most of the time (specs/086 research R10). on({"shot", "frame", "frames"}) after each picture."""
+    whole, size, turn_no = sum(len(t) for _, t in batch), size or views.frame_size(doc), [0]
+
+    def part(tick, alone):
+        left = batch
+        if turn_no[0]:                                             # after another film had its turn or a crash: what is still missing
+            left = [(r, [t for t in ticks if not (work / "out" / r["shot"] / f"{t:04d}.png").is_file()]) for r, ticks in batch]
+            left = [x for x in left if x[1]]
+        turn_no[0] += 1
+        if left:
+            _draw_turn(s, work, left, quality, say, size, whole, on, tick, alone, doc["dir"].name)
+    views.turns(doc["dir"].name, lambda tick: views.once_more(lambda again: part(tick, again), say), say, on_wait)
+
+
+def _draw_turn(s, work, batch, quality, say, size, whole, tell, tick, alone=False, film="<film>") -> None:
+    n = sum(len(t) for _, t in batch)
+    want = 2 if n >= TWO_FROM and not alone else 1
+    fit = views.room(s, want)
+    if fit < want:
+        say("  little memory left in Windows: one Blender instead of two, slower")
+    lanes = _lanes(batch, fit)
+    q, on, procs = QUALITY[quality], _progress(say, "Blender", len(lanes), whole - n, tell), _Running()
 
     def lane(i, part):
         run = work / f"run{i}"
         shutil.rmtree(run, ignore_errors=True)
         (run / "sets").mkdir(parents=True)
         (run / "scripts").mkdir()
-        for n in BLENDER_KIT:
-            shutil.copyfile(views.KIT / n, run / "sets" / n)
+        for k in BLENDER_KIT:
+            shutil.copyfile(views.KIT / k, run / "sets" / k)
         for r, _ in part:
+            safeset.guard(r["at"]["script"], r["place"], film)
             (run / "scripts" / f"{r['place']}.py").write_text(r["at"]["script"], encoding="utf-8")
-        (run / "request.json").write_text(json.dumps({"root": "..", "size": views.frame_size(doc), **q, "scenes": [
+        (run / "request.json").write_text(json.dumps({"root": "..", "size": size, **q, "scenes": [
             {"id": r["shot"], "set": r["place"], "variant": r["variant"], "light": {k: v for k, v in r["at"]["light"].items() if k != "tint"}, "frames": ticks}
             for r, ticks in part]}), encoding="utf-8")
-        views.launch(s, run, "stage.py", [{"id": r["shot"], "frames": len(t)} for r, t in part], progress=lambda p: on(i, p), procs=procs)
+
+        def step(p):
+            on(i, p)
+            tick()
+        views.launch(s, run, "stage.py", [{"id": r["shot"], "frames": len(t)} for r, t in part], progress=step, procs=procs)
     if len(lanes) == 1:
         return lane(0, lanes[0])
     with ThreadPoolExecutor(len(lanes)) as ex:
@@ -353,16 +377,18 @@ def draw_set(s: dict, doc: dict, work: Path, batch: list, quality: str, say=prin
             raise
 
 
-def _progress(say, what, lanes):
+def _progress(say, what, lanes, before=0, tell=None):
     t0, last, got = time.time(), [0], {}
 
     def on(i, p):
         got[i] = (p["frame"], p["frames"])
         a, n = sum(x for x, _ in got.values()), sum(x for _, x in got.values())
+        if tell:
+            tell({"shot": p["shot"], "frame": before + a, "frames": before + n})
         if len(got) == lanes and (a - last[0] >= 50 or a == n != last[0]):
             last[0] = a
             dt = time.time() - t0
-            say(f"  {what} {p['shot']}: {a}/{n}, {dt:.0f} s, about {dt / a * (n - a):.0f} s left")
+            say(f"  {what} {p['shot']}: {before + a}/{before + n}, {dt:.0f} s, about {dt / a * (n - a):.0f} s left")
     return on
 
 
@@ -391,7 +417,9 @@ def _take(doc: dict, work: Path, row: dict, ticks: list, to: Path) -> dict:
 def _space(work: Path, doc: dict, frames: int, quality: str) -> None:
     """Both disks, before anything is drawn: the work folder keeps one place at a time."""
     mb = 1.2 if quality == "draft" else 4
-    for p, need in ((work, frames * mb + 600), (doc["dir"], frames * 1.2 + 200)):
+    for p, need in ((work, frames * mb + 600), (doc and doc["dir"], frames * 1.2 + 200)):
+        if not p:                                                  # that disk is the other side's (specs/087)
+            continue
         free = shutil.disk_usage(p).free / 1e6
         if free < need:
             raise F.RmError("check", f"{p}: {free / 1000:.1f} GB free, about {need / 1000:.1f} GB needed")
@@ -462,11 +490,11 @@ def status(doc: dict, wanted=(), say=print) -> None:
 
 def make(doc: dict, wanted=(), draft: bool = False, force: bool = False, say=print) -> list:
     """Draw what changed. Returns the shots drawn."""
-    if os.environ.get("STUDIO_JOB"):
-        raise F.RmError("software", "stage scenes are drawn from the chat or the command line on the owner's machine, not inside a job "
-                                    "of the app (specs/086); the film's finished pictures can be used here")
     import stagecheck
     rs = _scenes(doc, wanted)
+    if drawclient.active():                                        # inside a job of the app its core draws (specs/087)
+        return _make(doc, rs, wanted, None, doc["dir"] / "out" / ".draw", drawclient.version(), views.frame_size(doc), kit_key(),
+                     "draft" if draft else "full", force, say, stagecheck)
     s = config.settings()
     config.check(s)
     version, size, kit, quality = views.blender_version(s), views.frame_size(doc), kit_key(), "draft" if draft else "full"
@@ -542,8 +570,14 @@ def _make(doc, rs, wanted, s, work, version, size, kit, quality, force, say, sta
         if p[2]:
             groups.setdefault((p[0]["place"], p[0]["variant"]), []).append(p)
     if groups:
-        _space(work, doc, max(sum(len(n) for _, _, n in g) for g in groups.values()), quality)
+        _space(None if s is None else work, doc, max(sum(len(n) for _, _, n in g) for g in groups.values()), quality)
+    drawn = [sum(not p[2] for p in plan), 0]
     for g in groups.values():
+        if s is None:
+            _far(doc, work, g, quality, size, [drawn[0], len(plan), drawn[1], total], say, lambda r, sc: _record(doc, idx, new, r, sc, version, kit, before))
+            made += [r["shot"] for r, _, _ in g]
+            drawn = [drawn[0] + len(g), drawn[1] + sum(len(n) for _, _, n in g)]
+            continue
         batch = []
         for r, _, need in g:                                       # go on where a stopped run left: only with the same inputs
             mark, out = f"{r['key']} {quality}", work / "out" / r["shot"]
@@ -558,7 +592,7 @@ def _make(doc, rs, wanted, s, work, version, size, kit, quality, force, say, sta
         solve(doc, [r for r, left in batch if left], work / "scenes", {r["shot"]: left for r, left in batch}, say) if any(x for _, x in batch) else None
         run = [(r, left) for r, left in batch if left]
         if run:
-            n = draw_cards(work, [scene(work / "scenes", r["shot"]) for r, _ in run], say)
+            n = draw_cards(work, [scene(work / "scenes", r["shot"]) for r, _ in run], say, doc["dir"].name)
             say(f"  {run[0][0]['place']}: {n} card pictures in {time.time() - t1:.0f} s")
             t2 = time.time()
             draw_set(s, doc, work, run, quality, say)
@@ -579,6 +613,23 @@ def _make(doc, rs, wanted, s, work, version, size, kit, quality, force, say, sta
     _clean(doc, idx)
     say(f"✓ {len(made)} scenes: {', '.join(made)} in {time.time() - t0:.0f} s")
     return made
+
+
+def _far(doc, work, g, quality, size, of, say, record) -> None:
+    """The scenes of one place in a job of the app: solved here, drawn by the app's core (specs/087), taken over here."""
+    for r, _, _ in g:
+        shutil.rmtree(work / "scenes" / r["shot"], ignore_errors=True)
+    solve(doc, [r for r, _, _ in g], work / "scenes", {r["shot"]: need for r, _, need in g}, say)
+    t0, n = time.time(), sum(len(need) for _, _, need in g)
+    rid, run = drawclient.draw(doc, "stage", [{"id": r["shot"], "place": r["place"], "variant": r["variant"], "key": r["key"], "frames": need}
+                                              for r, _, need in g], size, quality, say, of)
+    say(f"  {g[0][0]['place']}: {n} pictures in {time.time() - t0:.0f} s ({(time.time() - t0) / n:.2f} s each)")
+    for r, sc, need in g:
+        shas = _take(doc, run, r, need, pics_dir(doc, r["shot"], r["key"]))
+        r["pics"].update({str(t): {"h": r["hash"][t], "q": quality, "sha": x} for t, x in shas.items()})
+        record(r, sc)
+        shutil.rmtree(work / "scenes" / r["shot"], ignore_errors=True)
+    drawclient.taken(rid)
 
 
 def _record(doc, idx, new, r, sc, version, kit, before) -> None:

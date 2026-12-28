@@ -4,7 +4,7 @@ Phim Remotion có `film.json → "renderer": "fframes"` thì phần hình không
 
 ## Vì sao chạy bên Windows
 - Trong WSL chỉ có Vulkan phần mềm (lavapipe). Driver Vulkan của NVIDIA chỉ có bên Windows, nên `studio-ff.exe` chạy bên Windows và WSL gọi nó qua `cmd.exe`, giống After Effects (research R1).
-- Mọi thứ nằm trong `<win_dir>` (mặc định `%LOCALAPPDATA%\claude-utube\ff`): `bin\` (exe + DLL FFmpeg), `src\` (bản chép để build), `fonts\` (TTF của kit), `jobs\<phim>\<phần>\` (SVG tạm, xoá sau mỗi phần), `lock` (giữ trong từng lượt `engine.run`, trả ngay khi xong, nên hai phim xen kẽ nhau; việc sau in tên phim đang giữ rồi chờ tối đa `LOCK_WAIT` = 600 s; tiến trình con của việc đang giữ khoá dùng chung khoá qua `STUDIO_FF_HOLDER`).
+- Mọi thứ nằm trong `<win_dir>` (mặc định `%LOCALAPPDATA%\claude-utube\ff`): `bin\` (exe + DLL FFmpeg), `src\` (bản chép để build), `fonts\` (TTF của kit), `jobs\<phim>\<phần>\` (SVG tạm, xoá sau mỗi phần), `lock` và `queue\` (khoá GPU chung cho fframes và Blender, app và chat, ai đến trước dùng trước, specs/087; giữ trong từng lượt `engine.run`, trả ngay khi xong, nên hai phim xen kẽ nhau; chủ khoá chạm tệp mỗi 5 giây, quá 30 giây là đã mất; việc sau in tên phim đang giữ rồi chờ, chat tối đa `LOCK_WAIT` = 600 s, việc của app không giới hạn; tiến trình con của việc đang giữ khoá dùng chung khoá qua `STUDIO_FF_HOLDER`).
 
 ## Bản kèm app Windows (specs/083)
 - Mã hoá bằng NVENC (`h264_nvenc`, `preset p5, tune hq, rc vbr, cq 19`): bản FFmpeg LGPL không có libx264. Job JSON có `encoder` (`nvenc` mặc định, `x264` cho bản tự build với FFmpeg GPL, `png` cho ảnh tĩnh: khung PNG không mất dữ liệu trong `.mov`). `studio-ff encoders` in bộ mã hoá FFmpeg có (không cần GPU).

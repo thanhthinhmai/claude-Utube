@@ -105,6 +105,15 @@ class StageAppTest(unittest.TestCase):
         cast.write_text(cast.read_text() + "// x\n")
         self.assertNotEqual(k, board._rm_key(self.d))
 
+    # ---- a note on one scene (specs/087 US2)
+    def test_a_note_leaves_the_other_parts_approved(self):
+        self.make()
+        before = dict(board.rm_sigs(board.film(self.d)))
+        self.edit("S9a", "gesture(t, 'R', .3, 1.4)", "gesture(t, 'R', .3, 1.2)")
+        self.assertEqual({"S9a"}, {s for s, _ in self.make()})
+        after = board.rm_sigs(board.film(self.d))
+        self.assertEqual({"S9a"}, {s for s in before if before[s] != after[s]}, "only its own approval is asked again")
+
     # ---- templates
     def test_no_template(self):
         (self.d / "blender").rename(self.d / "elsewhere")

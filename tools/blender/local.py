@@ -125,15 +125,18 @@ def wait_log(s: dict, log: Path, shots: list, proc, progress=None, sleep: float 
                 return text
             if any(x.startswith("ERR ") for x in text.splitlines()):
                 continue
-            raise BlenderError("stopped", f"Blender stopped (exit {code}) before the run finished; run again to go on "
-                                          "from the frames already drawn", _tail(text))
+            e = BlenderError("stopped", f"Blender stopped (exit {code}) before the run finished; run again to go on "
+                                        "from the frames already drawn", _tail(text))
+            e.crashed = code != 1                                  # 1 is --python-exit-code: a fault of the script, not of the machine
+            raise e
         now = time.time()
         if not lines and now - t0 > s["startTimeoutSec"]:
             _kill(proc)
             raise BlenderError("timeout", f"Blender did not start the kit in {s['startTimeoutSec']} s", _tail(text))
-        if lines and now - last > s["shotTimeoutSec"]:
+        still = min(s.get("buildTimeoutSec") or 1e9, s["shotTimeoutSec"]) if lines and not lines[-1].startswith("frame ") else s["shotTimeoutSec"]
+        if lines and now - last > still:
             _kill(proc)
-            raise BlenderError("timeout", f"Blender made no progress for {int(s['shotTimeoutSec'])} s", _tail(text))
+            raise BlenderError("timeout", f"Blender made no progress for {int(still)} s", _tail(text))
         time.sleep(sleep)
 
 
