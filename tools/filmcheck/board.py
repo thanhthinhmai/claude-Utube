@@ -112,7 +112,7 @@ _RM_KEYS: dict = {}           # the episode files' (name, size, mtime_ns) → ke
 def _rm_key(d: Path) -> str:
     """What the sigs depend on: every file of episode/ that is code or the timeline (cheap to read)."""
     ep = Path(d) / "episode"
-    fs = [f for f in sorted(ep.glob("*")) if f.suffix in (".tsx", ".ts", ".json") and f.is_file()]
+    fs = [f for f in [*sorted(ep.glob("*")), *sorted((ep / "stage").glob("*"))] if f.suffix in (".tsx", ".ts", ".json") and f.is_file()]
     try:
         sig = (str(ep),) + tuple((f.name, st.st_size, st.st_mtime_ns) for f in fs for st in (f.stat(),))
     except OSError:

@@ -113,8 +113,37 @@ def find(d: Path) -> dict:
                 and 2 <= len(us) <= max(2, PROP_MAX_SHARE * len(shots)):
             props.append({"item": n, "file": info["file"], "uses": us})
     key = lambda r: (-len(r["uses"]), r["item"])  # noqa: E731
-    return {"cast": sorted(cast, key=key), "sets": sorted(sets, key=key), "props": sorted(props, key=key)[:PROP_CAP],
+    return {"stage": find_stage(d, shots), "cast": sorted(cast, key=key), "sets": sorted(sets, key=key), "props": sorted(props, key=key)[:PROP_CAP],
             "shots": len(shots)}
+
+
+# ---------- films of stage scenes (specs/086) ----------
+CAST_KEY = re.compile(r"^  (?:'([\w-]+)'|(\w+)):\s*\{", re.M)
+PLACE = re.compile(r"\bplace:\s*'([^']+)'")
+
+
+def mouths() -> list:
+    src = (ROOT / "tools" / "remotion" / "kit" / "stage" / "face.ts").read_text(encoding="utf-8")
+    return list(dict.fromkeys(re.findall(r"case '(\w+)'", src[src.index("export function mouth("):src.index("throw new Error(`no mouth")])))
+
+
+def find_stage(d: Path, shots: list) -> dict:
+    """{"cast": [{item, uses, expressions}], "sets": [{item, uses, view}]} from episode/stage/; empty lists without it."""
+    st = Path(d) / "episode" / "stage"
+    text = {s: (st / f"{s}.tsx").read_text(encoding="utf-8") for s in shots if (st / f"{s}.tsx").is_file()}
+    who = CAST_KEY.findall((st / "cast.ts").read_text(encoding="utf-8")) if text and (st / "cast.ts").is_file() else []
+    cast, places = [], {}
+    for n in (a or b for a, b in who):
+        us = [s for s, x in text.items() if re.search(rf"(?<![\w.']){re.escape(n)}\s*:|'{re.escape(n)}'\s*:", x)]
+        if us:
+            cast.append({"item": n, "uses": us, "expressions": [m for m in mouths() if any(f"'{m}'" in text[s] for s in us)]})
+    plates = Path(d) / "episode" / "plates.ts"
+    drawn = plates.read_text(encoding="utf-8") if plates.is_file() else ""
+    for s, x in text.items():
+        if m := PLACE.search(x):
+            places.setdefault(m.group(1), []).append(s)
+    sets = [{"item": p, "uses": us, "view": next((f"stage_{s}" for s in us if f"stage_{s}" in drawn), None)} for p, us in places.items()]
+    return {"cast": sorted(cast, key=lambda r: (-len(r["uses"]), r["item"])), "sets": sorted(sets, key=lambda r: (-len(r["uses"]), r["item"]))}
 
 
 def _label(n: str) -> str:
@@ -155,7 +184,25 @@ def write_tsx(found: dict) -> str:
         sheet("props", _label(r["item"]), r["item"],
               f"<PropSheet name={json.dumps(_label(r['item']))} uses={{{len(r['uses'])}}} "
               f"draw={{(x, y, s) => React.createElement({r['item']} as any, {{ x, y, s, scale: s, t: 0 }})}} />")
-    imp = "".join(f"import {{ {', '.join(sorted(v))} }} from './{f}';\n" for f, v in sorted(imports.items()))
+    st = found.get("stage") or {"cast": [], "sets": []}
+    head = ""
+    if st["cast"]:
+        head += ("import { CAST } from './stage/cast';\n"
+                 "import { StageFaces, StageLineup, StageTurn } from '../../engine/stage/sheets';\n")
+        sheet("cast", "Cast line-up", "*", "<StageLineup cast={CAST} />", "lineup")
+        for r in st["cast"]:
+            who = f"CAST[{json.dumps(r['item'])}]"
+            sheet("cast", f"{r['item']}: turnaround", r["item"], f"<StageTurn name={json.dumps(r['item'])} who={{{who}}} />", "turn")
+            if r["expressions"]:
+                sheet("cast", f"{r['item']}: expressions", r["item"],
+                      f"<StageFaces name={json.dumps(r['item'])} who={{{who}}} faces={{{json.dumps(r['expressions'])}}} />", "expressions")
+    if any(r["view"] for r in st["sets"]):
+        head += "import { Stage } from '../../engine/stage';\nimport * as P from './plates';\n"
+    for r in st["sets"]:                                      # a place is seen once one of its scenes is drawn (stage --draft)
+        if r["view"]:
+            sheet("sets", _label(r["item"]), r["item"], f"<SetPlate name={json.dumps(_label(r['item']))} uses={{{len(r['uses'])}}}>"
+                  f"<Stage view={{P.{r['view']}}} t={{0}} /></SetPlate>")
+    imp = head + "".join(f"import {{ {', '.join(sorted(v))} }} from './{f}';\n" for f, v in sorted(imports.items()))
     return ("// The Design step of this film (specs/076): model sheets drawn with the film's own code.\n"
             "// Written by `design suggest`: check every sheet. Draw people the way the film does (replace `who` with\n"
             "// the film's own drawer), give props their real size, and keep only what the film repeats.\n"
@@ -174,7 +221,7 @@ def suggest(d: Path, write: bool = False, force: bool = False) -> dict:
         if design.exists(d) and not force:
             raise design.DesignError("episode/design.tsx exists: edit it, or add --force to write it again")
         design.tsx(d).write_text(write_tsx(found), encoding="utf-8")
-        items = [{"group": g, **{k: v for k, v in r.items()}} for g in ("cast", "sets", "props") for r in found[g]]
+        items = [{"group": g, **{k: v for k, v in r.items()}} for g in ("cast", "sets", "props") for r in found[g] + found["stage"].get(g, [])]
         design.ddir(d).mkdir(parents=True, exist_ok=True)
         (design.ddir(d) / "plan.json").write_text(json.dumps({"made_at": design.now(), "shots": found["shots"], "items": items},
                                                              indent=1, ensure_ascii=False) + "\n", encoding="utf-8")

@@ -615,6 +615,26 @@ def cmd_plates(a) -> int:
     return 0
 
 
+def cmd_stage(a) -> int:
+    """specs/086: the stage scenes of the film (contracts/stage.md): 0 done · 1 a scene or a check failed · 2 bad input ·
+    3 no Blender, no GPU, or inside a job of the app · 4 no fframes."""
+    import stageshots
+    from blender.config import BlenderError
+    doc = load(a.film)
+    try:
+        if a.status:
+            stageshots.status(doc, a.shots, say)
+        elif a.check:
+            r = stageshots.check(doc, a.shots, say)
+            return 1 if any(i["severity"] == "block" and not i.get("excepted") for i in r["issues"]) else 0
+        else:
+            stageshots.make(doc, a.shots, a.draft, a.force, say)
+    except BlenderError as e:
+        say(f"✗ {e.message}" + (f"\n{e.log_tail}" if e.log_tail else ""))
+        return 2 if e.code == "bad_work" else e.exit_code()
+    return 0
+
+
 # ------------------------------------------------------------------ uses / wi
 def cmd_uses(a) -> int:
     kit = U.kit_names()
@@ -976,7 +996,12 @@ def cmd_sound_suggest(a) -> int:
 
     def run():
         doc = load(a.film)
-        res = SS.suggest(doc["dir"])
+        import stageshots
+        res = {}
+        if stageshots.uses(doc):                               # specs/086: the film's own scenes say what is heard and when
+            res["stage"] = SS.stage(doc["dir"])
+        if not res or "follow" in json.loads((doc["dir"] / "episode" / "episode.json").read_text(encoding="utf-8")):
+            res = {**SS.suggest(doc["dir"]), **res}
         p = SS.write(doc["dir"], res)
         if a.json:
             print(json.dumps(res, ensure_ascii=False, indent=1))
@@ -1013,6 +1038,10 @@ def main(argv=None) -> int:
     p = sub.add_parser("plates", help="specs/085: the Blender backgrounds of the film (blender/sets/*.py → episode/plates.ts)")
     p.add_argument("film"); p.add_argument("names", nargs="*", metavar="SET[/VIEW]")
     p.add_argument("--status", action="store_true"); p.add_argument("--force", action="store_true")
+    p = sub.add_parser("stage", help="specs/086: flat figures in a 3D set (episode/stage/S12.tsx → one picture per frame)")
+    p.add_argument("film"); p.add_argument("shots", nargs="*", metavar="S1,S2"); g = p.add_mutually_exclusive_group()
+    g.add_argument("--check", action="store_true", help="solve and check, draw nothing"); g.add_argument("--status", action="store_true")
+    g.add_argument("--draft", action="store_true", help="only the frames the Animatic and the Board show, small"); p.add_argument("--force", action="store_true")
     p = sub.add_parser("uses"); p.add_argument("film"); p.add_argument("names", nargs="+")
     p = sub.add_parser("part", help="specs/076: the video of one part (its Board approved)"); p.add_argument("film")
     p.add_argument("part"); p.add_argument("--force", action="store_true")
@@ -1069,7 +1098,7 @@ def main(argv=None) -> int:
                 "camboard": cmd_camboard, "follow": cmd_follow, "compare": cmd_compare, "strip": cmd_strip,
                 "sbs": cmd_sbs, "words": cmd_words, "sound-suggest": cmd_sound_suggest,
                 "acting": cmd_acting, "acting-learn": cmd_acting_learn,
-                "plates": cmd_plates, "part": cmd_part, "master": cmd_master, "workflow": cmd_workflow, "ffcompare": cmd_ffcompare}[a.cmd](a)
+                "plates": cmd_plates, "stage": cmd_stage, "part": cmd_part, "master": cmd_master, "workflow": cmd_workflow, "ffcompare": cmd_ffcompare}[a.cmd](a)
     except F.RmError as e:
         print(f"✗ {e.message}", file=sys.stderr)
         return e.exit

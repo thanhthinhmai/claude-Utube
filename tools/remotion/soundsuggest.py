@@ -154,6 +154,40 @@ def suggest(film_dir: Path, sfx_dir: Path = None) -> dict:
             "markers_learned": any(c[1] for c in cache.values())}
 
 
+def stage(film_dir: Path, sfx_dir: Path = None) -> list:
+    """specs/086: what is heard in the stage scenes, on the film's clock: [{"t", "shot", "kind", "who", "library"?}]. The events a
+    scene names, and what its solved frames show by themselves: a foot that comes down, a thing taken, put down or caught."""
+    d, out = Path(film_dir), []
+    tl, lib = json.loads((d / "episode" / "timeline.json").read_text(encoding="utf-8")), library(d, sfx_dir)
+    for seg in tl["segments"]:
+        try:
+            sc = json.loads((d / "out" / "stage" / seg["shot"] / "scene.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        fps, rows, n, got = sc["fps"], sc["rows"], seg["b"] - seg["a"], []
+        for e in sc.get("events") or []:
+            got.append((round(e["t"] * fps), e["kind"], {"who": e["who"]} if e.get("who") else {}))
+        for a, b in zip(rows, rows[1:]):
+            for who, f in b["figs"].items():
+                was = a["figs"].get(who)
+                if was and f.get("go") and any(q and not p for p, q in zip(was["planted"], f["planted"])):
+                    got.append((b["i"], "footstep", {"who": who}))
+            for x, p in b["props"].items():
+                was = a["props"].get(x)
+                if was and (was.get("by") or was.get("fly")) and p.get("on") and not p.get("by") and not p.get("fly"):
+                    got.append((b["i"], f"put down {x}", {"who": was["by"]} if was.get("by") else {}))
+                elif was and p.get("by") and was.get("by") != p["by"]:
+                    got.append((b["i"], f"take {x}", {"who": p["by"]}))
+        if seg["t1"] - seg["t0"] != n:                          # a clock that stands or runs back makes no sound by itself
+            continue
+        for i, k, more in got:
+            if seg["t0"] <= i < seg["t1"]:
+                m = match(k, lib)
+                f = seg["a"] + i - seg["t0"]
+                out.append({"t": round(f / fps, 3), "shot": seg["shot"], "kind": k, "who": more.get("who", ""), **({"library": m} if m else {})})
+    return sorted(out, key=lambda e: e["t"])
+
+
 def write(film_dir: Path, res: dict) -> Path:
     p = Path(film_dir) / "out" / "sound-suggest.json"
     p.parent.mkdir(exist_ok=True)
@@ -162,7 +196,9 @@ def write(film_dir: Path, res: dict) -> Path:
 
 
 def table(res: dict) -> list:
-    out = []
+    out = [f"{e['t']:7.2f} s  {e['shot']}  {e['kind']}" + (f" ({e['who']})" if e["who"] else "") + f"  → {e.get('library', 'to make')}" for e in res.get("stage", [])]
+    if "shots" not in res:
+        return out or ["no events yet: draw or check the scenes first (sh bin/studio remotion stage <film> --check)"]
     kv = lambda d: ", ".join(f"{k} ×{n}" for k, n in d.items()) or "-"  # noqa: E731
     for sid, r in res["shots"].items():
         out.append(f"{sid} {r['ref']} · {r['setting']} ({r['ref_shots']} reference shots, {r['seconds']:.0f} s) · "

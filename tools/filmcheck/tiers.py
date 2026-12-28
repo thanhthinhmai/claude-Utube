@@ -9,6 +9,9 @@ from pathlib import Path
 from filmcheck import report
 
 TIERS = ("voice", "plan", "shots", "render", "final")
+# specs/086: remotion stage --check (cut_180 and cut_jump are the ones of specs/043), by the user only
+STAGE_RULES = ("hand_off", "reach", "elbows", "floating", "sink", "card_cut", "order", "pop", "slide", "face_cut", "face_hidden", "edge_on", "speaker", "stiff",
+               "cut_hold", "cut_place", "cut_time", "cut_twice", "cut_heading", "cut_prop")
 EXCEPTABLE = ("flat", "dark", "blown", "still", "shot_long", "text_over_subtitle", "blurred",   # blurred: specs/021
               "craft_action",   # specs/027: the shot leaves the action share at the next qc plan
               "depth_close", "depth_shallow", "card_angle",   # specs/038: qc depth, by the user only (FR-014)
@@ -17,7 +20,8 @@ EXCEPTABLE = ("flat", "dark", "blown", "still", "shot_long", "text_over_subtitle
               "motion",   # specs/045: the motion gate, the whole film (shot "*"), by the user only (FR-020)
               "cam_inside_wall", "cam_edge_empty", "cam_reverse", "cam_jump", "cam_orbit", "cam_room_turn",
               "card_flip",   # specs/065: remotion camcheck, by the user only (as specs/039)
-              "rm_key_word", "rm_key_word_missing")   # specs/067: key actions on the words, by the user only
+              "rm_key_word", "rm_key_word_missing",   # specs/067: key actions on the words, by the user only
+              *STAGE_RULES)
 DEPTH_RULES = ("depth_close", "depth_shallow", "card_angle")
 CAMERA_RULES = ("cam_zoom", "cam_dir", "cam_ease", "cam_parallax", "cam_transition")
 RM_CAM_RULES = ("cam_inside_wall", "cam_edge_empty", "cam_reverse", "cam_jump", "cam_orbit", "cam_room_turn", "card_flip")
@@ -201,6 +205,9 @@ def add_exception(film_dir: Path, shot: str, rule: str, reason: str) -> dict:
     if rule in RM_KEY_RULES and os.environ.get("STUDIO_JOB"):
         raise TierError(f"\"{rule}\" is excepted by the user only, never inside a job (specs/067): move the key pose "
                         "onto its word (episode/shot-words.md), or ask the user")
+    if rule in STAGE_RULES and os.environ.get("STUDIO_JOB"):
+        raise TierError(f"\"{rule}\" is excepted by the user only, never inside a job (specs/086): mend the scene, say what "
+                        "changes on purpose in episode/stage/ledger.json, or ask the user")
     if rule in ANGLE_RULES and os.environ.get("STUDIO_JOB"):
         raise TierError(f"\"{rule}\" is excepted by the user only, never inside a job (specs/043 FR-008): take the "
                         "suggested angle (sh bin/studio angles suggest), or ask the user")
@@ -219,7 +226,7 @@ def add_exception(film_dir: Path, shot: str, rule: str, reason: str) -> dict:
     if shot not in ids:
         raise TierError(f"no shot \"{shot}\" in the film's shot list (window.SHOTS)")
     exc = [e for e in load_exceptions(film_dir) if not (e.get("shot") == shot and e.get("rule") == rule)]
-    e = {"shot": shot, "rule": rule, "reason": reason, "at": now(), **({"by": "user"} if rule in DEPTH_RULES + CAMERA_RULES + RM_CAM_RULES + RM_KEY_RULES + ANGLE_RULES + FILM_RULES else {})}
+    e = {"shot": shot, "rule": rule, "reason": reason, "at": now(), **({"by": "user"} if rule in DEPTH_RULES + CAMERA_RULES + RM_CAM_RULES + RM_KEY_RULES + STAGE_RULES + ANGLE_RULES + FILM_RULES else {})}
     exc.append(e)
     report._write(Path(film_dir) / EXC_FILE, json.dumps(exc, ensure_ascii=False, indent=1))
     return e

@@ -56,8 +56,8 @@ def cmd_design(a) -> int:
         if a.cmd == "suggest":
             f = designsuggest.suggest(d, a.write, a.force)
             for g in ("cast", "sets", "props"):
-                print(f"{design.LABEL[g]} ({len(f[g])}):")
-                for r in f[g]:
+                print(f"{design.LABEL[g]} ({len(f[g]) + len(f['stage'].get(g, []))}):")
+                for r in f[g] + f["stage"].get(g, []):
                     extra = r.get("expressions") or ([v for v in r.get("variants") or [] if v != "day"])
                     print(f"  {r['item']:<18} {len(r['uses']):>3} shots" + (f" · {', '.join(extra)}" if extra else ""))
             if a.write:

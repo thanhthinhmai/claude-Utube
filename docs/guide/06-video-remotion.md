@@ -229,6 +229,23 @@ Lưu ý:
 - Nền chưa dùng chung được với máy quay 3D `withCam`. Phim có nền chưa lưu thành template được.
 - Thiếu một ảnh nền thì việc dựng dừng và nêu tên ảnh, không ra khung trống.
 
+## Người vẽ phẳng đi lại trong bối cảnh 3D (specs/086)
+
+Nhân vật vẽ phẳng đứng thật trong phòng, trong phố 3D: có bóng, đi sau bàn, cầm đồ, ngồi, ôm nhau. Hỏi Claude trong chat ("làm phim người phẳng trong bối cảnh 3D về…"). Cần Blender 5.2, đường dựng nhanh fframes và GPU trên máy này.
+
+```
+sh bin/studio remotion stage <phim> --check       # chỉ tính và soi lỗi, vài giây
+sh bin/studio remotion stage <phim> --draft       # vài khung mỗi cảnh, để xem trước
+sh bin/studio remotion stage <phim>               # đủ khung, khoảng 0,9 giây mỗi khung, phim 8 phút khoảng 4 giờ
+sh bin/studio remotion stage <phim> S12           # một cảnh vừa sửa
+sh bin/studio remotion stage <phim> --status      # cảnh nào mới, cũ, thiếu
+```
+
+- Lệnh soi báo tay rời đồ, đồ lơ lửng, người nhảy dáng, mặt bị cắt, và sai lệch giữa hai cảnh liền nhau. Mỗi lỗi kèm cách sửa.
+- Đủ khung rồi thì `remotion render <phim>` như phim khác. Sửa một cảnh: `remotion stage <phim> S12`, rồi `remotion fix <phim> S12`.
+- Phim đang làm trên app: `film pull`, dựng, rồi `film push <phim> --code`.
+- Chưa dùng chung được với máy quay 3D `withCam`, chưa lưu thành template được.
+
 ## Đọc tiếp
 
 - [Làm một video](05-lam-mot-video.md)

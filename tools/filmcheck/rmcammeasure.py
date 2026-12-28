@@ -3,7 +3,8 @@
 3D films (withCam): from the probes of out/camera.json (065): travel in metres, height against the eye line, field of
 view, the card nearest the frame centre. 2D films: N small frames per shot drawn on the GPU (or cut from a fresh video)
 and tracked with camtrack (zoom %, drift px). The measure is compared with each shot's intent in camera-plan.json:
-a mismatch locks the scene's approve until Claude fixes the camera or the words."""
+a mismatch locks the scene's approve until Claude fixes the camera or the words. A shot that shows a stage scene
+(specs/086) is read from the scene's own camera."""
 import json
 import math
 import os
@@ -126,6 +127,56 @@ def board_3d(d: Path, k: str, shots: list) -> str:
     if p.returncode:
         raise MeasureError(f"remotion camboard failed: {(p.stderr or p.stdout).strip()[-300:]}", 3 if p.returncode == 3 else 1)
     return rel
+
+
+# ---------- stage scenes (specs/086) ----------
+def measure_stage(d: Path, shots: list) -> dict:
+    """{shot: its camera} of the shots that show a stage scene: the camera itself, read from the solved scene, so
+    nothing is tracked. A scene whose pictures no longer show its code stops: the words would be about another film."""
+    sys.path.insert(0, str(ROOT / "tools" / "remotion"))
+    import film as F
+    import stagegrammar
+    import stageshots
+    doc = F.load(Path(d))
+    mine = [s for s in shots if s in stageshots.files(doc)]
+    if not mine:
+        return {}
+    try:
+        old = [s for s in mine if stageshots.stale(doc, s)]
+        if old:
+            raise MeasureError(f"{', '.join(old)}: the pictures are not of the scene as it is now: {stageshots.command(doc, old)} --draft", 2)
+        out = stageshots.out_dir(doc)
+        stageshots.solve(doc, stageshots._scenes(doc, mine), out, None, lambda *_: None)
+    except F.RmError as e:
+        raise MeasureError(e.message) from None
+    lens = {s["id"]: int(s.get("len") or s.get("frames") or 1) for s in doc["timeline"]["shots"]}
+    res = {}
+    for s in mine:
+        sc = stageshots.scene(out, s)
+        rows = sc["rows"][:max(2, lens.get(s, len(sc["rows"])))]
+        m = _shot3d([_probe(r) for r in rows])
+        if m:
+            a = stagegrammar.look(sc, len(rows) // 2)["angle"]
+            m["height"] = {"top": "high", "ots": None}.get(a, a)
+            m["reliable"] = True
+        res[s] = m
+    return res
+
+
+def _probe(row: dict) -> dict:
+    """A frame of a stage scene (x right, y away, z up; metres) as a probe of _shot3d (x, up, away)."""
+    from filmcheck import blocking as bk
+    c = row["cam"]
+    p, q = c["pos"], c["look"]
+    dx, dy, dz = (q[i] - p[i] for i in range(3))
+    v = bk.View("cam", p, q, c["lens"])
+    cards = []
+    for n, f in row["figs"].items():
+        h = v.project(f["world"]["head"])
+        if h and 0 <= h[0] <= 1920 and f["view"] != "back":
+            cards.append({"name": n, "sx": h[0] / 1920})
+    return {"cam": {"pos": [p[0], p[2], p[1]], "yaw": math.degrees(math.atan2(dx, dy)) if math.hypot(dx, dy) > 1e-3 else 0.0,
+                    "pitch": math.degrees(math.atan2(dz, math.hypot(dx, dy))), "fov": math.degrees(2 * math.atan(18 / c["lens"]))}, "cards": cards}
 
 
 def board_timeline(d: Path) -> list:
@@ -300,7 +351,10 @@ def run(d: Path, scenes: list = None, draw=None, track=None, say=print, board3d=
     want = scenes or list(plan["scenes"])
     flat = not rmcamplan.is_3d(d)
     shots = [s for k in want for s in plan["scenes"][k]["shots"]]
+    stage = measure_stage(d, shots) if flat else {}
     got = measure_2d(d, shots, draw, track) if flat else measure_3d(d, shots)
+    for s, m in stage.items():                                # the pictures of the 2D measure, the camera of the scene
+        got[s] = {k: v for k, v in (got.get(s) or {}).items() if k in ("a", "b", "frames", "t", "view")} | m
     doc = load(d)
     doc["flat"] = flat
     sigs = board.rm_sigs(board.film(d))
@@ -314,7 +368,7 @@ def run(d: Path, scenes: list = None, draw=None, track=None, say=print, board3d=
             rows[s] = m
             bad += [{"shot": s, "field": f, "plan": p, "measured": v,
                      "why": f"{s}: {f} trong kế hoạch là {p!r}, đo được {v!r}"}
-                    for f, p, v in mismatch(rmcamplan.intents(sc).get(s) or {}, m, flat)]
+                    for f, p, v in mismatch(rmcamplan.intents(sc).get(s) or {}, m, flat and s not in stage)]
         clip = None
         if not flat:
             clip = (board3d or board_3d)(d, k, sc["shots"])
