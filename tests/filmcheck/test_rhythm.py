@@ -1,4 +1,5 @@
 """The shared rhythm rules and script sentences (specs/020 T010; FR-003, FR-004, FR-006, FR-010, SC-006)."""
+import json
 import sys
 import tempfile
 import unittest
@@ -139,6 +140,25 @@ class Rules(unittest.TestCase):
         _, iss = rhythm.measure(sents, words, 3.6, shots=shots, style=rhythm.WHATIF)
         self.assertEqual({(i["rule"], i["ref"]) for i in iss}, {("cut_in_sentence", "B"), ("shot_short", "A")})
         self.assertIn("at least 0.7 s", rhythm.message([i for i in iss if i["rule"] == "shot_short"][0]))
+
+    def test_a_film_in_3d_sets_takes_its_pace(self):                     # specs/088
+        from filmcheck import stylerefs
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            for doc, want in (({"engine": "remotion", "look": "stage"}, rhythm.STAGE), ({"engine": "remotion"}, {}),
+                              ({"engine": "ae", "look": "stage"}, {})):
+                (d / "film.json").write_text(json.dumps(doc))
+                got = stylerefs.load(d)
+                self.assertEqual({k: got.get(k) for k in rhythm.STAGE}, {k: want.get(k) for k in rhythm.STAGE}, doc)
+        sents = [{"para": "P01", "line": "l1", "n": 0, "start": 0.0, "end": 1.5, "text": "a"},
+                 {"para": "P02", "line": "l2", "n": 0, "start": 2.0, "end": 5.0, "text": "b"}]
+        words = [(0.0, 1.5, "P01"), (2.0, 5.0, "P02")]
+        shots = [{"id": "A", "t0": 0, "t1": 1.6}, {"id": "B", "t0": 1.6, "t1": 5.5}]
+        self.assertTrue(rhythm.measure(sents, words, 5.5, shots=shots)[1])
+        self.assertEqual(rhythm.measure(sents, words, 5.5, shots=shots, style=rhythm.STAGE)[1], [])
+        sents[1]["start"], words[1] = 4.0, (4.0, 5.0, "P02")                  # half of it silent, and a long tail
+        _, iss = rhythm.measure(sents, words, 9.0, shots=[shots[0], {"id": "B", "t0": 1.6, "t1": 9.0}], style=rhythm.STAGE)
+        self.assertTrue({"silence", "tail"} <= {i["rule"] for i in iss})      # still limits
 
     def test_whatif_film_takes_the_pace(self):
         from filmcheck import stylerefs

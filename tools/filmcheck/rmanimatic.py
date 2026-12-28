@@ -190,6 +190,14 @@ def fresh(d: Path) -> bool:
     return (d / VIDEO).is_file() and _meta(d).get("build_key") == build_key(d)
 
 
+def _last_word(d: Path):
+    """The end of the last spoken word in seconds, None when there are no word times."""
+    try:
+        return max(float(w["e"]) for w in json.loads((Path(d) / "episode" / "words.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def voice_seconds(d: Path):
     p = Path(d) / "public" / "voice.wav"
     if not p.is_file():
@@ -218,7 +226,8 @@ def problems(d: Path) -> list:
                    f"(sh bin/studio remotion animatic {d.name})")
     tl = timeline(d)
     vs = voice_seconds(d)
-    if vs is not None and tl["total"] / tl["fps"] + 0.05 < vs:
+    # specs/088: silence after the last word may be cut (qc plan asks for a short tail); a spoken word may not
+    if vs is not None and tl["total"] / tl["fps"] + 0.05 < min(vs, _last_word(d) or vs):
         why.append(f"the film ({tl['total'] / tl['fps']:.1f} s) is shorter than the voice ({vs:.1f} s)")
     n = sum(1 for _k, x in NOTES.all_notes(_notes(d)) if not x.get("done"))
     if n:

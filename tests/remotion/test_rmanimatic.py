@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -44,6 +45,19 @@ class Build(unittest.TestCase):
             rmanimatic.build(d, draw=drawer(calls), say=quiet)
             self.assertEqual(calls, [["S1", "S2", "S3", "S4"]])                         # nothing drawn again
             self.assertEqual(rmanimatic.problems(d), [])
+
+    def test_silence_after_the_last_word_may_be_cut(self):                    # specs/088
+        with tempfile.TemporaryDirectory() as t:
+            d = v2_film(Path(t))
+            rmanimatic.build(d, draw=drawer([]), say=quiet)
+            film = 8.0                                                             # 240 frames at 30 fps
+            with mock.patch.object(rmanimatic, "voice_seconds", return_value=film + 0.1), \
+                    mock.patch.object(rmanimatic, "fresh", return_value=True):
+                for end, ok in ((film - 1.4, True), (film + 0.09, False)):
+                    (d / "episode" / "words.json").write_text(json.dumps([{"w": "cửa", "s": 1.0, "e": end}]))
+                    self.assertEqual(not any("shorter than the voice" in w for w in rmanimatic.problems(d)), ok, end)
+                (d / "episode" / "words.json").unlink()
+                self.assertTrue(any("shorter than the voice" in w for w in rmanimatic.problems(d)))
 
     def test_a_changed_timeline_makes_it_old(self):
         with tempfile.TemporaryDirectory() as t:

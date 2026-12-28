@@ -130,14 +130,18 @@ def events(f: Path) -> list:
 
 
 def stage(j: dict):
-    """The step the film is on: its workflow's first step not yet passed (specs/076), else the job's own step."""
+    """The step the film is on: the workflow step the job runs while that step has not passed, else the workflow's first
+    step not yet passed (specs/076): a step whose approval went stale behind it does not take its place. Else the job's
+    own step."""
     try:
         from filmcheck import workflow
         from . import donesofar
         d = donesofar.film_dir(j)
         if d is not None and workflow.is_workflow(d):
-            sid = workflow.next_step(d)
-            return dict(workflow.STEPS).get(sid) if sid else "Finishing"
+            st = workflow.steps(d)
+            own = {"Mix": "Sound"}.get(j.get("step"), j.get("step"))
+            left = [x["label"] for x in st if not x["passed"]]
+            return own if own in left else left[0] if left else "Finishing"
     except Exception:                             # noqa: BLE001 — a film folder being written: the job's step
         pass
     return j.get("step")
