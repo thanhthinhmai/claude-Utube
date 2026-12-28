@@ -47,7 +47,7 @@ class StageShotsTest(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k != "STUDIO_JOB"}
         for p in (mock.patch.dict(os.environ, env, clear=True), mock.patch.object(config, "settings", return_value={}), mock.patch.object(config, "check"),
                   mock.patch.object(local, "work_root", return_value=self.tmp / "work"), mock.patch.object(views, "blender_version", return_value="5.2.5"),
-                  mock.patch.object(S, "draw_cards", side_effect=lambda work, got, say: 1), mock.patch.object(S, "draw_set", side_effect=self.blender)):
+                  mock.patch.object(S, "draw_cards", side_effect=lambda work, got, say, film: 1), mock.patch.object(S, "draw_set", side_effect=self.blender)):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -151,7 +151,9 @@ class StageShotsTest(unittest.TestCase):
             raise F.RmError("check", "killed")
         with mock.patch.object(views, "launch", side_effect=launch), mock.patch.object(local, "_kill", side_effect=lambda x: (killed.append(x), dead.set())), \
                 mock.patch.object(views, "frame_size", return_value=(192, 108)), self.assertRaisesRegex(F.RmError, "Blender stopped"):
-            S.draw_set({}, {}, work, [(row, list(range(S.TWO_FROM)))], "full", _quiet)
+            os.environ["STUDIO_FF_WIN_DIR"] = str(self.tmp / "ff")
+            self.addCleanup(os.environ.pop, "STUDIO_FF_WIN_DIR", None)
+            S.draw_set({}, {"dir": self.d}, work, [(row, list(range(S.TWO_FROM)))], "full", _quiet)
         self.assertIn("run0", killed)
 
     def test_one_that_starts_after_the_stop(self):
@@ -162,6 +164,66 @@ class StageShotsTest(unittest.TestCase):
             run.stop()
             run.append("late")
         self.assertEqual(["early", "late"], [c.args[0] for c in kill.call_args_list])
+
+    # ---- memory, and a Blender that dies on its own (Windows out of memory, 2026-12-28)
+    def _set(self, launch, gb):
+        mock.patch.stopall()
+        row, said = {"shot": "S1", "place": "room", "variant": None, "at": {"script": "", "light": {}}}, []
+        with mock.patch.object(views, "launch", side_effect=launch), mock.patch.object(views, "frame_size", return_value=(192, 108)), \
+                mock.patch.object(views, "free_gb", return_value=gb), mock.patch.object(views, "_give_back", return_value=False), mock.patch.object(local, "_kill"), \
+                mock.patch.dict(os.environ, {"STUDIO_FF_WIN_DIR": str(self.tmp / "ff")}):
+            S.draw_set({}, {"dir": self.d}, self.tmp / "w", [(row, list(range(S.TWO_FROM)))], "full", said.append)
+        return " ".join(said)
+
+    def test_memory_decides_how_many(self):
+        for gb, n in ((None, 2), (20, 2), (11, 2), (10, 1), (7, 1)):
+            runs = []
+            said = self._set(lambda s, run, *a, **k: runs.append(run.name), gb)
+            self.assertEqual(n, len(runs), gb)
+            self.assertEqual(n == 1, "one Blender instead of two" in said)
+        runs = []
+        with self.assertRaisesRegex(config.BlenderError, "6.0 GB of memory left") as e:
+            self._set(lambda *a, **k: runs.append(1), 6)
+        self.assertEqual(("memory", []), (e.exception.code, runs))
+
+    def test_memory_linux_only_keeps_is_given_back(self):
+        """2026-12-28: WSL kept 12 GB of files it had read, and Windows had no room for one Blender."""
+        said = []
+        for left, n in (([5, 6, 9], 1), ([5, 8, 12], 2), ([5, 5, 5, 5], None)):
+            with mock.patch.object(views, "free_gb", side_effect=[*left, *[left[-1]] * 99]), mock.patch.object(views, "_give_back", return_value=True), \
+                    mock.patch.object(views, "BACK_S", .1):
+                if n:
+                    self.assertEqual(n, views.room({}, 2, said.append))
+                else:
+                    self.assertRaises(config.BlenderError, views.room, {}, 2, said.append)
+        self.assertIn("giving back", said[0])
+
+    def test_a_crash_goes_on_once(self):
+        runs = []
+
+        def launch(s, run, script, jobs, progress, procs, crashed=True):
+            runs.append(sum(j["frames"] for j in jobs))
+            out = self.tmp / "w" / "out" / "S1"
+            out.mkdir(parents=True, exist_ok=True)
+            if run.name == "run0" and sum(j["frames"] for j in jobs) == 30:
+                for t in range(10):
+                    (out / f"{t:04d}.png").touch()
+            if len(runs) <= dies:
+                e = config.BlenderError("stopped", "Blender stopped (exit 9) before the run finished")
+                e.crashed = crashed
+                raise e
+        dies = 2                                                   # both of the first turn
+        self.assertIn("going on once", self._set(launch, None))
+        self.assertEqual([30, 30, 50], runs, "what is missing, by one Blender")
+        runs, dies = [], 9
+        shutil.rmtree(self.tmp / "w")
+        with self.assertRaisesRegex(config.BlenderError, "exit 9"):
+            self._set(launch, None)
+        self.assertEqual(3, len(runs))
+        runs = []
+        with self.assertRaises(config.BlenderError):               # a fault of the script comes back the same: not tried again
+            self._set(lambda *a, **k: launch(*a, **k, crashed=False), None)
+        self.assertLessEqual(len(runs), 2)
 
     # ---- a stop
     def test_goes_on_where_it_stopped(self):
@@ -176,9 +238,9 @@ class StageShotsTest(unittest.TestCase):
 
     def test_refusals(self):
         with mock.patch.dict(os.environ, {"STUDIO_JOB": "1"}):
-            with self.assertRaises(F.RmError) as e:
+            with self.assertRaises(S.BlenderError) as e:          # specs/087: the app draws; here is no line to it
                 self.make()
-            self.assertEqual("software", e.exception.code)
+            self.assertEqual("not_here", e.exception.code)
             S.status(self.doc(), say=_quiet)
         with mock.patch.object(S.shutil, "disk_usage", return_value=mock.Mock(free=1e6)):
             with self.assertRaises(F.RmError) as e:

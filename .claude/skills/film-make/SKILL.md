@@ -205,7 +205,10 @@ Khi người dùng muốn phim Remotion "dựng theo video mẫu" (máy quay, nh
 8. **Ra phim và lên app.** `remotion render` như thường. Lên app (kể cả app chạy trong distro WSL `ClaudeUtube`): **luôn** `sh bin/studio film pull <phim>` trước, rồi `film push <phim>`. Push từ chối khi app có sửa chưa kéo về (Fix with Claude, ghi chú mới) và in lệnh pull; giữ bản trước của video; so md5 sau khi chép. Không bao giờ chép tay (`tar`, `cp`) vào kho của app: ngày 2026-12-14 cách đó đã xoá 5 bản sửa của app.
 
 ## Người phẳng trong bối cảnh 3D (specs/086)
-Dùng khi người dùng muốn nhân vật vẽ phẳng đi lại, cầm đồ, ngồi, ôm nhau trong phòng và phố 3D (kiểu kênh kể chuyện đầu tròn). Chỉ chạy từ chat trên máy chủ xưởng (cần Blender 5.2, fframes và GPU). Không trộn với `withCam`.
+Dùng khi người dùng muốn nhân vật vẽ phẳng đi lại, cầm đồ, ngồi, ôm nhau trong phòng và phố 3D (kiểu kênh kể chuyện đầu tròn). Chỉ trên máy chủ xưởng (cần Blender 5.2, fframes và GPU), từ chat hoặc trong việc của app (specs/087): cùng lệnh, việc của app xin lõi dựng hộ. Phim mới: `sh bin/studio remotion new <phim> --look stage` (hai cảnh mẫu, một bối cảnh, hai người; thay hết bằng của phim). Không trộn với `withCam`.
+- Bối cảnh chỉ dùng `k`, phép tính, danh sách, hàm thường: không `import`, không `class`, không tên có gạch dưới ở đầu. Dòng bị từ chối thì sửa dòng đó. Chat cũng soi như app; chỉ khi chủ xưởng đồng ý chạy một bối cảnh không qua soi thì dùng `sh bin/studio blender trust <phim> <bối cảnh>` (đổi tệp là phải tin lại, việc của app không dùng được).
+- Trong việc của app, một lệnh có thể bị cắt sau ít phút: xin vài cảnh mỗi lệnh (khoảng 400 ảnh), bị cắt thì chạy lại đúng lệnh đó, nó vẽ nối. Chờ GPU là bình thường, không tìm đường vòng.
+- `--draft` trước Design, Animatic, Camera, Board; đủ khung cho các cảnh của phần trước khi dựng Video phần đó.
 1. **Kịch bản**: viết bảng shot (nơi, giờ, cỡ, góc, hành động, lời), rồi chấm theo bảng dưới bằng một agent độc lập. Sửa đến khi mọi mục đạt.
 2. **Giọng** trước, độ dài shot theo lời. Giọng trả tiền thì hỏi số credit trước.
 3. **Bối cảnh**: mỗi nơi một script `blender/sets/<nơi>.py`, đủ `PROPS`, `SURFACES`, `SPOTS`, `LIGHT`. Xem cạnh khung hình mẫu.

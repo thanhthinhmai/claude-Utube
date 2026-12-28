@@ -510,6 +510,7 @@ function nowHtml(j) {
       <p class="step-name">${n.stage ? `${esc(n.stage)}` : esc(j.step || "Working")}</p>
       <p class="now-doing">${quiet ? `No new activity for ${ageText(n.quiet_s)}: Claude may be thinking through a long step.`
         : n.doing ? `${esc(n.doing)}<span class="muted"> · for ${ageText(ago(n.since))}</span>` : "Starting…"}</p>
+      ${n.drawing ? `<p class="now-drawing" id="now-drawing">${esc(n.drawing)}</p>` : ""}
       ${(n.recent || []).length ? `<p class="muted small now-recent">Just before: ${n.recent.map((/** @type {any} */ r) =>
         `${esc(r.doing)} <span class="num">(${ageText(ago(r.at))} ago)</span>`).join(" · ")}</p>` : ""}</div></div>`;
 }
@@ -4770,6 +4771,8 @@ async function pageNew() {
           <label class="check"><input type="radio" name="rm-renderer" value="fframes" ${ME.fframes && ME.fframes.ready ? "checked" : "disabled"}> <span>Fast: fframes on the GPU${ME.fframes && ME.fframes.gpu ? ` (${esc(ME.fframes.gpu)})` : ""}, about 4 times quicker</span></label>
           <label class="check"><input type="radio" name="rm-renderer" value="remotion" ${ME.fframes && ME.fframes.ready ? "" : "checked"}> <span>Remotion (Chrome)</span></label>
           ${ME.fframes && !ME.fframes.ready && ME.fframes.message ? `<span class="hint">${esc(ME.fframes.message)}</span>` : ""}</div>
+        <label class="check"><input id="rm-stage" type="checkbox" ${ME.blender && ME.blender.ready ? "" : "disabled"}> <span>Flat characters in 3D sets, drawn with Blender on this computer${ME.blender && ME.blender.ready ? ` (${esc(ME.blender.version)}, ${esc(ME.blender.gpu)})` : ""}. Slower: about a second for every frame</span></label>
+        ${ME.blender && !ME.blender.ready && ME.blender.message ? `<span class="hint" id="rm-stage-why">${esc(ME.blender.message)}${ME.role === "admin" ? ` · <a href="#/settings/general">Settings</a>` : ""}</span>` : ""}
         <label>Language <span class="hint">The film's words and voice. A channel's language is used when this is left on Auto.</span>
           <select id="rm-lang"><option value="">Auto</option><option value="en">English</option><option value="vi">Tiếng Việt</option></select></label>
         <p class="hint">A style saved from one of your Remotion films (a template) starts the film with its drawings, look and voice.</p></div>
@@ -4797,6 +4800,12 @@ async function pageNew() {
   const rmOpts = /** @type {HTMLElement} */ (document.getElementById("rm-opts"));
   $app.querySelectorAll("input[name=engine]").forEach((x) => x.addEventListener("change", () => {
     rmOpts.hidden = /** @type {HTMLInputElement | null} */ ($app.querySelector("input[name=engine]:checked"))?.value !== "remotion"; }));
+  const rmStage = /** @type {HTMLInputElement} */ (document.getElementById("rm-stage"));
+  const rmBy = (/** @type {string} */ v) => /** @type {HTMLInputElement} */ ($app.querySelector(`input[name=rm-renderer][value=${v}]`));
+  rmStage.onchange = () => {                  // specs/087: these films are drawn by the fast path only
+    if (rmStage.checked) rmBy("fframes").checked = true;
+    rmBy("remotion").disabled = rmStage.checked;
+  };
   onSubmit(async () => {
     const style = /** @type {HTMLInputElement | null} */ ($app.querySelector("input[name=style]:checked"));
     if (!style) throw new Error("Pick a style first.");
@@ -4806,6 +4815,7 @@ async function pageNew() {
       ...(eng && eng.value === "remotion" && /** @type {HTMLInputElement} */ (document.getElementById("rm-full")).checked ? { workflow: "full" } : {}),
       ...(eng && eng.value === "remotion" && /** @type {HTMLInputElement} */ (document.getElementById("rm-reviewer")).checked ? { reviewer: true } : {}),
       ...(eng && eng.value === "remotion" ? { renderer: /** @type {HTMLInputElement | null} */ ($app.querySelector("input[name=rm-renderer]:checked"))?.value || "remotion" } : {}),
+      ...(eng && eng.value === "remotion" && rmStage.checked ? { look: "stage" } : {}),
       ...(eng && eng.value === "remotion" && /** @type {HTMLSelectElement} */ (document.getElementById("rm-lang")).value ? { language: /** @type {HTMLSelectElement} */ (document.getElementById("rm-lang")).value } : {}),
       seconds: Number(field("seconds").value), review_treatment: field("treat").checked, reviews: pointsOf("f-reviews"),
       ...(chSel && chSel.value ? { channel: chSel.value } : {}),
@@ -4941,6 +4951,18 @@ async function pageSettings(tab = "general") {
       ${el.set ? `<button id="el-key-test">Test</button><select id="el-model" aria-label="ElevenLabs model">${["eleven_multilingual_v2", "eleven_v3", "eleven_turbo_v2_5", "eleven_flash_v2_5"]
         .map((m) => `<option${m === el.model ? " selected" : ""}>${m}</option>`).join("")}</select><button class="danger" id="el-key-del">Remove</button>` : ""}</div>
     <p id="el-msg" class="muted" role="status"></p></section>`;
+  // specs/087: Blender of this computer, for films with flat characters in 3D sets
+  const bl = await get("/admin/blender").catch(() => null);
+  const blBox = !bl ? "" : `<section class="panel card-pad" id="blender-box"><h2>Blender (3D scenes)</h2>
+    <p class="muted">Draws the sets of films with flat characters in 3D sets. Blender is your own install (blender.org); the studio never
+      downloads it. <span id="bl-state">${bl.ready ? `<strong class="pass">Ready</strong> · Blender ${esc(bl.version)} · ${esc(bl.gpu)}`
+        : `<strong class="fail">Not ready:</strong> ${esc(bl.message || "")}${bl.fix ? ` → ${esc(bl.fix)}` : ""}`}</span></p>
+    <div class="form"><label>blender.exe <span class="hint">Leave empty to use the one that is found${bl.found ? ` (${esc(bl.found)})` : ""}.</span>
+      <input id="bl-exe" type="text" autocomplete="off" value="${esc(bl.exe)}" placeholder="C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe"></label>
+    <label>Work folder <span class="hint">On a Windows drive with free space. Leave empty for the default.</span>
+      <input id="bl-work" type="text" autocomplete="off" value="${esc(bl.work)}" placeholder="E:\\blender-work"></label></div>
+    <div class="row"><button id="bl-save">Save</button><button id="bl-test">Test</button></div>
+    <p id="bl-msg" class="muted" role="status"></p></section>`;
   // specs/037: the sound library on this machine (Sonniss packs, names and text only) and Freesound CC0 for gaps
   const snd = await get("/admin/sound").catch(() => null);
   const fs = (snd && snd.freesound) || { set: false };
@@ -4959,7 +4981,7 @@ async function pageSettings(tab = "general") {
     <div class="row"><input id="fs-key-input" type="password" autocomplete="off" placeholder="Paste a Freesound API key">
       <button id="fs-key-save">${fs.set ? "Replace key" : "Save key"}</button>${fs.set ? `<button class="danger" id="fs-key-del">Remove</button>` : ""}</div>
     <p id="snd-msg" class="muted" role="status"></p></section>`;
-  $app.innerHTML = `${top}${ytKey}${elKey}${sndKey}<section class="panel card-pad"><h2>Studio</h2><p class="muted">Limits for every member, and how many films run at once.</p>
+  $app.innerHTML = `${top}${ytKey}${elKey}${blBox}${sndKey}<section class="panel card-pad"><h2>Studio</h2><p class="muted">Limits for every member, and how many films run at once.</p>
     <form class="form" id="settings"><div class="admin-grid">${SETTING.map(input).join("")}</div>
       <div><button class="primary" type="submit">Save settings</button></div></form><p id="msg" class="muted" role="status"></p></section>`;
   /** @type {HTMLButtonElement} */ (document.getElementById("yt-key-save")).onclick = async () => {
@@ -4967,6 +4989,16 @@ async function pageSettings(tab = "general") {
     try { await send("PUT", "/admin/youtube-key", { key: field("yt-key-input").value.trim() }); pageSettings("general"); }
     catch (e) { msg.className = "fail"; msg.textContent = e.message; }
   };
+  const blMsg = document.getElementById("bl-msg");
+  const blRun = (/** @type {() => Promise<any>} */ fn) => async () => {
+    blMsg.className = "muted"; blMsg.textContent = "Asking Blender…";
+    try { await fn(); await loadMe(); pageSettings("general"); } catch (e) { blMsg.className = "fail"; blMsg.textContent = e.message; }
+  };
+  if (blMsg) {
+    /** @type {HTMLElement} */ (document.getElementById("bl-save")).onclick =
+      blRun(() => send("PUT", "/admin/blender", { exe: field("bl-exe").value.trim(), work: field("bl-work").value.trim() }));
+    /** @type {HTMLElement} */ (document.getElementById("bl-test")).onclick = blRun(() => send("POST", "/admin/blender/test"));
+  }
   const elMsg = document.getElementById("el-msg");
   const elRun = (/** @type {() => Promise<any>} */ fn) => async () => {
     elMsg.className = "muted"; elMsg.textContent = "Checking with ElevenLabs…";

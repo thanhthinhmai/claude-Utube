@@ -28,6 +28,7 @@ STUDIO = [
     (r"selfcheck", "Checking its own work"),
     (r"remotion (build|still|frames)|remotion wi \S+ (build|still)", "Building the film to check it"),
     (r"workflow|point status|job step", "Checking where the film is"),
+    (r"remotion (stage|plates)", "Drawing the 3D scenes"),
     (r"sound|wi \S+ music", "Working on the sound"),
     (r"publish", "Preparing the publish pack"),
     (r"web fetch", "Reading a source"),
@@ -142,8 +143,36 @@ def stage(j: dict):
     return j.get("step")
 
 
+def drawing(job: str):
+    """What Blender does for this job (specs/087 FR-009): one line in plain words, None when it draws nothing."""
+    from blender import draws
+    r = next((r for r in draws.every() if r["job"] == job and r["state"] not in draws.FINAL and not r.get("stop")), None)
+    if not r:
+        return None
+    w, p = r.get("waiting"), r.get("progress")
+    if w:
+        return "Waiting for the graphics card: another film is being drawn"
+    if not p:
+        return "Drawing 3D scenes: about to start"
+    left = p.get("left_s")
+    return (f"Drawing 3D scenes: {p['done']} of {p['total']} done ({p['item']}), {p['frame']} of {p['frames']} pictures"
+            + ("" if left is None else ", less than a minute left" if left < 60 else f", about {round(left / 60)} min left"))
+
+
 def now(j: dict, work: Path, clock=time.time):
     """{stage, doing, since, last_at, quiet_s, recent} for a running job; None when there is nothing to say."""
+    out = _now(j, work, clock)
+    if out is not None:
+        try:
+            out["drawing"] = drawing(j["id"]) if j.get("id") else None
+        except Exception:                # noqa: BLE001 — the page works without this line
+            out["drawing"] = None
+        if out["drawing"]:
+            out["quiet_s"] = 0           # Claude is quiet because it waits for the pictures
+    return out
+
+
+def _now(j: dict, work: Path, clock):
     if j.get("status") != "running":
         return None
     f = session_file(work)

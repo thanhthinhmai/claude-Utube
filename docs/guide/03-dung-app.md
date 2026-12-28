@@ -15,7 +15,7 @@ Lần đầu: tạo tài khoản chủ xưởng, rồi vào **AI accounts** đă
 | Trang | Dùng để |
 |---|---|
 | **Jobs** | Mọi việc đang chạy và đã xong: làm phim, học phong cách, sửa phim. Số đỏ cạnh tên là số việc đang chờ bạn duyệt |
-| **New film** | Đặt làm một phim: chọn kênh hoặc phong cách, viết ý tưởng, độ dài. Tốn 1 lượt phim |
+| **New film** | Đặt làm một phim: chọn kênh hoặc phong cách, viết ý tưởng, độ dài. Phim Remotion có ô chọn nhân vật phẳng trong bối cảnh 3D ([Video Remotion](06-video-remotion.md)). Tốn 1 lượt phim |
 | **Learn a style** | Học phong cách từ một kênh YouTube hoặc từ video của bạn. Tốn 1 lượt học |
 | **Channels** | Hồ sơ kênh: đề tài, khán giả, phong cách, giọng, luật riêng, bài học; chấm và chọn đề |
 | **Films** | Phim đã xong: xem, ghi chú từng shot, nhờ Claude sửa, tải gói đăng |

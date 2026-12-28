@@ -79,6 +79,26 @@ class FFDefaultTest(unittest.TestCase):
         self.assertIn("not usable", r.stderr + r.stdout)
         self.assertFalse((self.root / "films" / "c2").exists())
 
+    def test_flat_characters_in_3d_sets(self):             # specs/087
+        self.ready()
+        r = self.studio("new", "s1", "--look", "stage")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = self.root / "films" / "s1"
+        f = self.film("s1")
+        self.assertEqual(("stage", "fframes", True), (f["look"], f["renderer"], f["board"]))
+        self.assertEqual("s1", json.loads((d / "episode" / "episode.json").read_text())["slug"])
+        for p in ("episode/stage/S1.tsx", "episode/stage/cast.ts", "blender/sets/kitchen.py", "public"):
+            self.assertTrue((d / p).exists(), p)
+        self.assertEqual(2, self.studio("new", "s2", "--look", "stage", "--whatif").returncode)
+        self.assertFalse((self.root / "films" / "s2").exists())
+
+    def test_3d_sets_need_the_fast_path(self):
+        for args in ((), ("--renderer", "remotion")):
+            r = self.studio("new", "s3", "--look", "stage", *args)
+            self.assertEqual(4, r.returncode, r.stdout + r.stderr)
+            self.assertIn("fframes", r.stderr + r.stdout)
+            self.assertFalse((self.root / "films" / "s3").exists())
+
     def test_cache_and_its_key(self):
         self.ready()
         t0 = time.time()

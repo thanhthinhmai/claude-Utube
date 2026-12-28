@@ -204,9 +204,9 @@ class Plates(unittest.TestCase):
         self.make()
         self.assertEqual(len(plates.read(self.doc())["street_wide"]["src"]), 8)
 
-    def test_not_inside_a_job_and_not_twice(self):
-        with mock.patch.dict(os.environ, {"STUDIO_JOB": "j-1"}):
-            self.stops("not inside a job", "software")
+    def test_a_job_asks_the_app_and_not_twice(self):
+        with mock.patch.dict(os.environ, {"STUDIO_JOB": "j-1"}):          # specs/087: drawn by the core (tests/online/test_draw_api.py)
+            self.stops("no line to it", "not_here")
             self.assertEqual(len(views.status(self.doc(), say=self.says.append)), 2)
         lock = self.tmp / "work" / "demo" / "plates" / "lock"
         lock.parent.mkdir(parents=True)

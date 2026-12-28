@@ -112,6 +112,50 @@ def _engine_of(film_dir) -> str:
     except (OSError, ValueError, AttributeError):
         return "page"
 
+def put_plates(wf: Path, lib: Path) -> None:
+    """The Blender pictures and sets of a fixed film go home with its code (specs/087): new ones first, then the old
+    picture folders the work copy dropped. Links made by the job are left out."""
+    from blender import safeset
+
+    def links(d, names):                                   # links, pipes and sockets; and a set that is more than shapes and sums
+        out = []
+        for n in names:
+            p = Path(d) / n
+            if p.is_symlink() or not (p.is_file() or p.is_dir()):
+                out.append(n)
+            elif p.parent == wf / "blender" / "sets" and p.is_file() and safeset.problems(p.read_text(encoding="utf-8", errors="replace"), n) \
+                    and not safeset.trusted(p.read_text(encoding="utf-8", errors="replace")):
+                log.warning("%s: %s is not a safe set; it stays out of the library", wf.name, n)
+                out.append(n)
+        return out
+    for sub in ("public/plates", "blender"):
+        a, b = wf / sub, lib / sub
+        if a.is_dir() and not any(p.is_symlink() for p in (a, a.parent)):
+            shutil.copytree(a, b, dirs_exist_ok=True, ignore=links)
+    for sub in ("public/plates/stage", "public/plates"):
+        a, b = wf / sub, lib / sub
+        if a.is_dir() and b.is_dir():
+            for p in b.iterdir():
+                if p.is_dir() and not p.is_symlink() and not (a / p.name).exists():
+                    shutil.rmtree(p)
+
+
+def stage_words(film_dir, film: str, job: str) -> str:
+    """What the owner's notes mean for a film with 3D scenes (specs/087 FR-013); "" for every other film."""
+    d = Path(film_dir or "-") / "episode" / "stage"
+    scenes = sorted(p.stem for p in d.glob("S*.tsx")) if d.is_dir() else []
+    if not scenes:
+        return ""
+    return (f"\nThis film has flat characters in 3D sets: the picture of a shot is its scene, episode/stage/<shot>.tsx "
+            f"({len(scenes)} scenes); its people are in episode/stage/cast.ts and its places in blender/sets/. Change the scene of the "
+            f"noted shot, not episode/shots.tsx. Then `sh {{STUDIO}}/bin/studio remotion stage {film} --check` until it is clean, "
+            f"`sh {{STUDIO}}/bin/studio remotion stage {film} --status` (which scenes are old now), and "
+            f"`sh {{STUDIO}}/bin/studio job run {job} -- sh {{STUDIO}}/bin/studio remotion stage {film} <shots> --draft` "
+            f"(without --draft before a Video) before the step's own build. Draw only scenes that are old. When a note "
+            f"makes you change a set or the cast, more scenes become old: write how many to the job log first "
+            f"(`sh {{STUDIO}}/bin/studio job log {job} \"<n> scenes are drawn again: <why>\"`).")
+
+
 def _camera_v2(film_dir) -> bool:
     """specs/076 R10: a workflow film with the Camera step (film.json "workflow_v": 2)."""
     try:
@@ -504,6 +548,7 @@ def script_gate(runner, work: Path, film: str) -> list:
 class Run:
     def __init__(self, handle, started: float):
         self.handle, self.started = handle, started
+        self.checked = self.drew = 0.0                  # specs/087: the last look, and the last time Blender drew for it
 
 
 class Worker:
@@ -511,6 +556,7 @@ class Worker:
         self.runner = runner or make_runner()
         self.proxy_url = proxy_url or os.environ.get("STUDIO_PROXY", "http://proxy:8780")
         self.runs = {}
+        self.drawer = None                                          # specs/087: draws Blender pictures for the jobs
         self.watchdog = env_seconds("STUDIO_WATCHDOG_S", 1800)      # no answer from Claude for 30 min
         self.run_limit = env_seconds("STUDIO_RUN_LIMIT_S", 3600)    # one run at most 60 min
         self.clean_every = env_seconds("STUDIO_CLEAN_S", 900)
@@ -918,6 +964,8 @@ class Worker:
                            f"pinned on the step by \"reviewer\" where the step has pins, and here in full:\n<notes>\n"
                            f"{d.get('note', '')}\n</notes>\nAnswer them like the owner's notes.\n" if d["value"] != "approve"
                            else "The studio's independent reviewer (not the owner) approved this step. ") + msg
+                if d["value"] != "approve":
+                    msg += stage_words(j.get("film_dir"), film, j["id"])
                 msg = msg.replace("{STUDIO}", "/studio")
                 if also:                                  # decided while this one waited (specs/081)
                     msg = ("Also decided meanwhile: " + "; ".join(
@@ -1070,6 +1118,7 @@ class Worker:
             fix, marks = wf / "out" / "fix.mp4", wf / "out" / "fix-shots.json"
             if _engine_of(wf) == "remotion":          # specs/044 T033: the episode, the new raw and final, the marks
                 slug = json.loads((wf / "film.json").read_text(encoding="utf-8")).get("slug") or film
+                put_plates(wf, lib)                   # specs/087: plates.ts of episode/ names these pictures
                 shutil.copytree(wf / "episode", lib / "episode", dirs_exist_ok=True)
                 (lib / "out").mkdir(exist_ok=True)
                 for name in (f"{slug}-raw.mp4", "build.json"):
@@ -1251,7 +1300,12 @@ class Worker:
 
     def check_runs(self) -> None:
         now = time.time()
+        drawing = self.drawing_jobs()
         for job_id, run in list(self.runs.items()):
+            if job_id in drawing:                       # specs/087: waiting for Blender is neither silence nor Claude's time
+                run.started += max(0.0, now - run.checked) if run.checked else 0.0
+                run.drew = now
+            run.checked = now
             try:
                 j = jobs.load(job_id)
             except StudioError:
@@ -1265,7 +1319,7 @@ class Worker:
                 continue
             rc = self.runner.poll(run.handle)
             if rc is None:
-                quiet = now - max(run.started, proxy.last_ok(job_id))
+                quiet = now - max(run.started, run.drew, proxy.last_ok(job_id))
                 why = None
                 if j.get("publish_cut"):            # the proxy stopped it at the token limit during Publish
                     why = j["publish_cut"]
@@ -1328,6 +1382,8 @@ class Worker:
 
     def clean(self) -> None:
         s = quotas.settings()
+        if self.drawer:
+            self.tidy_drawn()
         for j in jobs.all_jobs():
             if "charged" not in j or j["id"] in self.runs:
                 continue
@@ -1352,6 +1408,52 @@ class Worker:
                 (meta_path.parent / meta.get("file", "-")).unlink(missing_ok=True)
                 meta_path.unlink(missing_ok=True)
 
+    def drawing_jobs(self) -> set:
+        """The jobs a 3D scene is being drawn for right now; empty when this worker draws nothing."""
+        if not self.drawer:
+            return set()
+        try:
+            from blender import draws
+            return {r["job"] for r in draws.every() if r["state"] not in draws.FINAL and not r.get("stop")}
+        except Exception:                # noqa: BLE001
+            return set()
+
+    def tidy_drawn(self) -> None:
+        """specs/087: pictures the core keeps for a job that is done, or whose folder is gone, leave the owner's disk."""
+        def over(job_id: str) -> bool:
+            try:
+                return jobs.load(job_id)["status"] == "done" or not self.work_dir(job_id).exists()
+            except StudioError:
+                return True
+        try:
+            from blender import draws
+            draws.tidy(over)
+        except Exception:                # noqa: BLE001
+            log.exception("drawn pictures")
+
+    def forget_drawn(self, job_id: str) -> None:
+        """specs/087: the pictures Blender drew for a job whose folder is gone leave the owner's disk."""
+        try:
+            from blender import draws
+            draws.forget(job_id)
+        except Exception:                # noqa: BLE001
+            log.exception("job %s: drawn pictures", job_id)
+
+    def draw_loop(self, end) -> None:
+        """Its own thread: a drawing starts and stops within a second or two, whatever the worker is doing."""
+        from blender import draws
+        self.drawer = draws.Drawer(lambda job_id: job_id in self.runs)
+        try:
+            self.drawer.recover()
+        except Exception:                # noqa: BLE001
+            log.exception("drawings of the last run")
+        while not end.wait(1.0):
+            try:
+                self.drawer.tick()
+            except Exception:            # noqa: BLE001
+                log.exception("drawing")
+        self.drawer.close()
+
     def erase_deleted_accounts(self, days: int = 30) -> None:
         """Accounts deleted more than `days` ago lose everything: rows, files, rights records (FR-026).
         Daily cost totals stay for the studio's books, under the account id "deleted"."""
@@ -1366,6 +1468,7 @@ class Worker:
                 if jid in self.runs:
                     self.runner.kill(self.runs.pop(jid).handle)
                 shutil.rmtree(self.work_dir(jid), ignore_errors=True)
+                self.forget_drawn(jid)
             for d in (store.account_dir(aid), db.data_dir() / "uploads" / aid):
                 shutil.rmtree(d, ignore_errors=True)
             with db.tx() as con:
@@ -1576,6 +1679,10 @@ class Worker:
             con.execute("DELETE FROM worker_beat WHERE beat_at < ?",
                         (time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - 86400)),))
         self.beat(force=True)
+        end, t = threading.Event(), None
+        if os.environ.get("RUNNER", "docker") == "local":           # a team server has neither Blender nor its GPU
+            t = threading.Thread(target=self.draw_loop, args=(end,), name="draw", daemon=True)
+            t.start()
         while not (stop and stop.is_set()):
             try:
                 self.tick()
@@ -1585,8 +1692,11 @@ class Worker:
                 stop.wait(interval)
             else:
                 time.sleep(interval)
+        end.set()
         for job_id, run in list(self.runs.items()):
             self.runner.kill(run.handle)
+        if t:
+            t.join(15)
         self.unbeat()
 
 

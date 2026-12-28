@@ -71,7 +71,7 @@ def hold(doc: dict) -> None:
     a long-lived process never keeps others out and two films take turns (specs/084 FR-006)."""
     if not _STATE["lock"]:
         try:
-            _STATE["lock"] = ff.lock(doc["dir"].name, wait=ff.LOCK_WAIT, say=lambda m: print(m, file=sys.stderr, flush=True))
+            _STATE["lock"] = ff.lock(doc["dir"].name, wait=ff.wait_s(), say=lambda m: print(m, file=sys.stderr, flush=True))
         except ff.FFError as e:
             raise F.RmError("check", e.message)
         atexit.register(release)
