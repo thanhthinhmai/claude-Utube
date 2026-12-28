@@ -3,6 +3,7 @@ anything is drawn, and the pictures each frame shows (contracts/plates.md). Maki
 (tools/blender/views.py)."""
 import hashlib
 import json
+import math
 import os
 import re
 import struct
@@ -67,6 +68,12 @@ def write(doc: dict, views: dict) -> bool:
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, p)
     return True
+
+
+def stage_shot(name: str):
+    """specs/086: "S12" for the declaration stage_S12 (a stage scene, remotion stage), else None (a background of a set)."""
+    m = re.fullmatch(r"stage_(S[0-9]{1,3}[a-z]?)", name)
+    return m and m.group(1)
 
 
 def command(doc: dict) -> str:
@@ -218,6 +225,10 @@ def check(doc: dict, jobs: list, comp: str = None) -> None:
         raise F.RmError("bad", "this film uses the kit's 3D camera (withCam): Blender backgrounds are not supported with it yet (specs/085)")
     views = read(doc)
     miss = unknown(doc, views)
+    drawn = [stage_shot(n) for _, n in miss if stage_shot(n)]
+    if drawn:
+        raise F.RmError("check", f"the stage scene of {', '.join(drawn[:6])} is not drawn yet; draw it: "
+                                 f"sh bin/studio remotion stage {doc['dir'].name} {','.join(drawn)}")
     if miss:
         raise F.RmError("check", "no Blender background for " + "; ".join(f"{n} ({s})" for s, n in miss[:6]) + f"; make it: {command(doc)}")
     got = reach(doc, views)
@@ -229,9 +240,32 @@ def check(doc: dict, jobs: list, comp: str = None) -> None:
         for n in got.get(s, ()):
             by.setdefault(n, []).append(s)
     for n in sorted(by):
+        if stage_shot(n):
+            _check_stage(doc, n, by[n], jobs if comp is None else None)
+            continue
         why = bad_view(doc, views[n])
         if why:
             raise F.RmError("check", f"background {views[n]['id']} of {', '.join(by[n][:8])}: {why}. Make it again: {command(doc)} {views[n]['id']}")
+
+
+def _check_stage(doc: dict, name: str, by: list, jobs: list = None) -> None:
+    """specs/086: the pictures of a stage scene show its code as it is now, and those of the frames to draw are there."""
+    import stageshots
+    shot = stage_shot(name)
+    run = f"Draw it again: {stageshots.command(doc, [shot])}"
+    why = stageshots.stale(doc, shot) if shot in stageshots.files(doc) else "its scene file is gone"
+    if why:
+        raise F.RmError("check", f"the stage scene of {', '.join(by[:8])} is old: {why}. {run}")
+    ticks = set()
+    for j in jobs or ():                                  # the Board and the sheets pick their own ticks: shown() looks there
+        a, b = (int(j["frame"]),) * 2 if j.get("kind") == "still" else (int(j["from"]), int(j["to"]))
+        for s in doc["timeline"]["segments"]:
+            n = s["b"] - s["a"]
+            if s["shot"] == shot:
+                ticks |= {math.floor(s["t0"] + (f - s["a"]) * (s["t1"] - s["t0"]) / n + .5) for f in range(max(a, s["a"]), min(b, s["b"] - 1) + 1)}
+    miss = stageshots.lacks(doc, shot, ticks, "full" if any(j.get("kind", "video") == "video" for j in jobs or ()) else "draft")
+    if miss:
+        raise F.RmError("check", f"{shot}: {len(miss)} frames of its stage scene are not drawn in full (the first is {miss[0]}). {run}")
 
 
 def shown(doc: dict, hrefs: dict, shot_of) -> dict:
@@ -254,6 +288,9 @@ def shown(doc: dict, hrefs: dict, shot_of) -> dict:
             if owner[src] not in mine:
                 raise F.RmError("check", f"{shot}: it shows the background {views[owner[src]]['id']} but its code does not name {owner[src]}, "
                                          f"so a new picture would not mark the shot as changed. Write P.{owner[src]} in full")
+            if stage_shot(owner[src]) and not file_of(doc, src).is_file():
+                raise F.RmError("check", f"{shot}: frame {Path(src).stem} of its stage scene is not drawn; draw it: "
+                                         f"sh bin/studio remotion stage {doc['dir'].name} {stage_shot(owner[src])} --draft")
             out.setdefault(int(n), []).append(src)
     return out
 

@@ -110,6 +110,7 @@ Bạn đang ở dự án claude-Utube. Luật chung (hiến pháp, mức quy tr�
 
   Người xoay theo máy (`cardPose`); khối và bóng đổ bật theo `volume`. Shot chỉ có khung 2D thì máy tự động (`auto`) đi ngang, tiến nhẹ. Xoá dòng `withCam` thì phim về máy 2D, hình y hệt trước.
 - **Nền Blender** (specs/085), khi người dùng muốn nền 3D dưới nhân vật vẽ phẳng: viết `films/<phim>/blender/sets/<tên>.py`, chạy `sh bin/studio remotion plates <phim>`, dùng `<Plate>` và `at()` từ `'../../engine/plate'`. Nền đứng yên dựng trước Design; nền có máy chạy dựng sau khi Animatic chốt độ dài shot. Chỉ chạy từ chat trên máy chủ xưởng. Phim đang làm trên app: `film pull` → `remotion plates` → `film push <phim> --code`. Trong việc của app thì không dựng được: hỏi chủ xưởng làm bước này từ chat. Chỉ GPU, mã 3 thì dừng và hỏi. Hướng dẫn: `docs/guide/06-video-remotion.md`.
+- **Người phẳng trong bối cảnh 3D** (specs/086): mục riêng bên dưới.
 - Giấy phép: Remotion 4.x theo Remotion License (miễn phí cho tổ chức ≤ 3 người, xưởng dùng nội bộ), ghi ở `CREDITS`; mỗi lượt `render`/`fix` của việc online được đếm (không chặn), `remotion status` in tổng tháng.
 
 ## What If Remotion: 8 bước theo template (specs/048)
@@ -202,6 +203,33 @@ Khi người dùng muốn phim Remotion "dựng theo video mẫu" (máy quay, nh
 6. **Neo diễn xuất vào lời.** Hành động chính của shot rơi 0–4 khung sau từ của nó. Khai báo `episode.json` → `keys: {"S4": [{"word": "hand", "frame": 9, "what": "…"}]}` (`n` khi từ lặp). `qc plan` báo `rm_key_word` (lệch, gợi ý khung từ + 2) và `rm_key_word_missing` (từ không có trong shot). Miễn chỉ người dùng.
 7. **Tiếng.** `remotion sound-suggest <phim>`: theo bối cảnh của shot mẫu, loại tiếng và mật độ mỗi phút của mẫu, đánh dấu phụ đề, tiếng nào thư viện đã có. Dùng làm gợi ý cho `sound.events`; tiếng mới vẫn qua `wi sfx --dry` và hỏi credit.
 8. **Ra phim và lên app.** `remotion render` như thường. Lên app (kể cả app chạy trong distro WSL `ClaudeUtube`): **luôn** `sh bin/studio film pull <phim>` trước, rồi `film push <phim>`. Push từ chối khi app có sửa chưa kéo về (Fix with Claude, ghi chú mới) và in lệnh pull; giữ bản trước của video; so md5 sau khi chép. Không bao giờ chép tay (`tar`, `cp`) vào kho của app: ngày 2026-12-14 cách đó đã xoá 5 bản sửa của app.
+
+## Người phẳng trong bối cảnh 3D (specs/086)
+Dùng khi người dùng muốn nhân vật vẽ phẳng đi lại, cầm đồ, ngồi, ôm nhau trong phòng và phố 3D (kiểu kênh kể chuyện đầu tròn). Chỉ chạy từ chat trên máy chủ xưởng (cần Blender 5.2, fframes và GPU). Không trộn với `withCam`.
+1. **Kịch bản**: viết bảng shot (nơi, giờ, cỡ, góc, hành động, lời), rồi chấm theo bảng dưới bằng một agent độc lập. Sửa đến khi mọi mục đạt.
+2. **Giọng** trước, độ dài shot theo lời. Giọng trả tiền thì hỏi số credit trước.
+3. **Bối cảnh**: mỗi nơi một script `blender/sets/<nơi>.py`, đủ `PROPS`, `SURFACES`, `SPOTS`, `LIGHT`. Xem cạnh khung hình mẫu.
+4. **Cảnh**: `episode/stage/cast.ts`, `S<n>.tsx`. Sau mỗi nhóm cảnh: `sh bin/studio remotion stage <phim> --check` đến khi sạch. Chỗ cắt đổi giờ hay đổi đồ có chủ ý thì ghi vào `ledger.json` kèm lý do.
+5. **Nháp**: `remotion stage <phim> --draft`, ghép bảng ảnh, soi bằng bảng dưới. Sửa rồi vẽ lại đúng cảnh đã sửa.
+6. **Tiếng**: `remotion sound-suggest <phim>` liệt kê bước chân, gõ cửa, đặt đồ theo giây của phim.
+7. **Đủ khung**: `remotion stage <phim>` (khoảng 0,9 giây mỗi khung, phim 8 phút khoảng 4 giờ), rồi `remotion render <phim>`. Sửa một cảnh: `remotion stage <phim> S12` rồi `remotion fix <phim> S12`.
+
+**Bảng chấm kịch bản** (agent độc lập, từng mục đạt hoặc không, kèm dòng dẫn chứng):
+- Câu mở có hình: ai làm gì, ở đâu, thấy được ngay ở shot đầu, không phải lời chung chung.
+- Mỗi shot có một hành động nhìn thấy; bỏ lời đi vẫn hiểu chuyện.
+- Nhân vật chính muốn một điều cụ thể, việc họ làm khiến chuyện nặng hơn, rồi phải trả giá.
+- Đồ vật gieo ở đầu quay lại ở cuối; không chi tiết nào chỉ xuất hiện một lần mà quan trọng.
+- Câu chốt là hành động hay lời thoại lật nghĩa câu mở, không phải câu dạy đời.
+- Đổi nơi hoặc góc mỗi 2–3,7 giây, không nơi nào quá 25 % số shot, có cả cỡ rất rộng và rất gần.
+- Không chép nhân vật, câu hay tình tiết của kênh mẫu.
+
+**Bảng soi mắt** (ba lỗi máy không thấy, rồi các chỗ hay sai):
+- Shot đầu và shot cuối nói được chuyện khi tắt tiếng.
+- Giọt mồ hôi, nước mắt, vệt chuyển động nằm đúng chỗ trên người, hiện đúng lúc.
+- Người đang nói quay mặt vào máy, đồ cầm không che miệng, tay không che mắt.
+- Ngón tay chỉ không chạm mặt người khác, không ra cử chỉ khiếm nhã.
+- Mặt trong khung cận: đủ hai mắt và miệng. Máy không nằm trong tường nhà đối diện.
+- Xem liền các khung quanh mỗi chỗ cắt: hướng đi, đồ trong tay, dáng nối được.
 
 ## Người lớn và kiểu áo (specs/074)
 Người lớn trong phim Remotion không vẽ bằng rig trẻ phóng to. Dùng `adult(look, 'sweater'|'cardigan'|'dress'|'hoodie')`, `elder(look, 'cardigan')` (hói, tóc bạc hai bên) của `'../../engine/build'`. Vẽ ở khoảng 1,4 lần tỉ lệ của trẻ. Cast mới: vẽ bảng mẫu (xếp hàng chiều cao, 4 góc, biểu cảm, tư thế) và duyệt trên Board trước khi làm shot.

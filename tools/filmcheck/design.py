@@ -164,6 +164,7 @@ def _src_shas(d: Path, doc, F) -> dict:
             deps[name] = _uses(F, text, names) - {name}
     hh = {"decls": decls, "deps": deps}
     kit = F.hashes(doc)["kit_hash"] + F._hash_files([F.DESIGN_KIT])
+    stage = F.stage_sheets(doc)                        # specs/086: the figures of stage scenes are drawn by kit/stage
     out = {}
     for sid, text in _entries(src):
         top = _uses(F, text, names)
@@ -175,6 +176,8 @@ def _src_shas(d: Path, doc, F) -> dict:
                     seen.add(m)
                     todo.append(m)
         dep = "".join(f"|{n}:{decls[n]}" for n in sorted(seen))
+        if stage and re.search(r"\bCAST\b", text):
+            dep += "|stage:" + stage
         out[sid] = hashlib.sha256((text + dep + kit).encode()).hexdigest()[:12]
     return out
 

@@ -80,7 +80,7 @@ def bundle_key(doc: dict, h: dict) -> str:
     key = h["kit_hash"] + h["film_hash"]
     if F.uses_cam(doc) or F.has_design(doc) is True:  # specs/076: <Id>Design is registered by the root
         key += F._hash_files(sorted((HERE / "root").glob("*.ts*")))[:8]
-    return key
+    return key + F.stage_sheets(doc)[:8]
 
 
 def run(doc: dict, jobs: list, br: dict = None, on_line=None, comp: str = None) -> list:

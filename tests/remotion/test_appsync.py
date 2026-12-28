@@ -218,6 +218,19 @@ class Plates(unittest.TestCase):
         self.assertEqual([p.relative_to(self.app).as_posix() for p in (self.app / "public").rglob("*") if p.is_file()], [NEW])
         self.assertEqual(self.cli("push", NAME, "--code")[0].returncode, 0)
 
+    def test_stage_scenes_go_along(self):                                        # specs/086 T038
+        mine = {"episode/stage/S1.tsx": "export default 1;\n", "episode/stage/cast.ts": "export const CAST = {};\n", "episode/stage/ledger.json": "{}",
+                "public/plates/stage/index.json": "{}", "public/plates/stage/S1-12345678/0000.jpg": b"a frame"}
+        write_tree(self.film, mine)
+        r, says = self.cli("push", NAME, "--code")
+        self.assertEqual(r.returncode, 0, says)
+        for rel in mine:
+            self.assertEqual((self.app / rel).read_bytes(), (self.film / rel).read_bytes(), rel)
+        write_tree(self.app, {"episode/stage/S1.tsx": "export default 2;\n"})
+        r, says = self.cli("pull", NAME)
+        self.assertEqual(r.returncode, 0, says)
+        self.assertEqual((self.film / "episode/stage/S1.tsx").read_text(), "export default 2;\n")
+
     def test_app_edit_refuses_the_push(self):
         self.cli("push", NAME, "--code")
         write_tree(self.app, {"blender/sets/street.py": "# edited in the app\n"})

@@ -30,6 +30,12 @@ OVER, SAMPLES = 1.15, 128
 SET_NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
 VIEW_NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
 EASES = ("inout", "linear")
+KIT_FILES = ("diorama.py", "entry.py")                    # what a view is drawn with; stage.py belongs to stage scenes (specs/086)
+
+
+def _stageshots():
+    import stageshots as x
+    return x
 
 
 def bad(msg: str) -> F.RmError:
@@ -120,11 +126,15 @@ def clock(doc: dict, shot: str) -> tuple:
 def read(doc: dict, say=print) -> list:
     """Every view of the film's sets: [{"id", "set", "variant", "name", "decl", "data", "first", "frames", "key"}]."""
     d, out = doc["dir"], []
-    kit = F._hash_files(sorted(KIT.glob("*.py")))
+    kit = F._hash_files(KIT / n for n in KIT_FILES)
     size = frame_size(doc)
     for p in sorted(sets_dir(d).glob("*.py")):
         if not SET_NAME.match(p.stem):
             raise bad(f"blender/sets/{p.name}: name a set with small letters, digits, - and _")
+        if p.stem == "stage":
+            raise bad("blender/sets/stage.py: call the set something else, stage/ holds the stage scenes (specs/086)")
+        if _stageshots().is_stage_set(p.read_text(encoding="utf-8")):
+            continue                                       # a place only stage scenes use
         rest, outside, src = _script(p)
         if outside:
             say(f"⚠ {p.name}: views() reads {', '.join(outside)} from outside: a change there redraws every view of the set; "
@@ -246,6 +256,24 @@ def _alive(pid) -> bool:
         return False
 
 
+def launch(s: dict, run: Path, entry: str, shots: list, progress=None, procs=None) -> None:
+    """Run <run>/sets/<entry> on <run>/request.json in Blender without a window, until its log says DONE."""
+    here = (lambda p: str(p)) if s["kind"] == "fake" else (lambda p: config.host_path(s, p))
+    argv = [*s["argv"], "-b", "--factory-startup", "--python-exit-code", "1", "-P", here(run / "sets" / entry),
+            "--", here(run / "request.json")]
+    (run / "log.txt").unlink(missing_ok=True)
+    try:
+        proc = subprocess.Popen(argv, cwd=run, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        raise BlenderError("no_blender", f"Blender could not be started: {e}") from None
+    if procs is not None:
+        procs.append(proc)
+    try:
+        local.wait_log(s, run / "log.txt", shots, proc, progress)
+    finally:
+        local._kill(proc)
+
+
 def _blender(s: dict, doc: dict, rows: list, progress=None) -> Path:
     """Draw the views in one run of Blender; the run folder with out/<key>/NNNN.png and view.json."""
     run = local.work_root(s, doc["dir"]) / doc["dir"].name / "plates"
@@ -269,17 +297,7 @@ def _blender(s: dict, doc: dict, rows: list, progress=None) -> Path:
             req["sets"].append({"set": name, "variant": var, "script": f"scripts/{name}.py",
                                 "views": [{**r["data"], "id": r["id"], "key": r["key"], "frames": r["frames"]} for r in rs]})
         (run / "request.json").write_text(json.dumps(req, indent=1))
-        here = (lambda p: str(p)) if s["kind"] == "fake" else (lambda p: config.host_path(s, p))
-        argv = [*s["argv"], "-b", "--factory-startup", "--python-exit-code", "1", "-P", here(run / "sets" / "entry.py"),
-                "--", here(run / "request.json")]
-        try:
-            proc = subprocess.Popen(argv, cwd=run, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except OSError as e:
-            raise BlenderError("no_blender", f"Blender could not be started: {e}") from None
-        try:
-            local.wait_log(s, run / "log.txt", [{"id": r["id"], "frames": r["frames"]} for r in rows], proc, progress)
-        finally:
-            local._kill(proc)
+        launch(s, run, "entry.py", [{"id": r["id"], "frames": r["frames"]} for r in rows], progress)
         return run
     finally:
         lock.unlink(missing_ok=True)
@@ -370,7 +388,7 @@ def make(doc: dict, wanted: list = (), force: bool = False, say=print) -> list:
     idx = index(doc)
     todo = [r for r in mine if force or state(doc, r, have, idx, version) != "ok"]
     ids = {r["decl"]: r["id"] for r in rows}
-    gone = sorted(set(have) - set(ids)) if not wanted else []
+    gone = sorted(n for n in set(have) - set(ids) if not _stageshots().shot_of(have[n])) if not wanted else []
     if not todo and not gone:
         say(f"✓ {len(mine)} views, nothing changed")
         return []
@@ -416,7 +434,8 @@ def status(doc: dict, wanted: list = (), say=print) -> list:
         version = ""
     out = [(r["id"], state(doc, r, have, idx, version)) for r in rows]
     if not wanted:
-        out += [(v["id"], "no longer in the sets") for k, v in sorted(have.items()) if k not in {r["decl"] for r in rows}]
+        out += [(v["id"], "no longer in the sets") for k, v in sorted(have.items())
+                if k not in {r["decl"] for r in rows} and not _stageshots().shot_of(v)]
     for (i, st) in out:
         n = next((r["frames"] for r in rows if r["id"] == i), 0)
         say(f"{i:28} {f'{n} pictures' if n > 1 else 'still':14} {st}")
