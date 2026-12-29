@@ -560,7 +560,7 @@ async function doneRefresh(clicked = false) {
     if (tab) { DONE.tab = tab; opened = true; }
   }
   const wfNow = wfOf(RAIL.data);                     // specs/081: a running job follows the step Claude works on
-  const nowTab = wfNow && DONE.job.status === "running" && wfNow.next ? WF_TAB[wfNow.next] : null;
+  const nowTab = wfNow && DONE.job.status === "running" && wfAt(wfNow) ? WF_TAB[wfAt(wfNow)] : null;
   if (!opened && DONE.follow && nowTab && d.sections[nowTab]) DONE.tab = nowTab;
   if (!DONE.tab || !d.sections[DONE.tab]) DONE.tab = usable.length ? usable[0].key : null;
   if (opened && WANT_SCROLL) requestAnimationFrame(() => slot.scrollIntoView({ behavior: "smooth", block: "start" }));
@@ -570,7 +570,7 @@ async function doneRefresh(clicked = false) {
   }
   const dn = slot.querySelector("#done-now");
   if (dn) {
-    const lab = nowTab && DONE.tab !== nowTab ? (wfNow.steps.find((/** @type {any} */ x) => x.id === wfNow.next) || {}).label : null;
+    const lab = nowTab && DONE.tab !== nowTab ? (wfNow.steps.find((/** @type {any} */ x) => x.id === wfAt(wfNow)) || {}).label : null;
     dn.innerHTML = lab ? `<p class="notice now-note"><span class="now-dot" aria-hidden="true"></span> Now: <b>${esc(lab)}</b>. Claude is working on it;
       ${d.sections[nowTab] ? `<button class="btn small" id="done-follow">Show ${esc(lab)}</button>` : "it opens here by itself when there is something to see."}</p>` : "";
     const fb = dn.querySelector("#done-follow");
@@ -810,6 +810,9 @@ const WF_TAB = { script: "script", voice: "voice", design: "design", animatic: "
   board: "board", video: "video", mix: "mix", publish: "publish" };
 /** @param {any} v the /steps view */
 const wfOf = (v) => (v && v.workflow && (v.workflow.steps || []).length ? v.workflow : null);
+/** The step a running job works on (its `now.stage`), else the first step not passed: a step whose approval went stale
+ * behind the running one is not the one at work. @param {any} wf */
+const wfAt = (wf) => { const n = DONE.job && DONE.job.now, s = n && wf.steps.find((/** @type {any} */ x) => x.label === n.stage); return s ? s.id : wf.next; };
 /** The Steps bar of a workflow film. @param {any} v @param {any} wf */
 function wfRailHtml(v, wf) {
   const running = DONE.job && DONE.job.status === "running";
@@ -817,14 +820,14 @@ function wfRailHtml(v, wf) {
   return `<ol class="rail wf" role="tablist">${wf.steps.map((/** @type {any} */ s, i) => {
     const pt = v.points[s.id] || {};
     const waiting = v.review && !v.review.decision && v.review.kind === s.id;
-    const working = s.id === wf.next && !waiting && running;
+    const working = s.id === wfAt(wf) && !waiting && running;
     const [st, note] = waiting ? ["waiting", "Waiting for you"] : working ? ["running", "Working now"]
       : s.state === "approved" ? ["done", pt.approved_at ? `Approved ${hm(pt.approved_at)}` : "Approved"]
       : s.passed ? ["done", "Approved so far"] : s.state === "soon" ? ["skipped", "Soon"]
       : !s.open ? ["todo", "Locked"] : s.state === "stale" || s.state === "must_run_again" ? ["stale", STATE_LABEL.stale]
       : s.state === "rejected" ? ["stale", "Sent back"] : s.id === wf.next ? ["todo", "Next"] : ["todo", "Not yet"];
     const tab = WF_TAB[s.id];
-    return `<li><button class="rs st-${st}" data-tab="${esc(tab || "")}" ${tab && s.open && s.state !== "soon" ? "" : "disabled"}
+    return `<li><button class="rs st-${st}" data-tab="${esc(tab || "")}" ${tab && (s.open || working) && s.state !== "soon" ? "" : "disabled"}
         aria-selected="${tab === DONE.tab}" title="${esc(note)}">
       <span class="n"><span>${i + 1}</span>${pt.on ? `<span class="gate">REVIEW</span>` : ""}</span>
       <span class="t">${working ? '<span class="now-dot" aria-hidden="true"></span>' : ""}${esc(s.label)}</span><span class="s">${esc(note)}</span></button></li>`;

@@ -16,6 +16,9 @@ WHATIF = {"shot_min": 0.7, "shot_max": 3.2, "cut_after": 0.0, "key_shot": 0.0, "
 # 30 s is not judged on cuts per minute.
 WHATIF_LONG = {"open_s": 90.0, "open_cpm": 27.0, "open_shot_max": 3.2, "rest_cpm": 13.0, "shot_min": 0.7,
                "shot_max": 12.0, "cut_after": 0.0, "key_shot": 0.0, "silence_max": 0.40}
+# specs/088: a comic film with flat characters in 3D sets (film.json "look": "stage") is cut on the line's end, reacts in
+# silence and may show a reaction for under a second. Measured on the accepted film of specs/086: 27 % silent, 0.87 s.
+STAGE = {"shot_min": 0.8, "cut_after": 0.0, "key_shot": 0.0, "silence_max": 0.30}
 LONG_FROM, PACE_PART_MIN = 60.0, 30.0
 EPS = 0.05
 SENT_END = re.compile(r"[.?!…。？！][\"'”’)]*$")

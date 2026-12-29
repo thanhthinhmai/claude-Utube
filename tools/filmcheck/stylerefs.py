@@ -60,8 +60,18 @@ def is_whatif(film_dir: Path) -> bool:
         return False
 
 
+def is_stage(film_dir: Path) -> bool:
+    """specs/088: a Remotion film with flat characters in 3D sets (film.json "look": "stage")."""
+    try:
+        doc = json.loads((Path(film_dir) / "film.json").read_text(encoding="utf-8"))
+        return doc.get("engine") == "remotion" and doc.get("look") == "stage"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def load(film_dir: Path, slug=None) -> dict:
-    """The style's ranges; a What If film takes the template's pace on top (specs/048, rhythm.WHATIF)."""
+    """The style's ranges; a What If film takes the template's pace on top (specs/048, rhythm.WHATIF), a film with flat
+    characters in 3D sets the pace of that look (specs/088, rhythm.STAGE)."""
     out = _load(film_dir, slug)
     if is_whatif(film_dir):
         from filmcheck import rhythm
@@ -69,6 +79,9 @@ def load(film_dir: Path, slug=None) -> dict:
         pace = rhythm.WHATIF_LONG if long_ else rhythm.WHATIF
         name = "What If long pace" if long_ else "What If pace"
         out = {**out, **pace, "source": " + ".join(x for x in (out.get("source"), name) if x)}
+    elif is_stage(film_dir):
+        from filmcheck import rhythm
+        out = {**out, **rhythm.STAGE, "source": " + ".join(x for x in (out.get("source"), "3D set pace") if x)}
     return out
 
 

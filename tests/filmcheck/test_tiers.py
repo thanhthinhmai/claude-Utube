@@ -67,6 +67,36 @@ class Tiers(unittest.TestCase):
         (d / "episode" / "episode.json").write_text(json.dumps(ep))
         self.assertNotEqual(tiers.fingerprint(d, "voice"), v)
 
+    def test_writing_down_the_spoken_lines_keeps_the_voice(self):
+        """specs/088: a script that says exactly the spoken words, or another paragraph mark, leaves a Remotion voice
+        approved; another word, or another sound, does not. An approval given with the script inside still holds."""
+        from filmcheck import points
+        d = self.d.parent / "rm2"
+        (d / "episode").mkdir(parents=True); (d / "public").mkdir()
+        (d / "film.json").write_text(json.dumps({"engine": "remotion"}))
+        (d / "public" / "voice.wav").write_bytes(b"RIFF"); (d / "SCRIPT.md").write_text("Bánh đâu cô?")
+        (d / "episode" / "words.json").write_text(json.dumps([{"w": w, "s": i, "e": i + 1} for i, w in enumerate(["Bánh…", "đâu", "cô?"])]))
+        f = d / "episode" / "episode.json"
+        f.write_text(json.dumps({"voice": {"id": "x"}}))
+        approve = lambda fp: report.update(d, lambda x: x.setdefault("reviews", {"on": ["voice"], "approved": {}, "rejected": {}})    # noqa: E731
+                                           ["approved"].__setitem__("voice", {"fingerprint": fp}))
+        approve(tiers.fingerprint(d, "voice"))
+        lines = [{"beat": "P01", "text": "Bánh…"}, {"beat": "P01", "text": "Đâu cô?"}]
+        f.write_text(json.dumps({"voice": {"id": "x"}, "script": lines}))
+        self.assertEqual(points.state(d, "voice"), "approved")              # the lines are only written down
+        lines[1]["beat"] = "P02"
+        f.write_text(json.dumps({"voice": {"id": "x"}, "script": lines}))
+        self.assertEqual(points.state(d, "voice"), "approved")              # a paragraph mark
+        lines[1]["text"] = "Đâu chú?"
+        f.write_text(json.dumps({"voice": {"id": "x"}, "script": lines}))
+        self.assertEqual(points.state(d, "voice"), "stale")                 # a word the voice does not say
+        lines[1]["text"] = "Đâu cô?"
+        f.write_text(json.dumps({"voice": {"id": "x"}, "script": lines}, indent=2))
+        (d / "public" / "voice.wav").write_bytes(b"RIFF2")
+        self.assertEqual(points.state(d, "voice"), "stale")                 # another sound
+        approve(tiers.fingerprint(d, "voice", legacy="script"))
+        self.assertEqual(points.state(d, "voice"), "approved")              # given before specs/088
+
     def test_exceptions_are_checked(self):
         with self.assertRaises(tiers.TierError):
             tiers.add_exception(self.d, "P99.0", "flat", "why")            # no such shot

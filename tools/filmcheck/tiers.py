@@ -103,26 +103,43 @@ def _rm_bytes(p: Path) -> bytes:
 VOICE_KEYS = ("script", "voice", "chapters")      # what a Remotion voice is read from in episode.json
 
 
-def _voice_bytes(p: Path) -> bytes:
+def _spoken(p: Path, script) -> bool:
+    """The script beside this episode.json says exactly the words the voice says (words.json, letter case and
+    punctuation aside)."""
+    try:
+        words = json.loads((p.parent / "words.json").read_text(encoding="utf-8"))
+        flat = lambda texts: "".join(ch for t in texts for ch in t.lower() if ch.isalnum())     # noqa: E731
+        said = flat(w["w"] for w in words)
+        return bool(said) and said == flat(b["text"] for b in script)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def _voice_bytes(p: Path, whole: bool = False) -> bytes:
     """A Remotion film's episode.json as the voice sees it: the lines and the voice settings, not shots or edit
-    (adding a shot after the voice was approved does not make the voice stale)."""
+    (adding a shot after the voice was approved does not make the voice stale). A script that says the words already
+    spoken adds nothing (specs/088): writing the lines down, or marking a paragraph, keeps the approval. whole: with
+    the script always in, as approvals before specs/088 were given."""
     try:
         doc = json.loads(p.read_text(encoding="utf-8"))
     except ValueError:
         return p.read_bytes()
     if not isinstance(doc, dict):
         return p.read_bytes()
+    if not whole and _spoken(p, doc.get("script")):
+        doc["script"] = None
     return json.dumps({k: doc.get(k) for k in VOICE_KEYS}, sort_keys=True, ensure_ascii=False).encode()
 
 
-def fingerprint(film_dir: Path, part: str = "all", legacy: bool = False) -> str:
+def fingerprint(film_dir: Path, part: str = "all", legacy=False) -> str:
     """SHA-256 (16 hex) over the film's source files: sorted relative path + bytes (data-model "Tier result").
-    legacy: a Remotion voice over the whole episode.json, as before, so approvals made then still hold."""
+    legacy: a Remotion voice as older approvals were given, so they still hold: True over the whole episode.json,
+    "script" with the script always in (before specs/088)."""
     d = Path(film_dir)
     rm = part == "all" and _remotion(d)
-    rv = part == "voice" and not legacy and _remotion(d)
+    rv = part == "voice" and legacy is not True and _remotion(d)
     files = sorted(_rm_files(d) if rm else _files(d, part), key=lambda p: p.relative_to(d).as_posix())
-    key = (str(d.resolve()), part + ("~" if legacy else ""), tuple((p.relative_to(d).as_posix(), st.st_mtime_ns, st.st_size)
+    key = (str(d.resolve()), part + (f"~{legacy}" if legacy else ""), tuple((p.relative_to(d).as_posix(), st.st_mtime_ns, st.st_size)
                                          for p in files for st in (p.stat(),)))
     hit = _FP_CACHE.get(key[:2])
     if hit and hit[0] == key[2]:            # same files, times and sizes: same bytes (specs/026: /steps < 300 ms)
@@ -130,10 +147,15 @@ def fingerprint(film_dir: Path, part: str = "all", legacy: bool = False) -> str:
     h = hashlib.sha256()
     for p in files:
         h.update(p.relative_to(d).as_posix().encode() + b"\0")
-        h.update(_rm_bytes(p) if rm else _voice_bytes(p) if rv and p.name == "episode.json" else p.read_bytes())
+        h.update(_rm_bytes(p) if rm else _voice_bytes(p, legacy == "script") if rv and p.name == "episode.json" else p.read_bytes())
         h.update(b"\0")
     _FP_CACHE[key[:2]] = (key[2], h.hexdigest()[:16])
     return h.hexdigest()[:16]
+
+
+def voice_fingerprints(film_dir: Path) -> tuple:
+    """Every fingerprint of the current voice an approval or a voice check may carry (the first is today's)."""
+    return tuple(fingerprint(film_dir, "voice", legacy=x) for x in (False, "script", True))
 
 
 def result(tier: str, issues: list, measures: dict, skipped: list, seconds: float, fp: str, **extra) -> dict:

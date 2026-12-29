@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from helpers import PASSWORD, W, Studio, account_id
 
@@ -36,6 +37,28 @@ class Phrases(unittest.TestCase):
         self.assertEqual(P("Read", {"file_path": "/r/tools/remotion/kit/rig.tsx"}), "Studying the drawing kit")
         self.assertEqual(P("WebSearch", {"query": "rain"}), "Looking up facts")
         self.assertEqual(P("SomethingNew", {}), "Working")
+
+
+class Stage(unittest.TestCase):
+    """The step shown as "Working now" is the one the job runs, also when an earlier approval went stale behind it."""
+
+    def stage(self, step, *passed):
+        from filmcheck import workflow
+        from studio import donesofar
+        st = [{"id": i, "label": n, "passed": n in passed} for i, n in workflow.STEPS]
+        with mock.patch.object(donesofar, "film_dir", return_value=Path("/f")), \
+                mock.patch.object(workflow, "is_workflow", return_value=True), \
+                mock.patch.object(workflow, "steps", return_value=st):
+            return activity.stage({"step": step})
+
+    def test_the_running_step_wins_over_a_stale_one(self):
+        self.assertEqual(self.stage("Animatic", "Script", "Design"), "Animatic")            # Voice is stale
+        self.assertEqual(self.stage("Mix", "Script"), "Sound")
+
+    def test_else_the_first_step_not_passed(self):
+        self.assertEqual(self.stage("Starting", "Script", "Voice"), "Design")
+        self.assertEqual(self.stage("Design", "Script", "Voice", "Design"), "Animatic")     # its step is approved already
+        self.assertEqual(self.stage("Publish", *[n for _, n in __import__("filmcheck.workflow", fromlist=["x"]).STEPS]), "Finishing")
 
 
 class Now(unittest.TestCase):
