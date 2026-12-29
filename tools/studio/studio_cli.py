@@ -495,6 +495,8 @@ def cmd_app(a):
             return 0
         if a.action == "models":
             return host.models(out=out)
+        if a.action == "reset-password":
+            return app_reset_password(a)
         if a.action == "import":
             return host.import_project(a.data, Path(a.source).resolve() if a.source else PROJECT, out=out)
     except host.HostError as e:
@@ -504,18 +506,44 @@ def cmd_app(a):
 
 
 # ---------- admin (online mode, specs/007) ----------
+def ask_password(prompt: str):
+    """STUDIO_ADMIN_PASSWORD, or typed twice; None when the two differ."""
+    password = os.environ.get("STUDIO_ADMIN_PASSWORD")
+    if not password:
+        import getpass
+        password = getpass.getpass(prompt)
+        if getpass.getpass("Nhập lại: ") != password:
+            print("✗ hai lần nhập không khớp", file=sys.stderr)
+            return None
+    return password
+
+
+def app_reset_password(a):
+    """A forgotten password, set from the studio's own computer (specs/090 FR-009). The app may be running."""
+    from studio import accounts, host
+    if os.environ.get("STUDIO_JOB"):
+        print("✗ việc của app không đổi được mật khẩu", file=sys.stderr)
+        return 1
+    data = Path(a.data or host.default_data_dir()).expanduser()
+    if not (data / "studio.db").is_file():
+        print(f"✗ chưa có xưởng nào ở {data}. Mở app trước: sh bin/studio app start", file=sys.stderr)
+        return 1
+    os.environ.update(STUDIO_MODE="online", STUDIO_DATA=str(data))
+    password = ask_password("Mật khẩu mới (≥ 10 ký tự): ")
+    if password is None:
+        return 2
+    out(f"✓ đã đặt mật khẩu mới cho {accounts.reset_password(a.email, password)}. Đăng nhập lại ở mọi trình duyệt.")
+    return 0
+
+
 def cmd_admin(a):
     from studio import accounts, store
     if store.mode() != "online":
         print("✗ chỉ dùng ở chế độ online: đặt STUDIO_MODE=online và STUDIO_DATA=<thư mục dữ liệu>", file=sys.stderr)
         return 1
-    password = os.environ.get("STUDIO_ADMIN_PASSWORD")
-    if not password:
-        import getpass
-        password = getpass.getpass("Mật khẩu quản trị (≥ 10 ký tự): ")
-        if getpass.getpass("Nhập lại: ") != password:
-            print("✗ hai lần nhập không khớp", file=sys.stderr)
-            return 2
+    password = ask_password("Mật khẩu quản trị (≥ 10 ký tự): ")
+    if password is None:
+        return 2
     accounts.signup(a.email, password, True, role="admin", verified=True)
     out(f"✓ đã tạo tài khoản quản trị {a.email.strip().lower()}")
     return 0
@@ -617,6 +645,9 @@ def main(argv=None) -> int:
     s = aps.add_parser("import")
     s.add_argument("--data")
     s.add_argument("--from", dest="source")
+    s = aps.add_parser("reset-password", help="đặt mật khẩu mới khi quên (specs/090)")
+    s.add_argument("email", nargs="?", help="mặc định: chủ xưởng duy nhất")
+    s.add_argument("--data")
     ap.set_defaults(fn=cmd_app)
 
     ad = sub.add_parser("admin", help="tài khoản quản trị (chế độ online)")

@@ -17,9 +17,6 @@ TEMPLATES = {
     "verify": ("Confirm your email for Film Studio",
                "Welcome to Film Studio.\n\nConfirm your email to start making films:\n{url}/#/verify/{token}\n\n"
                "The link works once and expires in 24 hours. If you did not sign up, ignore this mail."),
-    "reset": ("Reset your Film Studio password",
-              "Someone asked to reset the password of this account.\n\nChoose a new password:\n{url}/#/reset/{token}\n\n"
-              "The link works once and expires in 1 hour. If it was not you, ignore this mail."),
     "job_done": ("Your job is ready: {name}", "“{name}” is done.\n\nOpen it: {url}/#/jobs/{job}"),
     "job_failed": ("Your job could not finish: {name}",
                    "“{name}” stopped with an error: {error}\n\n{refund}\n\nDetails: {url}/#/jobs/{job}"),
@@ -79,6 +76,8 @@ def flush() -> int:
                            (MAX_TRIES,)).fetchall()
     sent, mark = 0, f"sending:{secrets.token_hex(6)}"
     for r in rows:
+        if r["template"] not in TEMPLATES:        # a kind of mail that is gone (reset links, specs/090)
+            continue
         with db.tx() as con:
             if con.execute("UPDATE outbox SET sent_at = ? WHERE id = ? AND sent_at IS NULL", (mark, r["id"])).rowcount == 0:
                 continue                      # someone else took it

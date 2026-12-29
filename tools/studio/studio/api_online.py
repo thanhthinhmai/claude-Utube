@@ -37,14 +37,6 @@ class TokenIn(BaseModel):
     token: str = Field(max_length=200)
 
 
-class ResetIn(TokenIn):
-    password: str = Field(max_length=200)
-
-
-class ForgotIn(BaseModel):
-    email: str = Field(max_length=254)
-
-
 class MeIn(BaseModel):
     email_notify: Optional[bool] = None
     password: Optional[str] = Field(default=None, max_length=200)
@@ -122,21 +114,11 @@ def logout(request: Request, response: Response):
     return response
 
 
-@router.post("/auth/forgot", status_code=202)
-def forgot(body: ForgotIn):
-    accounts.forgot(body.email)
-    return {"ok": True}
-
-
-@router.post("/auth/reset")
-def reset(body: ResetIn):
-    accounts.reset(body.token, body.password)
-    return {"ok": True}
-
-
 @router.get("/me")
-def get_me(request: Request):
+def get_me(request: Request, response: Response):
     a = me(request)
+    if not getattr(request.state, "token", None) and request.cookies.get(accounts.COOKIE):
+        _set_cookie(request, response, request.cookies[accounts.COOKIE])     # good for another 30 days, like its session
     from ae import aequeue                     # specs/032: can this studio build After Effects films right now?
     st = aequeue.bridge_status()
     return {**accounts.public(a), "quota": quotas.summary(a),
@@ -183,7 +165,7 @@ def limits() -> dict:
 @router.put("/me")
 def put_me(body: MeIn, request: Request):
     a = me(request)
-    accounts.change(a["id"], body.email_notify, body.password, body.old_password)
+    accounts.change(a["id"], body.email_notify, body.password, body.old_password, keep=request.cookies.get(accounts.COOKIE))
     return {**accounts.public(accounts.get(a["id"])), "quota": quotas.summary(a)}
 
 
@@ -1483,13 +1465,14 @@ def add_user(body: UserIn, request: Request):
 @router.put("/admin/users/{account_id}")
 def change_user(account_id: str, body: UserChange, request: Request):
     a = admin(request)
-    return accounts.update_user(account_id, a["id"], role=body.role, disabled=body.disabled, password=body.password)
+    return accounts.update_user(account_id, a["id"], role=body.role, disabled=body.disabled, password=body.password,
+                                keep=request.cookies.get(accounts.COOKIE))
 
 
 @router.post("/admin/users/{account_id}/signout", status_code=204)
 def signout_user(account_id: str, request: Request):
-    admin(request)
-    accounts.signout_all(account_id)
+    a = admin(request)
+    accounts.signout_all(account_id, keep=request.cookies.get(accounts.COOKIE) if a["id"] == account_id else None)
     return Response(status_code=204)
 
 

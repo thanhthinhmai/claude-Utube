@@ -8,6 +8,14 @@ Mỗi trang của app dùng để làm gì, cách duyệt một việc, ghi chú
 - **Trên máy phát triển**: `sh bin/studio app start`, rồi mở địa chỉ `URL: …` lệnh in ra. `sh bin/studio app status` xem trạng thái, `sh bin/studio app stop` tắt (còn việc đang chạy thì app từ chối, thêm `--force` để tắt hẳn).
 - Dữ liệu của app nằm ở `~/.local/share/claude-utube`, không nằm trong thư mục dự án. Muốn đưa phim, phong cách và kênh của dự án vào app: `sh bin/studio app import`.
 
+## Đăng nhập và mật khẩu
+
+- Quên mật khẩu: nhờ chủ xưởng đặt mật khẩu mới ở **Settings** → **Users** → menu của bạn → **Reset password**. App không gửi link qua email.
+- Chủ xưởng quên mật khẩu: trên máy chạy xưởng, gõ `sh bin/studio app reset-password` rồi nhập mật khẩu mới hai lần. App đang chạy vẫn gõ được. Có nhiều chủ xưởng thì ghi thêm email: `sh bin/studio app reset-password <email>`.
+  App cài từ bộ cài Windows: mở PowerShell, gõ `wsl -d ClaudeUtube --cd /home/studio/claude-Utube -- sh bin/studio app reset-password`.
+- Tự đổi mật khẩu: bấm tên mình → **Your account** → **Password**. Trình duyệt đang dùng vẫn đăng nhập, các trình duyệt khác bị đăng xuất.
+- Nhập sai 5 lần thì phải chờ, tối đa 15 phút; trang đăng nhập ghi còn bao nhiêu phút.
+
 Lần đầu: tạo tài khoản chủ xưởng, rồi vào **AI accounts** đăng nhập tài khoản Claude (gói Pro hoặc Max) của bạn. Mọi việc của xưởng chạy bằng tài khoản này.
 
 ## Các trang

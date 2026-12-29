@@ -90,7 +90,10 @@ class Users(unittest.TestCase):
         self.assertEqual((r.status_code, r.json()["error"]["code"]), (409, "self"))
         r = self.a.put(f"{U}/{self.me}", json={"password": "my own new password"}, headers=W)
         self.assertEqual(r.status_code, 200)                              # resetting one's own password is fine
-        self.a = self.login("boss@x.test", "my own new password")
+        self.assertEqual(self.a.get(U).status_code, 200)                  # and this browser stays (specs/090 FR-005)
+        other = self.login("boss@x.test", "my own new password")
+        self.assertEqual(self.a.post(f"{U}/{self.me}/signout", headers=W).status_code, 204)
+        self.assertEqual((self.a.get(U).status_code, other.get(U).status_code), (200, 401))
         o = self.add("o2@x.test", role="admin").json()
         o2 = self.login("o2@x.test")
         self.assertEqual(o2.put(f"{U}/{self.me}", json={"role": "customer"}, headers=W).status_code, 200)
