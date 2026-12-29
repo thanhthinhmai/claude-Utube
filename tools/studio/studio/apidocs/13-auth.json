@@ -23,7 +23,7 @@
     },
     "POST /api/v1/auth/login": {
       "summary": "Sign in",
-      "description": "Body `{email, password}`. Sets an HTTP-only session cookie, good for 30 days from its last use, and answers `{\"ok\": true}`. A wrong email and a wrong password give the same 401 `bad_login`; 403 `locked` for a locked account; 429 `rate_limited` (with `Retry-After`) and `error.retry_after` in seconds, after 5 failed tries for one email or 10 from one address in 15 minutes. Agents should use an API token rather than this cookie.",
+      "description": "Body `{email, password}`. Sets an HTTP-only session cookie, good for 30 days from its last use, and answers `{\"ok\": true}`. A wrong email and a wrong password give the same 401 `bad_login`; 403 `locked` for a locked account; 429 `rate_limited` (with `Retry-After`) and `error.retry_after` in seconds, after 5 failed tries for one email or from one address in 15 minutes. Agents should use an API token rather than this cookie.",
       "access": "public"
     },
     "POST /api/v1/auth/logout": {

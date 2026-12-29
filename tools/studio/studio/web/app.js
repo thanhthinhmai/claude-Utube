@@ -58,7 +58,7 @@ const ERR = {
   already_decided: "This review was already decided elsewhere.", note_required: "Add a note (at least 3 characters) before requesting changes.",
   value_not_allowed: "That choice is not allowed for this review.", csrf: "Request blocked (missing studio header).",
   bad_host: "Request blocked (wrong host).", not_local: "Request blocked (not from this machine).",
-  auth_required: "Please log in.", locked: "This account is locked. Contact the studio.",
+  auth_required: "Please log in.", locked: "This account is turned off. Ask the studio owner.",
   bad_login: "Wrong email or password.", email_taken: "This email already has an account. Log in instead.",
   weak_password: "Use at least 10 characters, not one character repeated.", terms_required: "Please accept the terms of use.",
   signup_closed: "There is no public sign-up. Ask the studio owner to add you.", token_expired: "This link was already used or has expired.",
@@ -4690,6 +4690,7 @@ function afterLogin() {
   return next.startsWith("#/") && !NOT_NEXT.test(next) ? next : "#/";
 }
 async function pageLogin() {
+  if (ME) { location.hash = afterLogin(); return; }         // signed in already
   const setup = await get("/auth/setup").catch(() => ({ needed: false }));
   if (setup.needed) { location.hash = "#/setup"; return; }
   authPage("Welcome back", "Sign in to continue.", `<form class="form">
@@ -4905,8 +4906,12 @@ const SETTING = [
 const SETTINGS_TABS = [["general", "General"], ["users", "Users"], ["usage", "Usage"], ["worker", "Worker"], ["tokens", "API tokens"], ["lessons", "Shared lessons"]];
 const ROLE = { admin: "Owner", customer: "Member" };
 const usd = (v) => `$${Number(v || 0).toFixed(2)}`;
+/** A member opened a page of the owner's (like neb-creative-tool's). */
+const ownerOnly = () => { $app.innerHTML = `<div class="empty"><h1>Only the owner can open this</h1>
+  <p class="muted">AI accounts and settings are managed by the studio owner. Ask them if something there needs changing.</p>
+  <p><a class="button primary" href="#/">Back to the studio</a></p></div>`; };
 async function pageSettings(tab = "general") {
-  if (ME.role !== "admin") { $app.innerHTML = `<p class="error">This page is for the studio owner.</p>`; return; }
+  if (ME.role !== "admin") return ownerOnly();
   if (!SETTINGS_TABS.some(([k]) => k === tab)) tab = "general";
   const top = `${head("Owner", "Settings", 'How the studio is run. The AI plans themselves are on the <a href="#/admin/claude">AI accounts</a> page.')}
     <div class="tabs" role="tablist">${SETTINGS_TABS.map(([k, label]) =>
@@ -5149,7 +5154,7 @@ async function settingsUsers(top) {
     }
     if (a === "role") {
       const role = li.dataset.role === "admin" ? "customer" : "admin";
-      if (confirm(`Make ${email} ${role === "admin" ? "an owner? Owners see AI accounts and Settings." : "a member?"}`))
+      if (confirm(`Make ${email} ${role === "admin" ? "an owner? Owners see AI accounts and Settings." : "a member?"} They sign in again.`))
         act(() => send("PUT", `/admin/users/${id}`, { role }));
     }
     if (a === "signout") act(() => post(`/admin/users/${id}/signout`), li.dataset.id === me ? "Your other browsers are signed out." : `${email} is signed out everywhere.`);
@@ -5374,7 +5379,7 @@ function readAgo(iso) {
   return min < 1 ? "read just now" : min < 90 ? `read ${min} min ago` : `read ${when(iso)}`;
 }
 async function pageClaude() {
-  if (ME.role !== "admin") { $app.innerHTML = `<p class="error">This page is for the studio admin.</p>`; return; }
+  if (ME.role !== "admin") return ownerOnly();
   const c = await get("/admin/claude");
   const list = c.accounts, login = c.login;
   const live = list.filter((a) => a.state !== "signed_out" && a.state !== "needs_signin" && !a.same_as);
@@ -5678,6 +5683,7 @@ function drawAccount() {
   bar.innerHTML = userMenu("top");
   document.querySelectorAll("[data-logout]").forEach((b) => b.addEventListener("click", async () => {
     try { await post("/auth/logout"); } catch { /* already logged out */ }
+    history.replaceState(null, "", "#/login");     // the next person does not land on this one's page
     location.reload();                 // the sidebar, the menus and live updates start over
   }));
   document.querySelectorAll(".user-menu a").forEach((a) => a.addEventListener("click", () => a.closest("details").removeAttribute("open")));

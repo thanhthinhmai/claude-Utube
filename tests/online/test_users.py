@@ -57,7 +57,8 @@ class Users(unittest.TestCase):
         self.assertEqual(u["sessions"], 1)
         r = self.a.put(f"{U}/{u['id']}", json={"role": "admin"}, headers=W)
         self.assertEqual(r.json()["role"], "admin")
-        self.assertEqual(m.get(U).status_code, 200)                       # an owner now
+        self.assertEqual(m.get(U).status_code, 401)                       # signs in again (specs/090 FR-010)
+        self.assertEqual(self.login("mem@x.test").get(U).status_code, 200)                       # an owner now
 
     def test_password_signout_and_turn_off(self):
         u = self.add("m@x.test").json()

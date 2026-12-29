@@ -327,7 +327,7 @@ def update_user(account_id: str, by: str, role: str = None, disabled: bool = Non
             con.execute("UPDATE accounts SET locked_at = ? WHERE id = ?", (_at() if disabled else None, account_id))
         if password is not None:
             con.execute("UPDATE accounts SET password_hash = ? WHERE id = ?", (_ph.hash(password), account_id))
-        if disabled or password is not None:
+        if disabled or password is not None or (role is not None and role != row["role"]):
             _end_sessions(con, account_id, keep if account_id == by else None)
     if disabled:                             # stop what runs now, as locking did in 007
         for j in jobs.all_jobs(account_id):

@@ -7,7 +7,7 @@ LIMITS = {
     "signup_ip": (5, 3600),
     "setup_ip": (10, 900),
     "login_email": (5, 900),         # failed sign-ins only (specs/090): check, then note or clear
-    "login_ip": (10, 900),           # every Client reaches the Host from one address, so more than per email
+    "login_ip": (5, 900),            # the Client's own address: the desktop gateway passes it on, uvicorn trusts this machine
     "job_account": (20, 3600),
 }
 

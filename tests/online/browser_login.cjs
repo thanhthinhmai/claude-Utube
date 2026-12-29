@@ -27,14 +27,6 @@ const [base, owner, password, member, newPassword] = process.argv.slice(2);
   const signIn = async (email, pass) => {
     await page.fill("#email", email); await page.fill("#password", pass); await page.click("button[type=submit]");
   };
-  for (let i = 0; i < 5; i++) {
-    await signIn("nobody@example.com", "wrong password!");
-    await page.waitForSelector("#msg >> text=Wrong email or password.");
-    await page.evaluate(() => { document.getElementById("msg").textContent = ""; });
-  }
-  await signIn("nobody@example.com", "wrong password!");
-  await page.waitForSelector("#msg >> text=Try again in 1");       // 15 or 16 minutes
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/locked.png` });
   await signIn(owner, password);
   await page.waitForSelector(".users li[data-id]");                       // back on the page asked for
   if (await page.evaluate(() => location.hash) !== "#/settings/users") errors.push("not back on the page asked for");
@@ -50,6 +42,31 @@ const [base, owner, password, member, newPassword] = process.argv.slice(2);
   await page.keyboard.press("Enter");
   await page.waitForSelector("text=New password set for");
   w = Math.max(w, await wide());
+  await page.goto(`${base}/#/login`);                            // FR-011: signed in already
+  await page.waitForFunction(() => location.hash === "#/");
+  await page.goto(`${base}/#/settings/users`);
+  await page.waitForSelector(".users li[data-id]");
+  await page.click("#acct summary.user-btn");
+  await page.click("#acct [data-logout]");                       // FR-012: signing out forgets the page
+  await page.waitForFunction(() => location.hash === "#/login" && !!document.getElementById("password"));
+  await signIn(member, newPassword);
+  await page.waitForSelector("#acct >> text=films left this month");
+  await page.goto(`${base}/#/settings`);                         // FR-013: a member on the owner's page
+  await page.waitForSelector("text=Only the owner can open this");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/member.png` });
+  await page.click("text=Back to the studio");
+  await page.waitForFunction(() => location.hash === "#/");
+  await page.click("#acct summary.user-btn");
+  await page.click("#acct [data-logout]");
+  await page.waitForFunction(() => location.hash === "#/login" && !!document.getElementById("password"));
+  for (let i = 0; i < 5; i++) {
+    await signIn("nobody@example.com", "wrong password!");
+    await page.waitForSelector("#msg >> text=Wrong email or password.");
+    await page.evaluate(() => { document.getElementById("msg").textContent = ""; });
+  }
+  await signIn("nobody@example.com", "wrong password!");
+  await page.waitForSelector("#msg >> text=Try again in 1");       // 15 or 16 minutes
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/locked.png` });
   await browser.close();
   console.log(JSON.stringify({ errors, wide: w }));
 })().catch((e) => { console.error(e); process.exit(1); });

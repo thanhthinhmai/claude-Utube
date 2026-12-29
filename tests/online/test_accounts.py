@@ -154,7 +154,9 @@ class Accounts(unittest.TestCase):
         self.assertEqual([self.code(self.p.client(), "x@example.com") for _ in range(11)], [200] * 11)
         bad = lambda n: [self.code(self.p.client(), "x@example.com", "wrong password!") for _ in range(n)]   # noqa: E731
         self.assertEqual(bad(4), [401] * 4)
-        self.assertEqual(self.code(self.p.client(), "x@example.com"), 200)        # clears the four
+        self.assertEqual(self.code(self.p.client(), "x@example.com"), 200)        # clears the four of the email
+        from studio import ratelimit
+        ratelimit.clear("login_ip")                                               # the address keeps them: next test
         self.assertEqual(bad(5), [401] * 5)
         r = self.post(self.p.client(), "/auth/login", {"email": "X@example.com", "password": PASSWORD})
         self.assertEqual((r.status_code, r.json()["error"]["code"]), (429, "rate_limited"))
@@ -169,7 +171,21 @@ class Accounts(unittest.TestCase):
 
     def test_one_address_is_limited_too(self):
         c = self.p.client()
-        self.assertEqual([self.code(c, f"n{i}@example.com", "wrong password!") for i in range(11)], [401] * 10 + [429])
+        self.assertEqual([self.code(c, f"n{i}@example.com", "wrong password!") for i in range(6)], [401] * 5 + [429])
+
+    def test_each_client_computer_has_its_own_address(self):             # the desktop gateway sends X-Forwarded-For
+        import httpx
+        from helpers import Server
+        from studio.server import create_app
+        web = Server(create_app())
+        try:
+            def code(ip):
+                return httpx.post(f"{web.url}/api/v1/auth/login", json={"email": f"{ip}@example.com", "password": "wrong password!"},
+                                  headers={**W, "X-Forwarded-For": ip}).status_code
+            self.assertEqual([code("10.0.0.5") for _ in range(6)], [401] * 5 + [429])
+            self.assertEqual(code("10.0.0.6"), 401)
+        finally:
+            web.close()
 
     def test_csrf(self):
         c = self.p.client()
