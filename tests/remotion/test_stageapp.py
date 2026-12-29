@@ -9,6 +9,7 @@ import test_stageshots as TS
 from rmfake import F
 
 import engine
+import plates
 import stagefaults as X
 import templates
 from filmcheck import board, design, designsuggest, rmcammeasure, rmcamplan
@@ -32,6 +33,39 @@ class StageAppTest(unittest.TestCase):
         self.assertEqual({"room"}, {r["item"] for r in got["stage"]["sets"] if r["view"]})
         self.assertIn("StageLineup", text)
         self.assertEqual({"cast", "sets"}, {s["group"] for s in design.sheets(self.d)})
+
+    def test_only_the_sheets_of_undrawn_scenes_wait(self):                        # specs/089 US4
+        from test_design import drawer
+        calls, quiet = [], lambda *_: None
+        designsuggest.suggest(self.d, write=True)                    # nothing drawn at all: the cast needs no scene
+        self.assertEqual({}, design.build(self.d, draw=drawer(calls=calls), say=quiet)["skipped"])
+        text = design.tsx(self.d).read_text()
+        i = text.rindex("];")
+        design.tsx(self.d).write_text("import { Stage } from '../../engine/stage';\nimport * as P from './plates';\nimport { Two } from './more';\n" + text[:i] +
+                                      "  { id: 'D90', group: 'sets', name: 'Room', item: 'room', C: () => <Stage view={P.stage_S4} t={0} /> },\n"
+                                      "  { id: 'D91', group: 'sets', name: 'Room', item: 'room', C: () => <Two /> },\n" + text[i:])
+        (self.d / "episode" / "more.tsx").write_text("import React from 'react';\nimport { Stage } from '../../engine/stage';\nimport * as P from './plates';\n"
+                                                     "const One = () => <Stage view={P.stage_S9a} t={0} />;\nexport const Two = () => <One />;\n")
+        self.make("S4", draft=True)
+        r = design.build(self.d, draw=drawer(calls=calls), say=quiet)
+        self.assertEqual({"D91": ["stage_S9a"]}, r["skipped"], "through a helper too")
+        self.assertEqual({"cast": [], "sets": ["D91"]}, {i["id"]: i["undrawn"] for i in design.items(self.d) if i["id"] in ("cast", "sets")})
+        with self.assertRaisesRegex(design.DesignError, "D91"):
+            design.send(self.d)
+        self.assertEqual(["cast"], list(design.send(self.d, ["cast"])))
+        self.assertIn("D90", r["built"])
+        self.assertNotIn("D91", calls[-1])
+        ids = [x["id"] for x in design.sheets(self.d)]
+        jobs = lambda *w: [{"kind": "still", "frame": ids.index(x), "out": "x.png"} for x in w]  # noqa: E731
+        plates.check(self.doc(), jobs("D1", "D90"), "XDesign")
+        with self.assertRaisesRegex(F.RmError, "S9a is not drawn yet"):
+            plates.check(self.doc(), jobs("D91"), "XDesign")
+        p = self.d / "episode" / "stage" / "S4.tsx"
+        p.write_text(p.read_text() + "\n")
+        self.assertEqual({"D90", "D91"}, set(plates.undrawn(self.doc())), "an old scene is not shown either")
+        (self.d / "episode" / "plates.ts").unlink()
+        plates.check(self.doc(), jobs("D1"), "XDesign")
+        self.assertTrue((self.d / "episode" / "plates.ts").is_file(), "the shots import it")
 
     def test_sheets_follow_the_cast_and_the_kit(self):
         self.make("S4", draft=True)

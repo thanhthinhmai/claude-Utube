@@ -97,6 +97,15 @@ class CameraPoint(ts.Base):
         self.assertNotIn("camera", r.stderr)
         self.assertNotEqual(r.returncode, 1, r.stderr)              # past the gates: no lines.json → 2
 
+    def test_voice_make_of_a_full_remotion_workflow_does_not_wait_for_camera_or_board(self):
+        d = self.root / "films" / "rm"                             # specs/076: Script → Voice → Design → … → Camera → Board
+        (d / "episode").mkdir(parents=True)
+        (d / "film.json").write_text(json.dumps({"engine": "remotion", "slug": "rm", "workflow": "full", "workflow_v": 2, "board": True}))
+        r = self.cli("voice-make", "rm")
+        self.assertNotIn("camera", r.stderr.lower())
+        self.assertNotIn("board", r.stderr.lower())
+        self.assertEqual(r.returncode, 2, r.stderr)                 # past the gates: no lines.json
+
 
 if __name__ == "__main__":
     unittest.main()

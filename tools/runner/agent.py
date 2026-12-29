@@ -291,9 +291,15 @@ style gives the mood, the colours and the pace; the people and the sets are this
   drawing). A cut that changes the hour or an object on purpose goes into episode/stage/ledger.json with the reason. Never
   ask to be let off a fault: change the scene.
 - Pictures are drawn by Blender on the customer's computer, through the studio; you never start Blender yourself.
-  Before Design, Animatic, Camera and Board: `sh {st}/bin/studio job run {job} --step <Step> -- sh {st}/bin/studio remotion
+  First `sh {st}/bin/studio remotion stage {film} --probe`: it looks at every set and stops at sky above the walls, a dark or a
+  washed out set; mend the set script. A room's LIGHT kind is POINT or AREA (SUN means outdoors).
+  Design does not wait for the scenes: the cast sheets need none, a set sheet needs one drafted scene of that place, so draft one
+  scene per place (`remotion stage {film} S1,S7 --draft`), not the whole film. `design send {film} --group cast` sends the cast alone.
+  Before Animatic, Camera and Board: `sh {st}/bin/studio job run {job} --step <Step> -- sh {st}/bin/studio remotion
   stage {film} --draft` (a few frames per scene). Before the Video of a part: the same without --draft for the scenes of
-  that part, `remotion stage {film} S1,S2,S3` (every frame, about a second each).
+  that part, `remotion stage {film} S1,S2,S3` (every frame, about half a second each).
+  The first part (60 to 90 seconds) goes first, up to its Video: until that video is approved, `stage` refuses to draw the other
+  scenes in full. Send it for review and end your turn.
 - A command of yours may be cut off after some minutes: give a few scenes per command (about 400 pictures), and run the
   same command again when it was cut off. It goes on from the pictures already drawn. It may wait for the graphics card
   while another film is drawn: that is normal, never work around it.

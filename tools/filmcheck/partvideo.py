@@ -5,7 +5,8 @@ out/parts/<part>.mp4 with its voice; the previous copy stays as <part>.prev.mp4.
 notes at a second, and approves it. When every part video is approved and none is older than the code, the master is
 joined from the parts (`remotion master <film> --from-parts`).
 
-  out/parts/parts.json   {parts: {<part>: {video, prev, from, to, frames, sigs: {S#: sig}, renderer, rendered_at}}}
+  out/parts/parts.json   {parts: {<part>: {video, prev, from, to, frames, sigs: {S#: sig}, renderer, rendered_at, draw}}}
+                         draw (specs/089, films of stage scenes): {frames, seconds, per_frame, left_frames, left_s}
   out/parts/notes.json   pins.Book keyed by part: {t, shot, x, y, text, images}
   out/parts/.approved/<part>.json   grey copies of one frame per shot (picapprove)
 Approval: checks.json → reviews.approved["video@<part>"]."""
@@ -270,7 +271,25 @@ def approve_clean(d: Path, source: str = "chat", by: str = "local") -> tuple:
     return done, why
 
 
+def drawing(d: Path) -> dict:
+    """What Blender's scenes took so far and what is left (stageshots.left); None for a film without them."""
+    F, _ = board._rm()
+    import stageshots
+    try:
+        doc = F.load(Path(d))
+        return stageshots.left(doc) if stageshots.uses(doc) else None
+    except (F.RmError, OSError, ValueError, KeyError):       # an estimate never stops a review
+        return None
+
+
+def drawing_line(x: dict) -> str:
+    return (f"{x['frames']} pictures drawn at {x['per_frame']:.2f} s each; left: {x['left_frames']} pictures, "
+            + (f"about {x['left_s'] / 3600:.1f} h" if x["left_s"] >= 3600 else f"about {max(1, round(x['left_s'] / 60))} min") if x["left_frames"]
+            else f"{x['frames']} pictures drawn at {x['per_frame']:.2f} s each; every scene is drawn")
+
+
 def send(d: Path, pid: str) -> dict:
+    draw = drawing(d)
     with shotnotes.locked(pdir(d) / "parts.json"):
         b = load(d)
         row = b["parts"].get(pid)
@@ -278,6 +297,9 @@ def send(d: Path, pid: str) -> dict:
             raise PartError(f"part {pid} has no video yet")
         row["round"] = int(row.get("round") or 0) + 1
         row["sent_at"], row["sent_fp"] = now(), fingerprint(d, pid)
+        row.pop("draw", None)
+        if draw:
+            row["draw"] = draw
         save(d, b)
     return row
 
@@ -417,7 +439,7 @@ def summary(d: Path, pending: bool = False) -> dict:
                     "board_state": boardparts.state(d, pid, pp), "state": state(d, pid, b, sigs, pp, pending),
                     "video": row.get("video") if (d / (row.get("video") or "-")).is_file() else None,
                     "prev": row.get("prev") if (d / (row.get("prev") or "-")).is_file() else None,
-                    "rendered_at": row.get("rendered_at"), "fingerprint": fingerprint(d, pid),
+                    "rendered_at": row.get("rendered_at"), "drawing": drawing_line(row["draw"]) if row.get("draw") else None, "fingerprint": fingerprint(d, pid),
                     "stale_shots": stale_shots(d, pid, row, sigs, pp) if row else [],
                     "open_notes": len(opn.get(pid, [])), "approved_at": (ap.get(KEY.format(pid)) or {}).get("at")})
     return {"parts": out, "state": overall(d, pending)}

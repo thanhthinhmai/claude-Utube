@@ -260,6 +260,10 @@ class InAJob(Api):
         self.assertEqual((12, 12), (len(a), len(b)))
         self.assertEqual([], self.make())
         self.assertFalse(list((self.box / "work").rglob("*.png")), "the core's copy is gone")
+        self.assertEqual(32, self.last()["samples"])
+        t = self.S.timings(self.F.load(self.film))[-1]             # specs/089: what it took, also from the app's core
+        self.assertEqual(24, t["frames"])
+        self.assertGreater(min(t["cards_s"], t["blender_s"]), 0)
         self.assertFalse(list((self.film / "out").rglob("*.svg")))
         n = len(self.draws.every())
         p = self.film / "episode" / "stage" / "S4.tsx"

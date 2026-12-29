@@ -40,7 +40,8 @@ def declared(d: Path) -> bool:
 
 def _span(order: list, text: str, pid: str) -> list:
     a, _, b = str(text).replace(" ", "").upper().partition("-")
-    b = b or a
+    named = {s.upper(): s for s in order}                      # shots such as S9a too
+    a, b = named.get(a, a), named.get(b or a, b or a)
     if a not in order or b not in order:
         raise board.BoardError(f"board.parts {pid}: no shot {a if a not in order else b} in the timeline", code="parts")
     i, j = order.index(a), order.index(b)

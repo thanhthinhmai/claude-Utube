@@ -241,12 +241,18 @@ Mỗi lúc chỉ một phim dùng card đồ hoạ. Phim khác chờ tới lư�
 ```
 sh bin/studio remotion stage <phim> --check       # chỉ tính và soi lỗi, vài giây
 sh bin/studio remotion stage <phim> --draft       # vài khung mỗi cảnh, để xem trước
-sh bin/studio remotion stage <phim>               # đủ khung, khoảng 0,9 giây mỗi khung, phim 8 phút khoảng 4 giờ
+sh bin/studio remotion stage <phim> --probe       # chỉ soi bối cảnh, khoảng 10–15 giây mỗi nơi
+sh bin/studio remotion stage <phim>               # đủ khung, khoảng 0,5 giây mỗi khung, phim 8 phút khoảng 2 giờ
 sh bin/studio remotion stage <phim> S12           # một cảnh vừa sửa
 sh bin/studio remotion stage <phim> --status      # cảnh nào mới, cũ, thiếu
 ```
 
 - Lệnh soi báo tay rời đồ, đồ lơ lửng, người nhảy dáng, mặt bị cắt, và sai lệch giữa hai cảnh liền nhau. Mỗi lỗi kèm cách sửa.
+- Trước khi vẽ, xưởng tự soi từng bối cảnh qua góc máy của chính các cảnh: trời lộ trên đầu tường, quá tối, cháy sáng thì dừng và nêu nơi, cảnh, cách sửa; mảng tường trống lớn thì nhắc. Ảnh soi ở `out/stage/probe/`. Cố ý để tối thì chủ xưởng miễn: `sh bin/studio qc except <phim> <nơi> set_dark --reason "…"`.
+- **Duyệt phần đầu trước**: phim quy trình đầy đủ dài hơn 90 giây, có từ hai phần, chỉ được vẽ đủ khung phần đầu (60–90 giây). Duyệt Video phần đó xong thì phần còn lại mới được vẽ; sửa phần đầu sau khi duyệt thì phải duyệt lại trước khi vẽ thêm. Lúc gửi duyệt, khung Video ghi tốc độ vẽ thật và số giờ còn lại. Bản nháp không phải chờ.
+- **Design không chờ vẽ cảnh**: bảng nhân vật và đồ vật vẽ được ngay sau Voice. Bảng bối cảnh chỉ cần một cảnh nháp của nơi đó; bảng nào thiếu thì chỉ bảng đó bị để lại.
+- Phim mới chạy 25 khung mỗi giây, 16 mẫu ánh sáng (`film.json → "samples": 16`). Phim cũ không có dòng này giữ 32 mẫu và giữ nguyên ảnh đã vẽ. Thời gian từng lượt vẽ ghi ở `out/stage/timing.json`.
+- Trên app, một lượt chạy của Claude được 60 phút cộng 10 phút cho mỗi phút phim, tối đa 8 giờ; giờ chờ Blender không tính. Hết giờ thì ảnh đã vẽ vẫn còn, bấm Resume là làm tiếp.
 - Đủ khung rồi thì `remotion render <phim>` như phim khác. Sửa một cảnh: `remotion stage <phim> S12`, rồi `remotion fix <phim> S12`.
 - Phim đang làm trên app mà muốn dựng từ chat: `film pull`, dựng, rồi `film push <phim> --code`.
 - Chưa dùng chung được với máy quay 3D `withCam`, chưa lưu thành template được.

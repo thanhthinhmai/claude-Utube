@@ -105,6 +105,51 @@ def reach(doc: dict, views: dict = None) -> dict:
     return out
 
 
+def sheet_views(doc: dict) -> list:
+    """[(sheet id, names of the views it reaches)] of design.tsx in order, drawn or not (specs/089 US4: a sheet needs only its own)."""
+    from filmcheck import design
+    ep, deps, own = doc["dir"] / "episode", {}, {}
+    if not (ep / F.DESIGN_FILE).is_file():
+        return []
+    for f in F.code_files(doc):
+        if f.name in (*F.CORE_CODE, F.PLATES_FILE) and f.name != "parts.tsx":
+            continue
+        src = f.read_text(encoding="utf-8")
+        spaces = _IMPORT.findall(F._COMMENTS.sub("", src))
+        named = lambda text: {n for ns in spaces for n in re.findall(rf"(?<![\w$.]){re.escape(ns)}\.([A-Za-z_$][\w$]*)", F._COMMENTS.sub("", text))}  # noqa: B023,E731
+        if f.name == F.DESIGN_FILE:
+            sheets_ = [(sid, text, named(text)) for sid, text in design._entries(src)]
+        for name, text in F._split_top(src)[0]:
+            if name != "DESIGN":
+                deps[name] = deps.get(name, "") + text
+                own[name] = own.get(name, set()) | named(text)
+    out = []
+    for sid, text, got in sheets_:
+        todo, seen = list(design._uses(F, text, deps)), set()
+        while todo:
+            n = todo.pop()
+            if n not in seen:
+                seen.add(n)
+                got |= own[n]
+                todo += design._uses(F, deps[n], deps)
+        out.append((sid, got))
+    return out
+
+
+def undrawn(doc: dict) -> dict:
+    """{sheet: names of its views without pictures of the code as it is now}; only the sheets that lack some."""
+    if not uses(doc):
+        return {}
+    import stageshots
+    views, out = read(doc), {}
+    for sid, names in sheet_views(doc):
+        miss = [n for n in sorted(names) if n not in views or stage_shot(n) and
+                (stage_shot(n) not in stageshots.files(doc) or stageshots.stale(doc, stage_shot(n)))]
+        if miss:
+            out[sid] = miss
+    return out
+
+
 def unknown(doc: dict, views: dict) -> list:
     """[(shot or file, name)]: P.<name> written in the code with no such view."""
     _, blocks = _blocks(doc)
@@ -202,8 +247,6 @@ def bad_view(doc: dict, v: dict):
 
 def _shots_of(doc: dict, jobs: list, comp: str = None):
     """The shots the picture jobs draw; None = cannot tell (all)."""
-    if comp and comp.endswith("Design"):
-        return ["design"]
     ids = [s["id"] for s in doc["timeline"].get("shots") or []]
     out = set()
     for j in jobs:
@@ -223,8 +266,11 @@ def check(doc: dict, jobs: list, comp: str = None) -> None:
         return
     if F.uses_cam(doc):
         raise F.RmError("bad", "this film uses the kit's 3D camera (withCam): Blender backgrounds are not supported with it yet (specs/085)")
+    design = [sheet_views(doc)[int(j["frame"])] for j in jobs] if comp and comp.endswith("Design") else None
+    if design is not None and not path(doc).is_file():
+        write(doc, {})                                   # the shots import it, and are bundled with the sheets
     views = read(doc)
-    miss = unknown(doc, views)
+    miss = unknown(doc, views) if design is None else [(s, n) for s, ns in design for n in sorted(ns - set(views))]
     drawn = [stage_shot(n) for _, n in miss if stage_shot(n)]
     if drawn:
         raise F.RmError("check", f"the stage scene of {', '.join(drawn[:6])} is not drawn yet; draw it: "
@@ -236,8 +282,8 @@ def check(doc: dict, jobs: list, comp: str = None) -> None:
         raise F.RmError("check", f"index.tsx or parts.tsx uses the background {', '.join(sorted(got['shared']))}: a new picture would not "
                                  "mark any shot as changed. Use it in the shot itself, or in a helper file the shot imports")
     by = {}
-    for s in _shots_of(doc, jobs, comp):
-        for n in got.get(s, ()):
+    for s, ns in design if design is not None else [(s, got.get(s, ())) for s in _shots_of(doc, jobs, comp)]:
+        for n in ns:
             by.setdefault(n, []).append(s)
     for n in sorted(by):
         if stage_shot(n):

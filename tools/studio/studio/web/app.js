@@ -2192,6 +2192,7 @@ async function doneVideo(body, _s) {
   body.innerHTML = `${rendererLine(RAIL.data.renderer)}<div class="board-groups row" role="tablist" aria-label="Parts">${vb.parts.map((/** @type {any} */ x) => `<button class="chipbtn${x.id === p.id ? " on" : ""}" data-vpart="${esc(x.id)}" role="tab" aria-selected="${x.id === p.id}" title="${esc(x.title || "")} ${esc(x.state)}">
       ${esc(x.id)} <span class="muted small">${x.seconds} s</span> ${x.state === "approved" ? "✓" : x.state === "stale" || x.state === "must_run_again" ? "↻" : x.video ? "" : "∅"}${x.open_notes ? ' <span class="dot-note"></span>' : ""}</button>`).join("")}</div>
     <div class="row spread"><span><b>${esc(p.id)}</b> ${esc(p.title || "")} <span class="muted small">${esc(p.shots)} · ${p.seconds} s · Board ${esc(p.board_state)}</span> ${wfChip(p.state)}
+      ${p.drawing ? `<span class="muted small">${esc(p.drawing)}</span>` : ""}
       ${(p.stale_shots || []).length ? `<span class="warnt small">changed since the video: ${esc(p.stale_shots.join(", "))}</span>` : ""}</span>
       <span class="row">${p.prev ? `<label class="small"><input type="checkbox" id="video-prev" ${prev ? "checked" : ""}> Watch the previous version</label>` : ""}
       ${can && p.video && p.state !== "approved" ? `<button class="btn" id="video-approve" data-part="${esc(p.id)}" data-base="${esc(p.fingerprint)}" ${p.open_notes ? 'disabled title="Open notes: send them to Claude first"' : ""}>Approve ${esc(p.id)}</button>` : ""}</span></div>

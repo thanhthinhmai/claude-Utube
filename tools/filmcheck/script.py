@@ -73,8 +73,8 @@ def read_script(path: Path) -> dict:
     if len(head["title"]) > 100:
         raise ScriptError("SCRIPT.md: the title is longer than 100 characters")
     t = re.fullmatch(r"(\d+)s", head["target"])
-    if not t or not 5 <= int(t.group(1)) <= 900:
-        raise ScriptError("SCRIPT.md: 'Target:' must be whole seconds from 5 to 900, like 45s")
+    if not t or not 5 <= int(t.group(1)) <= 1800:
+        raise ScriptError("SCRIPT.md: 'Target:' must be whole seconds from 5 to 1800, like 45s")
     lang = head["language"].lower().split("-")[0]
     if not re.fullmatch(r"[a-z]{2,3}", lang):
         raise ScriptError("SCRIPT.md: 'Language:' must be a language code such as en, vi or zh")

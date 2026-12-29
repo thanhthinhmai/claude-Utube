@@ -648,6 +648,9 @@ def cmd_stage(a) -> int:
     try:
         if a.status:
             stageshots.status(doc, a.shots, say)
+        elif a.probe:
+            import setprobe
+            return 1 if setprobe.blocking(stageshots.probe(doc, a.shots, say)) else 0
         elif a.check:
             r = stageshots.check(doc, a.shots, say)
             return 1 if any(i["severity"] == "block" and not i.get("excepted") for i in r["issues"]) else 0
@@ -1066,6 +1069,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("stage", help="specs/086: flat figures in a 3D set (episode/stage/S12.tsx → one picture per frame)")
     p.add_argument("film"); p.add_argument("shots", nargs="*", metavar="S1,S2"); g = p.add_mutually_exclusive_group()
     g.add_argument("--check", action="store_true", help="solve and check, draw nothing"); g.add_argument("--status", action="store_true")
+    g.add_argument("--probe", action="store_true", help="specs/089: only look at the sets: sky over the walls, too dark, burnt, bare")
     g.add_argument("--draft", action="store_true", help="only the frames the Animatic and the Board show, small"); p.add_argument("--force", action="store_true")
     p = sub.add_parser("uses"); p.add_argument("film"); p.add_argument("names", nargs="+")
     p = sub.add_parser("part", help="specs/076: the video of one part (its Board approved)"); p.add_argument("film")

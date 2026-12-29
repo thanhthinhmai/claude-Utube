@@ -215,8 +215,18 @@ def default_draw(d: Path, jobs: list) -> str:
     return "software" if br["renderer"] == "software" else "gpu"
 
 
+def _undrawn(d: Path) -> dict:
+    F = _rm()
+    import plates
+    try:
+        return plates.undrawn(_doc(d))
+    except F.RmError as e:
+        raise DesignError(e.message) from None
+
+
 def build(d: Path, want=None, group: str = None, say=print, draw=None, force: bool = False) -> dict:
-    """Draw the named sheets (default: every changed one). {"built": [...], "unchanged": [...], "seconds"}."""
+    """Draw the named sheets (default: every changed one). {"built": [...], "unchanged": [...], "skipped": {sheet: views
+    of Blender it shows that are not drawn yet}, "seconds"}."""
     d = Path(d)
     t0 = time.time()
     sh = sheets(d)
@@ -234,6 +244,8 @@ def build(d: Path, want=None, group: str = None, say=print, draw=None, force: bo
         pool = [s["id"] for s in sh if not group or s["group"] == group]
         todo = pool if force else [x for x in stale(d, shas, b) if x in pool]
     same = [x for x in order if x not in todo and (not group or next(s for s in sh if s["id"] == x)["group"] == group)]
+    skipped = {s: n for s, n in _undrawn(d).items() if s in todo} if todo else {}     # specs/089: only these wait for Blender
+    todo = [s for s in todo if s not in skipped]
     if todo:
         out = ddir(d)
         (out / "small").mkdir(parents=True, exist_ok=True)
@@ -259,7 +271,7 @@ def build(d: Path, want=None, group: str = None, say=print, draw=None, force: bo
     for gone in [x for x in b["sheets"] if x not in order]:
         b["sheets"].pop(gone)
     save(d, b)
-    return {"built": todo, "unchanged": same, "seconds": round(time.time() - t0, 1)}
+    return {"built": todo, "unchanged": same, "skipped": skipped, "seconds": round(time.time() - t0, 1)}
 
 
 # ---------- groups, approvals ----------
@@ -357,7 +369,7 @@ def group_state(d: Path, group: str, shas: dict = None, sh: list = None, b: dict
 
 
 def items(d: Path, pending: bool = False) -> list:
-    """[{id: group, label, state, approved_at, sheets, new, changed}] for the workflow step."""
+    """[{id: group, label, state, approved_at, sheets, undrawn, new, changed}] for the workflow step."""
     d = Path(d)
     if not exists(d):
         return [{"id": g, "label": LABEL[g], "state": "not_reached", "approved_at": None} for g in GROUPS]
@@ -367,7 +379,9 @@ def items(d: Path, pending: bool = False) -> list:
         gs = group_state(d, g, shas, sh, b, pending)
         if gs["state"] == "empty":
             continue
-        out.append({"id": g, "label": LABEL[g], **gs, "sheets": group_ids(d, g, sh)})
+        ids = group_ids(d, g, sh)
+        out.append({"id": g, "label": LABEL[g], **gs, "sheets": ids,
+                    "undrawn": [s for s in ids if not (b["sheets"].get(s) or {}).get("png")]})
     return out
 
 

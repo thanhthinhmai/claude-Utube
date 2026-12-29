@@ -67,22 +67,30 @@ def cmd_design(a) -> int:
             r = design.build(d, _list(a.sheets), a.sheet_group, force=a.force)
             for s in r["unchanged"]:
                 print(f"= {s} unchanged")
+            for s, names in r["skipped"].items():
+                shots = [n[6:] for n in names if n.startswith("stage_")]
+                print(f"✗ {s} left out, not drawn in Blender yet: {', '.join(names)}. Draw it, then build {s} again: "
+                      + (f"sh bin/studio remotion stage {d.name} {','.join(shots)} --draft" if shots else f"sh bin/studio remotion plates {d.name}"))
             print(f"✓ Design: {len(r['built'])} sheet(s) drawn in {r['seconds']} s → design/")
             for it in design.items(d):
+                if it.get("undrawn"):
+                    print(f"  … {it['label']}: {len(it['undrawn'])} of {len(it['sheets'])} not drawn yet, cannot be sent: {', '.join(it['undrawn'])}")
+                    continue
                 extra = (f" · new: {', '.join(it['new'])}" if it.get("new") else "") + \
                         (f" · changed: {', '.join(it['changed'])}" if it.get("changed") else "")
                 print(f"  {MARK.get(it['state'], '?')} {it['label']}: {it['state']}{extra}")
-            return 0
+            return 1 if r["skipped"] else 0
         if a.cmd == "status":
             if a.json:
                 print(json.dumps(design.summary(d), ensure_ascii=False))
                 return 0
             s = design.summary(d)
             print(f"Design {d.name}: {s['state']}")
+            undrawn = {x for it in design.items(d) for x in it.get("undrawn") or []}
             for g, it in s["groups"].items():
                 print(f"{MARK.get(it['state'], '?')} {it['label']:<6} {it['state']:<11} {len(it['sheets'])} sheets · round {it['round']}")
                 for sh in it["sheets"]:
-                    flag = " (new)" if sh["new"] else " (changed)" if sh["changed"] else ""
+                    flag = " (not drawn)" if sh["id"] in undrawn else " (new)" if sh["new"] else " (changed)" if sh["changed"] else ""
                     print(f"    {sh['id']:<4} {sh['name']}{flag}" + (f" · {sh['uses']} shots" if sh["uses"] else "")
                           + (f" · {sh['open_notes']} note(s)" if sh["open_notes"] else ""))
             return 0
@@ -135,7 +143,7 @@ def cmd_video(a) -> int:
             return 0
         if a.cmd == "send":
             r = partvideo.send(d, a.part)
-            print(f"✓ part {a.part} sent (round {r['round']})")
+            print(f"✓ part {a.part} sent (round {r['round']})" + (f" · {partvideo.drawing_line(r['draw'])}" if r.get("draw") else ""))
             return 0
         if a.cmd == "note":
             if a.ncmd == "list":

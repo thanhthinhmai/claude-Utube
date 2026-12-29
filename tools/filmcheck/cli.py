@@ -1010,7 +1010,7 @@ def cmd_qc_except(a) -> int:
         ar = angles.recompute(d)
         if ar:
             t = {**t, "angles": ar}
-    keys = [k for k in ("plan", "shots", "depth", "camera", "angles") if t.get(k)]
+    keys = [k for k in ("voice", "plan", "shots", "depth", "camera", "angles") if t.get(k)]
     lines += [f"  {k}: {'pass' if t[k]['pass'] else 'fail'}" for k in keys]
     out(a, {"exceptions": tiers.load_exceptions(d), "tiers": {k: t[k] for k in keys}}, lines)
     return 0
@@ -1150,8 +1150,9 @@ def cmd_voice_make(a) -> int:
         print(f"! voice make: script review skipped — {a.skip_review.strip()}")
     why = points.gate(d, "script")
     why = why or points.gate(d, "cast")             # specs/034: an AE film's characters are approved first
-    why = why or points.gate(d, "camera")           # specs/039: then each shot's camera
-    why = why or points.gate(d, "board")            # specs/045 FR-006: then the Board of key frames
+    if not points.is_workflow(d):                   # specs/076: the full Remotion workflow makes the voice before these
+        why = why or points.gate(d, "camera")       # specs/039: then each shot's camera
+        why = why or points.gate(d, "board")        # specs/045 FR-006: then the Board of key frames
     for w in why:
         print(f"✗ voice make: {w}", file=sys.stderr)
     if why:
@@ -1640,7 +1641,7 @@ def cmd_qc_voice(a) -> int:
         print(f"✗ {e}", file=sys.stderr)
         return 2
     lines = tier_lines(r, d.name)
-    n = len(r["issues"])
+    n = sum(1 for i in r["issues"] if not i.get("excepted"))
     lines.append(f"{'✓' if r['pass'] else '✗'} voice: {r['measures']['lines']} lines · "
                  + ("all pass" if r["pass"] else f"{n} problem(s)") + f" · {r['seconds']:.1f} s")
     out(a, r, lines)

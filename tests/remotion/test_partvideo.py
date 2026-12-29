@@ -65,6 +65,22 @@ def approve_board(d: Path, pid: str) -> None:
     assert code == 0, why
 
 
+class Drawing(unittest.TestCase):
+    def test_sent_with_what_drawing_took(self):                                    # specs/089 US3
+        x = {"frames": 1500, "seconds": 750, "per_frame": .5, "left_frames": 15000, "left_s": 7500}
+        with tempfile.TemporaryDirectory() as t:
+            d = wf(Path(t))
+            approve_board(d, "P1")
+            partvideo.render(d, "P1", draw=fake_draw(d, "P1"), say=quiet)
+            self.assertNotIn("draw", partvideo.send(d, "P1"), "a film without stage scenes")
+            with mock.patch.object(partvideo, "drawing", return_value=x):
+                self.assertEqual(x, partvideo.send(d, "P1")["draw"])
+            line = partvideo.summary(d)["parts"][0]["drawing"]
+            self.assertEqual("1500 pictures drawn at 0.50 s each; left: 15000 pictures, about 2.1 h", line)
+        self.assertIn("about 2 min", partvideo.drawing_line({**x, "left_frames": 240, "left_s": 120}))
+        self.assertIn("every scene is drawn", partvideo.drawing_line({**x, "left_frames": 0, "left_s": 0}))
+
+
 class Propose(unittest.TestCase):
     def test_chapters_and_runs(self):
         with tempfile.TemporaryDirectory() as t:

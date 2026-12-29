@@ -141,6 +141,7 @@ def run_remotion(d: Path) -> dict:
                 m["pauses"].append({"line": lid, "at": round(float(a["e"]), 2), "length": round(gap, 2)})
                 issues.append(_issue("pause_in_line", lid, float(a["e"]), round(gap, 2), PAUSE,
                                      fix="split the line in episode.json or make its voice again (long pauses belong between beats)"))
+    tiers.apply_exceptions(issues, tiers.load_exceptions(d))
     res = tiers.result("voice", issues, m, skipped, time.time() - t0, tiers.fingerprint(d, "voice"))
     tiers.save_tier(d, "voice", res)
     return res
@@ -208,6 +209,7 @@ def run(film_dir: Path, lib=None, lang="en") -> dict:
     if why and "do not say" in why:
         issues.append(_issue("script_mismatch", "lines", 0.0, why, "the words of SCRIPT.md",
                              fix="rebuild lines.json from SCRIPT.md, then: sh bin/studio voice make <film> --changed"))
+    tiers.apply_exceptions(issues, tiers.load_exceptions(d))
     res = tiers.result("voice", issues, m, skipped, time.time() - t0, tiers.fingerprint(d, "voice"))
     tiers.save_tier(d, "voice", res)
     return res

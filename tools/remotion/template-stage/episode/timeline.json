@@ -1,23 +1,23 @@
 {
  "slug": "starter",
  "title": "STARTER",
- "fps": 30,
- "total": 162,
+ "fps": 25,
+ "total": 135,
  "segments": [
   {
    "shot": "S1",
    "a": 0,
-   "b": 96,
+   "b": 80,
    "t0": 0,
-   "t1": 96,
+   "t1": 80,
    "line": ""
   },
   {
    "shot": "S2",
-   "a": 96,
-   "b": 162,
+   "a": 80,
+   "b": 135,
    "t0": 0,
-   "t1": 66,
+   "t1": 55,
    "line": ""
   }
  ],
@@ -25,16 +25,16 @@
   {
    "id": "S1",
    "size": "wide",
-   "key": 48,
-   "len": 96,
+   "key": 40,
+   "len": 80,
    "first": 0
   },
   {
    "id": "S2",
    "size": "med",
-   "key": 33,
-   "len": 66,
-   "first": 96
+   "key": 28,
+   "len": 55,
+   "first": 80
   }
  ],
  "fx": [],
