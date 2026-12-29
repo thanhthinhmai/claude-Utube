@@ -4,6 +4,35 @@ Máy chủ này cấp license key cho app desktop claude-Utube. Nó cũng chuy�
 
 > License chỉ chặn người dùng bình thường: người sửa được mã của app vẫn vượt qua được.
 
+## Cách nhanh: chạy chung VPS với một dự án khác đã có Caddy (specs/091)
+
+Dùng khi VPS đã có một Caddy chạy bằng Docker giữ cổng 80/443, ví dụ VPS license của creative tool. Các mục 1–3 bên dưới là cho một VPS riêng, không chạy chúng ở đây (hai Caddy sẽ giành cổng).
+
+1. **Tên miền**: thêm bản ghi A của tên miền phụ (ví dụ `license`) trỏ về IP của VPS.
+2. **Chép và chạy**, từ thư mục repo trên máy của bạn (không cần clone repo trên VPS):
+
+   ```bash
+   tar cz --exclude=__pycache__ --exclude=.env --exclude=data deploy/license tools/license | ssh USER@IP 'mkdir -p ~/claude-utube-license && tar xz -C ~/claude-utube-license'
+   ssh -t USER@IP 'sh ~/claude-utube-license/deploy/license/install-shared.sh license.example.com owner/repo'
+   ```
+
+   Script chạy thêm một container `cu-license` (không mở cổng nào), tạo khoá ký một lần, và thêm một khối có đánh dấu vào Caddyfile đang chạy. Caddy từ chối tệp mới, hoặc trang của dự án kia trả lời khác trước, thì script trả lại Caddyfile cũ. Cuối cùng nó in **khoá công khai**. Chạy lại lúc nào cũng được, khoá ký được giữ nguyên.
+3. **Mật khẩu quản trị** (tự gõ, ít nhất 12 ký tự), rồi mở `https://license.example.com/admin`:
+
+   ```bash
+   ssh -t USER@IP 'sudo docker exec -it claude-utube-license-cu-license-1 python cli.py admin-password'
+   ```
+4. **Khoá riêng vào secret của GitHub**, không hiện ra màn hình:
+
+   ```bash
+   ssh USER@IP 'sed -n s/^LICENSE_SIGNING_KEY=//p ~/claude-utube-license/deploy/license/.env' | gh secret set LICENSE_SIGNING_KEY
+   ```
+
+   Rồi sao lưu `~/claude-utube-license/deploy/license/.env` vào một chỗ an toàn ngoài VPS.
+5. Khoá công khai vào `desktop/license-public-key.txt`, rồi mục 5 bên dưới.
+
+Dự án kia chép đè Caddyfile của nó (cài lại từ đầu) thì khối của mình mất: chạy lại lệnh ở bước 2.
+
 ## 1. Chuẩn bị
 
 - Một VPS Ubuntu 24.04 nhỏ (1 CPU, 1 GB RAM là đủ) có địa chỉ IP công khai. Cài Docker Engine và plugin `docker compose`: https://docs.docker.com/engine/install/ubuntu/

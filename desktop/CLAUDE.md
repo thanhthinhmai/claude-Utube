@@ -20,7 +20,8 @@ Chi tiết của specs/015–018. Luật chung ở `CLAUDE.md` gốc.
   - cấp key `CU-XXXX-…` (chỉ lưu mã băm), quản lý máy;
   - ký lease Ed25519 có hạn 7 ngày, app gia hạn mỗi khoảng 15 phút;
   - trang quản lý `/admin`, đăng nhập bằng mật khẩu đặt bằng `cli.py admin-password` trên VPS;
-  - chuyển bản phát hành riêng tư cho app có lease còn tốt.
+  - chuyển bản phát hành riêng tư cho app có lease còn tốt;
+  - VPS đã có Caddy của dự án khác: `deploy/license/install-shared.sh` (specs/091), test `tests/license/test_install_shared.py`.
 - App:
   - `desktop/license.js` (logic thuần) và `license.html`: hỏi key, khoá khi bị thu hồi hoặc hết hạn;
   - `desktop/updates.js`: kiểm `release.json` có chữ ký và SHA-256; Windows cài im lặng khi thoát, macOS mở `.dmg`.
