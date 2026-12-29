@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import rmfake  # noqa: F401  (paths)
@@ -112,6 +113,16 @@ class ReviewPoints(unittest.TestCase):
         res = voicecheck.run(self.d)
         self.assertFalse(res["pass"])
         self.assertEqual([i["rule"] for i in res["issues"]], ["pause_in_line"])
+        ref = res["issues"][0]["ref"]
+        with mock.patch.dict(os.environ, {"STUDIO_JOB": "j-1"}):        # the owner's word only, never a job's
+            self.assertRaises(tiers.TierError, tiers.add_exception, self.d, ref, "pause_in_line", "wanted")
+        self.assertRaises(tiers.TierError, tiers.add_exception, self.d, "b999", "pause_in_line", "wanted")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("STUDIO_JOB", None)
+            tiers.add_exception(self.d, ref, "pause_in_line", "wanted")
+        tiers.recompute(self.d)
+        self.assertEqual(points.checks_pass(self.d, "voice"), [])
+        self.assertTrue(voicecheck.run(self.d)["pass"])                 # and it holds in a new run
 
     def test_mix_point(self):
         from filmcheck import points

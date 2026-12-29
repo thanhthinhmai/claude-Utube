@@ -265,6 +265,8 @@ fn run(path: &str) -> ExitCode {
         (1920, 1080, 30) => run_sized::<1920, 1080, 30>(&job, &gpu),
         (1080, 1920, 30) => run_sized::<1080, 1920, 30>(&job, &gpu),
         (1920, 1080, 24) => run_sized::<1920, 1080, 24>(&job, &gpu),
+        (1920, 1080, 25) => run_sized::<1920, 1080, 25>(&job, &gpu),
+        (1080, 1920, 25) => run_sized::<1080, 1920, 25>(&job, &gpu),
         (1920, 1080, 60) => run_sized::<1920, 1080, 60>(&job, &gpu),
         (w, h, f) => return fail(format!("size {w}x{h} at {f} fps is not built in"), None, 2),
     };

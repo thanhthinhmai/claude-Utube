@@ -51,7 +51,7 @@ class EachRule(unittest.TestCase):
     def test_bad_header_cannot_run(self):
         with self.assertRaises(script.ScriptError):
             script.check(film(*samples.BAD["format"]))
-        for bad in ("Target: 3s", "Target: 45", "Target: 1000s"):
+        for bad in ("Target: 3s", "Target: 45", "Target: 2000s"):
             with self.assertRaises(script.ScriptError, msg=bad):
                 script.check(film(samples.GOOD_EN.replace("Target: 45s", bad), samples.GOOD_EN_SOURCES))
 

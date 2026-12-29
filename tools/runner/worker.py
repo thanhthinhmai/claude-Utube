@@ -10,6 +10,7 @@ RUNNER=docker (default) starts `studio-job` containers; RUNNER=local runs the ag
 import collections
 import json
 import logging
+import math
 import os
 import re
 import shlex
@@ -551,6 +552,9 @@ class Run:
         self.checked = self.drew = 0.0                  # specs/087: the last look, and the last time Blender drew for it
 
 
+RUN_BASE_S, RUN_PER_FILM_S, RUN_MAX_S = 3600, 10, 8 * 3600        # specs/089: seconds; the middle one for each second of film
+
+
 class Worker:
     def __init__(self, runner=None, proxy_url: str = None):
         self.runner = runner or make_runner()
@@ -558,7 +562,7 @@ class Worker:
         self.runs = {}
         self.drawer = None                                          # specs/087: draws Blender pictures for the jobs
         self.watchdog = env_seconds("STUDIO_WATCHDOG_S", 1800)      # no answer from Claude for 30 min
-        self.run_limit = env_seconds("STUDIO_RUN_LIMIT_S", 3600)    # one run at most 60 min
+        self.run_limit = env_seconds("STUDIO_RUN_LIMIT_S", 0)       # one run at most; 0: by the film's length (run_limit_of)
         self.clean_every = env_seconds("STUDIO_CLEAN_S", 900)
         import socket
         self.beat_id = f"{socket.gethostname()}:{os.getpid()}"    # one row per worker process (worker_beat)
@@ -567,6 +571,22 @@ class Worker:
     # ----- helpers -----
     def work_dir(self, job_id: str) -> Path:
         return db.data_dir() / "jobs" / job_id
+
+    def run_limit_of(self, j: dict) -> float:
+        """specs/089 US5: seconds one run may take: 60 min, and 10 min more for each minute of the film, 8 hours at most. The length
+        is the timeline's once there is one, before that the length asked for."""
+        if self.run_limit:
+            return self.run_limit
+        inp, seconds = j.get("input") or {}, 0.0
+        try:
+            t = json.loads((self.work_dir(j["id"]) / "films" / str(inp["film"]) / "episode" / "timeline.json").read_text(encoding="utf-8"))
+            seconds = float(t["total"]) / float(t["fps"])
+        except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError):
+            pass
+        for k in ("seconds", "duration"):
+            if not seconds and isinstance(inp.get(k), (int, float)):
+                seconds = float(inp[k])
+        return min(RUN_MAX_S, RUN_BASE_S + RUN_PER_FILM_S * max(0.0, seconds)) if math.isfinite(seconds) else RUN_BASE_S
 
     def notify(self, j: dict, template: str, **data) -> None:
         a = accounts.get(j["owner"])
@@ -1334,8 +1354,11 @@ class Worker:
                     continue
                 elif quiet > self.watchdog:
                     why = f"Claude did not answer for {int(self.watchdog // 60) or 1} minutes."
-                elif now - run.started > self.run_limit:
-                    why = f"One run of the job took longer than {int(self.run_limit // 60) or 1} minutes."
+                elif now - run.started > RUN_BASE_S or self.run_limit:
+                    limit = self.run_limit_of(j)
+                    if now - run.started > limit:
+                        why = (f"One run of the job took longer than {int(limit // 60) or 1} minutes, the limit for a film of this length. "
+                               "What is done, drawn pictures included, is kept: Resume goes on from there.")
                 if why is None:
                     continue
                 self.runner.kill(run.handle)

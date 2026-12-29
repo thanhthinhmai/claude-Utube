@@ -6,6 +6,7 @@ import math
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,6 +15,7 @@ from rmfake import RM, F
 
 import plates
 import stagecheck
+import setprobe
 import stagefaults as X
 import stageshots as S
 from blender import config, local, views
@@ -43,18 +45,23 @@ class StageShotsTest(unittest.TestCase):
         (self.d / "episode" / "stage" / "ledger.json").write_text(json.dumps({k: {"time": True, "why": "another case"} for k in ("S4>S9a", "S9b>S32")}))
         s = (self.d / "episode" / "shots.tsx").read_text().splitlines(True)
         (self.d / "episode" / "shots.tsx").write_text("".join(l for l in s if not l.startswith("export") or l.split()[2].rstrip(":") in KEEP))
-        self.drawn, self.stop = [], None
+        self.drawn, self.stop, self.sheets, self.fine = [], None, [], None
+        self.looked, self.faults = [], []
         env = {k: v for k, v in os.environ.items() if k != "STUDIO_JOB"}
         for p in (mock.patch.dict(os.environ, env, clear=True), mock.patch.object(config, "settings", return_value={}), mock.patch.object(config, "check"),
                   mock.patch.object(local, "work_root", return_value=self.tmp / "work"), mock.patch.object(views, "blender_version", return_value="5.2.5"),
-                  mock.patch.object(S, "draw_cards", side_effect=lambda work, got, say, film: 1), mock.patch.object(S, "draw_set", side_effect=self.blender)):
+                  mock.patch.object(S, "draw_cards", side_effect=lambda work, got, say, film: self.sheets.append([x["id"] for x in got])), mock.patch.object(S, "draw_set", side_effect=self.blender),
+                  mock.patch.object(setprobe, "look", side_effect=lambda *a, **k: self.looked.append(1) or self.faults)):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
-    def blender(self, s, doc, work, batch, quality, say):
+    def blender(self, s, doc, work, batch, quality, say, fine, cards, times, then=None):
         import cv2
         import numpy as np
+        self.fine = fine
+        self.assertEqual({r["shot"] for r, _ in batch}, set(cards))
+        times.update(cards_s=1, blender_s=2)
         for r, ticks in batch:
             for t in ticks:
                 if self.stop is not None and len(self.drawn) >= self.stop:
@@ -94,6 +101,81 @@ class StageShotsTest(unittest.TestCase):
         self.assertEqual([], self.make(draft=True))
         for s in KEEP:
             self.assertEqual({"full"}, {p["q"] for p in S.index(self.doc())["scenes"][s]["pics"].values()})
+
+    def test_places_are_drawn_together(self):                                    # specs/089
+        g = lambda *n: [({"shot": f"S{i}"}, None, list(range(x))) for i, x in enumerate(n)]  # noqa: E731
+        size = lambda bs: [sum(len(x) for _, _, x in b) for b in bs]  # noqa: E731
+        self.assertEqual([600, 650, 900, 10], size(S._batches([g(300), g(200, 100), g(650), g(900), g(10)])))
+        self.assertEqual([], S._batches([]))
+        calls = []
+        with mock.patch.object(S, "draw_set", side_effect=lambda s, doc, work, batch, *a, **k: calls.append([r["place"] for r, _ in batch]) or
+                               self.blender(s, doc, work, batch, *a, **k)):
+            self.make()
+        self.assertEqual(1, len(calls))
+        for q in calls:                                            # the scenes of a place stay side by side: loaded once
+            self.assertEqual(len(set(q)), 1 + sum(a != b for a, b in zip(q, q[1:])))
+
+    def test_pictures_are_taken_while_blender_draws(self):                        # specs/089
+        seen, old = [], {}
+
+        def slow(s, doc, work, batch, *a, **k):
+            self.blender(s, doc, work, batch, *a, **k)
+            end = time.time() + 10
+            while time.time() < end and len(list((S.out_dir(doc) / "new").glob("*/*.jpg"))) < 60:
+                time.sleep(.01)
+            seen.append(len(list((S.out_dir(doc) / "new").glob("*/*.jpg"))))
+            self.assertEqual(old["S4"], self.pics("S4"), "the film shows its drafts until the drawing is over")
+        self.make("S4", draft=True)
+        old["S4"] = self.pics("S4")
+        with mock.patch.object(S, "draw_set", side_effect=slow), mock.patch.object(S, "TAKE_S", .01):
+            self.make("S4")
+        self.assertEqual([60], seen)
+        got = S.index(self.doc())["scenes"]["S4"]["pics"]
+        for name, (data, _) in self.pics("S4").items():
+            self.assertEqual(got[str(int(name[:4]) + S.index(self.doc())["scenes"]["S4"]["first"])]["sha"], S.hashlib.sha256(data).hexdigest()[:16])
+
+    def test_a_faulty_set_draws_nothing(self):                                    # specs/089 US2
+        self.faults = [{"rule": "set_dark", "severity": "block", "ref": "room", "what": "room: too dark", "fix": "add a lamp"}]
+        with self.assertRaisesRegex(F.RmError, "nothing drawn"):
+            self.make("S4")
+        self.assertEqual([], self.drawn)
+        self.faults = [{**self.faults[0], "excepted": {"reason": "a cave"}}]
+        self.assertTrue(self.make("S4"))
+        n = len(self.looked)
+        self.make("S4")
+        self.assertEqual(n, len(self.looked), "nothing to draw, nothing to look at")
+
+    def full_workflow(self):
+        f = self.d / "film.json"
+        f.write_text(json.dumps({**json.loads(f.read_text()), "workflow": "full"}))
+        e = self.d / "episode" / "episode.json"
+        e.write_text(json.dumps({**json.loads(e.read_text()), "board": {"parts": {"P1": "S4-S9a", "P2": "S9b-S32"}}}))
+
+    def test_the_rest_waits_for_the_first_part(self):                             # specs/089 US3
+        from filmcheck import partvideo, points
+        self.full_workflow()
+        with mock.patch.object(S, "PILOT_S", 1):
+            with self.assertRaises(F.RmError) as e:
+                self.make()
+            self.assertIn("remotion stage st S4,S9a", e.exception.message)
+            self.assertRegex(e.exception.message, r"(S9b, S32|S32, S9b) wait")
+            self.assertEqual([], self.drawn)
+            self.assertTrue(self.make(draft=True), "a draft does not wait")
+            self.assertEqual({"S4", "S9a"}, {s for s, _ in self.make("S4", "S9a")})
+            x = S.left(self.doc())
+            self.assertEqual((120, 120), (x["frames"], x["left_frames"]))
+            self.assertAlmostEqual(x["seconds"], x["left_s"], delta=1)
+            points._save(self.d, lambda rv: rv["approved"].__setitem__("video@P1", {"fingerprint": "x"}))
+            with self.assertRaisesRegex(F.RmError, "changed since it was approved"):
+                self.make()                                      # approved once, but not the video as it is now
+            with mock.patch.object(partvideo, "state", return_value="approved") as st:
+                self.assertEqual({"S9b", "S32"}, {s for s, _ in self.make()})
+            self.assertEqual("P1", st.call_args[0][1])
+            self.assertEqual(0, S.left(self.doc())["left_frames"])
+
+    def test_a_short_film_does_not_wait(self):
+        self.full_workflow()
+        self.assertEqual(60 * len(KEEP), len(self.make()))
 
     # ---- one scene
     def test_only_the_edited_scene(self):
@@ -224,6 +306,164 @@ class StageShotsTest(unittest.TestCase):
         with self.assertRaises(config.BlenderError):               # a fault of the script comes back the same: not tried again
             self._set(lambda *a, **k: launch(*a, **k, crashed=False), None)
         self.assertLessEqual(len(runs), 2)
+
+    # ---- the cards beside Blender (specs/089)
+    def _beside(self, launch, draw, gb=None, n=6, frames=20, then=None):
+        mock.patch.stopall()
+        row = lambda i: {"shot": f"S{i}", "place": "room", "variant": None, "at": {"script": "", "light": {}}}  # noqa: E731
+        work, times = self.tmp / "w", {}
+        for i in range(1, n + 1):
+            (work / "scenes" / f"S{i}").mkdir(parents=True, exist_ok=True)
+        with mock.patch.object(views, "launch", side_effect=launch), mock.patch.object(S, "draw_cards", side_effect=draw), \
+                mock.patch.object(views, "free_gb", return_value=gb), mock.patch.object(views, "_give_back", return_value=False), \
+                mock.patch.object(local, "_kill"), mock.patch.dict(os.environ, {"STUDIO_FF_WIN_DIR": str(self.tmp / "ff")}):
+            S.draw_set({}, {"dir": self.d}, work, [(row(i), list(range(frames))) for i in range(1, n + 1)], "full", _quiet, [192, 108],
+                       fine=16, cards={f"S{i}": {"id": f"S{i}"} for i in range(1, n + 1)}, times=times, then=then)
+        return times
+
+    def _launch(self, seen, wait=True):
+        def launch(s, run, script, jobs, progress, procs):
+            q = json.loads((run / "request.json").read_text())
+            seen.append((script, q["samples"], [j["id"] for j in jobs]))
+            for j in jobs:
+                end = time.time() + 10
+                while not (self.tmp / "w" / "scenes" / j["id"] / "READY").is_file():
+                    self.assertTrue(wait and time.time() < end, f"{j['id']} has no cards")
+                    time.sleep(.01)
+            (run / "log.txt").write_text("START\nset room 40 objects 12.5 s\nwaited S1 1.5 s\nDONE\n")
+        return launch
+
+    def test_cards_and_blender_side_by_side(self):
+        seen, drew = [], []
+        times = self._beside(self._launch(seen), lambda work, got, *a: drew.append([x["id"] for x in got]))
+        self.assertEqual([["S1", "S4"], ["S2", "S5", "S3", "S6"]], drew, "first what each Blender starts with")
+        self.assertEqual([("lane.py", 16)] * 2, [x[:2] for x in seen])
+        self.assertEqual((12.5, 1.5), (times["load_s"], times["wait_s"]), "they work side by side: not twice")
+        self.assertTrue((self.tmp / "w" / "run0" / "sets" / "lane.py").is_file())
+
+    def test_the_next_batch_finds_its_cards(self):
+        for fault in (False, True):
+            drew, asked = [], []
+            shutil.rmtree(self.tmp / "w", ignore_errors=True)
+            for x in ("S7", "S8", "S9"):
+                (self.tmp / "w" / "scenes" / x).mkdir(parents=True)
+            ok = self._launch([])
+
+            def then():
+                asked.append(1)
+                if fault:
+                    raise F.RmError("check", "told when its turn comes")
+                return [{"id": x} for x in ("S7", "S8", "S9")]
+
+            def launch(s, run, *a, **k):
+                ok(s, run, *a, **k)
+                end = time.time() + 5
+                while time.time() < end and not (asked if fault else (self.tmp / "w" / "scenes" / "S9" / "READY").is_file()):
+                    time.sleep(.01)
+            self._beside(launch, lambda work, got, *a: drew.append([x["id"] for x in got]), then=then)
+            self.assertEqual([["S1", "S4"], ["S2", "S5", "S3", "S6"]] + ([] if fault else [["S7", "S8"], ["S9"]]), drew)
+
+    def test_batches_are_prepared_ahead_once(self):
+        solved, real = [], S.solve
+
+        def ahead(s, doc, work, batch, *a, then=None, **k):
+            if then:
+                got = [x["id"] for x in then()]
+                self.assertEqual(got, [x["id"] for x in then()])
+                self.assertTrue(all((work / "scenes" / x / "scene.json").is_file() for x in got))
+            self.blender(s, doc, work, batch, *a, **k)
+        with mock.patch.object(S, "BATCH", 1), mock.patch.object(S, "draw_set", side_effect=ahead), \
+                mock.patch.object(S, "solve", side_effect=lambda doc, rs, to, *a: solved.append((to.name, len(rs))) or real(doc, rs, to, *a)):
+            self.assertEqual(60 * len(KEEP), len(self.make()))
+        self.assertEqual(len(KEEP), sum(n for name, n in solved if name == "scenes"), "each scene once")
+
+    def test_little_memory_one_after_the_other(self):
+        seen, drew = [], []
+        self._beside(self._launch(seen, wait=False), lambda work, got, *a: drew.append(len(got)), gb=10)
+        self.assertEqual(([6], ["stage.py"]), (drew, [x[0] for x in seen]))
+
+    def test_cards_fail_and_blender_stops(self):
+        def launch(s, run, script, jobs, progress, procs):
+            procs.append(run.name)
+            end = time.time() + 10
+            while not procs.stopped and time.time() < end:
+                time.sleep(.01)
+            e = config.BlenderError("stopped", "Blender stopped (exit 9)")
+            e.crashed = True
+            raise e
+
+        def draw(*a):
+            raise F.RmError("software", "no GPU for the figures")
+        with self.assertRaisesRegex(F.RmError, "no GPU for the figures"):
+            self._beside(launch, draw)
+
+    def test_blender_dies_the_cards_go_on_once(self):
+        seen, drew = [], []
+        good = self._launch(seen, wait=False)
+
+        def launch(s, run, script, *a, **k):
+            if script == "lane.py":
+                e = config.BlenderError("stopped", "Blender stopped (exit 9) before the run finished")
+                e.crashed = True
+                raise e
+            good(s, run, script, *a, **k)
+
+        def draw(work, got, *a):
+            time.sleep(.05)
+            drew.extend(x["id"] for x in got)
+        self._beside(launch, draw)
+        self.assertEqual(["stage.py"], [x[0] for x in seen])
+        self.assertEqual(sorted(f"S{i}" for i in range(1, 7)), sorted(drew), "the cards already drawn are kept")
+
+    def test_a_card_scene_waits_in_blender(self):
+        """sets/lane.py without Blender: it waits for the mark, says so, and gives up."""
+        import importlib.util
+        import sys
+        import types
+        def fail(code, msg):
+            raise RuntimeError(msg)
+        said = []
+        fake = {"entry": types.SimpleNamespace(log=said.append, fail=fail), "stage": types.SimpleNamespace()}
+        with mock.patch.dict(sys.modules, fake):
+            spec = importlib.util.spec_from_file_location("lane_test", views.KIT / "lane.py")
+            lane = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(lane)
+        p = self.tmp / "scenes" / "S7" / "scene.json"
+        p.parent.mkdir(parents=True)
+        p.write_text("{}")
+        n = [0]
+
+        def sleep(_):
+            n[0] += 1
+            time.sleep(.1)
+            if n[0] == 3:
+                (p.parent / "READY").touch()
+        lane.EVERY_S = 0
+        lane.ready(str(p), sleep)
+        self.assertEqual("wait S7", said[0])
+        self.assertRegex(said[-1], r"^waited S7 0\.\d s$")
+        (p.parent / "READY").unlink()
+        lane.GIVE_UP_S = -1
+        self.assertRaisesRegex(RuntimeError, "did not come", lane.ready, str(p), sleep)
+
+    def test_how_finely(self):
+        """A film of before keeps 32 and its pictures; "samples": 16 draws them again and says what it took."""
+        row, light = {"set": "a", "variant": None}, {}
+        self.assertEqual(S.look_key(row, "5", [1, 1], light), S.look_key(row, "5", [1, 1], light, 32))
+        self.assertNotEqual(S.look_key(row, "5", [1, 1], light), S.look_key(row, "5", [1, 1], light, 16))
+        self.assertEqual(60, len(self.make("S4")))
+        self.assertEqual(32, self.fine)
+        p = self.d / "film.json"
+        f = json.loads(p.read_text())
+        p.write_text(json.dumps({**f, "samples": 16}))
+        self.assertIsNone(S.stale(self.doc(), "S4"), "nothing approved is asked for again")
+        self.assertEqual(60, len(self.make("S4")))
+        self.assertEqual(16, self.fine)
+        r = S.timings(self.doc())
+        self.assertEqual([(32, 60, ["S4"]), (16, 60, ["S4"])], [(x["samples"], x["frames"], x["scenes"]) for x in r])
+        self.assertEqual((1, 2), (r[-1]["cards_s"], r[-1]["blender_s"]))
+        p.write_text(json.dumps({**f, "samples": 20}))
+        self.assertRaisesRegex(F.RmError, "16 or 32", self.make, "S4")
 
     # ---- a stop
     def test_goes_on_where_it_stopped(self):

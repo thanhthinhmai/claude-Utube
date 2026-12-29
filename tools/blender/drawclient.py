@@ -54,10 +54,11 @@ def version() -> str:
     return status()["version"]
 
 
-def draw(doc: dict, kind: str, items: list, size: list, quality: str, say=print, of: list = None) -> tuple:
+def draw(doc: dict, kind: str, items: list, size: list, quality: str, say=print, of: list = None, fine: int = None) -> tuple:
     """Ask, wait, and return (request id, the folder with out/…). Raises BlenderError with the reason and what to do.
     of: this request within the whole run, [scenes done, scenes, pictures done, pictures], for the job's page."""
-    rid = _call("POST", "/internal/draw", {"kind": kind, "film": doc["dir"].name, "size": list(size), "quality": quality, "items": items, "of": of})["id"]
+    rid = _call("POST", "/internal/draw", {"kind": kind, "film": doc["dir"].name, "size": list(size), "quality": quality, "items": items, "of": of,
+                                            **({"samples": fine} if fine else {})})["id"]
     told, since = None, 0.0
     try:
         while True:
@@ -82,6 +83,15 @@ def draw(doc: dict, kind: str, items: list, size: list, quality: str, say=print,
             except BlenderError:
                 pass
         raise
+
+
+def times(run: Path) -> dict:
+    """What the drawing took, as the core wrote it (stageshots.draw_set); {} when it did not."""
+    try:
+        x = json.loads((run / "times.json").read_text(encoding="utf-8"))
+        return {k: float(x[k]) for k in ("cards_s", "blender_s", "load_s", "wait_s") if k in x}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
 
 
 def taken(rid: str) -> None:

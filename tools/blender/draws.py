@@ -30,6 +30,7 @@ KEEP_S = 2 * 86400
 MAX_S = 12 * 3600                      # one request; asked again, it goes on from the pictures already drawn
 MAX_SAMPLES = 2048
 VIEW_FIELDS = {"loc", "look", "lens", "samples", "over", "shots", "alpha", "focus", "fstop", "move"}
+MAX_CAMS = 6                           # of one look at a set (specs/089, remotion/setprobe.py)
 MAX_FRAMES = 30000                     # of one request
 PER_JOB, AT_ONCE, KEEP_JOB = 2, 3, 40  # requests of a job under way; children of the worker; finished requests kept for a job
 SILENT_S = 30                          # a job that stopped asking is gone, also when nobody told the worker
@@ -161,6 +162,14 @@ def _item(kind: str, x) -> dict:
                 or not _num(d.get("lens")) or not 0 < d["lens"] <= 2000 or not _num(d.get("over")) or not 1 <= d["over"] <= 2 \
                 or type(d.get("samples")) is not int or not 1 <= d["samples"] <= MAX_SAMPLES:
             bad("a view is loc, look, lens, over 1 to 2 and samples up to " + str(MAX_SAMPLES))
+    if kind == "probe":
+        cams, point = (x.get("data") or {}).get("cams") if isinstance(x.get("data"), dict) else None, lambda p: isinstance(p, list) and len(p) == 3 and all(map(_num, p))  # noqa: E731
+        ok = lambda c: isinstance(c, dict) and set(c) == {"pos", "look", "lens", "t", "props"} and point(c["pos"]) and point(c["look"]) and _num(c["lens"]) \
+            and 0 < c["lens"] <= 2000 and _num(c["t"]) and isinstance(c["props"], list) and len(c["props"]) <= 200 \
+            and all(isinstance(p, list) and len(p) == 6 and isinstance(p[0], str) and len(p[0]) <= 80 and all(map(_num, p[1:])) for p in c["props"])  # noqa: E731
+        if set(x["data"] if isinstance(x.get("data"), dict) else {}) != {"cams"} or not isinstance(cams, list) or not 1 <= len(cams) <= MAX_CAMS or not all(map(ok, cams)) \
+                or x.get("frames") != len(cams):
+            bad(f"a look at a set has 1 to {MAX_CAMS} cameras of pos, look, lens, t and props")
     if kind == "stage":
         fr = x.get("frames")
         if not isinstance(fr, list) or not 1 <= len(fr) <= 3600 or not all(isinstance(t, int) and not isinstance(t, bool) and 0 <= t < 20000 for t in fr):
@@ -176,12 +185,15 @@ def _item(kind: str, x) -> dict:
 def create(job: dict, body: dict) -> dict:
     """A request of a running job. The body names scenes; it never carries a path, a command or code (FR-017)."""
     kind, film, size, quality = body.get("kind"), body.get("film"), body.get("size"), body.get("quality") or "full"
-    if kind not in ("stage", "plates") or quality not in ("draft", "full"):
-        raise DrawError("invalid", "kind is stage or plates, quality is draft or full")
+    if kind not in ("stage", "plates", "probe") or quality not in ("draft", "full"):
+        raise DrawError("invalid", "kind is stage, plates or probe, quality is draft or full")
     if not isinstance(film, str) or not FILM.fullmatch(film):
         raise DrawError("invalid", "bad film name")
     if not (isinstance(size, list) and len(size) == 2 and all(isinstance(v, int) and 16 <= v <= 4096 for v in size)):
         raise DrawError("invalid", "size is [width, height]")
+    fine = body.get("samples")
+    if fine is not None and (type(fine) is not int or fine not in (16, 32)):
+        raise DrawError("invalid", "samples is 16 or 32")
     items = body.get("items")
     if not isinstance(items, list) or not 1 <= len(items) <= 300:
         raise DrawError("invalid", "1 to 300 items")
@@ -205,7 +217,7 @@ def create(job: dict, body: dict) -> dict:
             _erase(r["id"])
         rid = time.strftime("draw-%Y%m%d-%H%M%S-") + secrets.token_hex(8)
         r = {"id": rid, "job": job["id"], "owner": job.get("owner"), "film": film, "kind": kind, "quality": quality, "size": size,
-             "items": items, "of": of, "state": "queued", "progress": None, "waiting": None, "error": None, "created": time.time()}
+             "samples": fine, "items": items, "of": of, "state": "queued", "progress": None, "waiting": None, "error": None, "created": time.time()}
         _write(r)
         seen(rid)
     return r

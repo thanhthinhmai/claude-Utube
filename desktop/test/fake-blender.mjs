@@ -6,6 +6,7 @@
 // kind check: <run>/<shot>/check.json. kind plan: <run>/<shot>/plan.json (no characters, card angle 0). kind plate: <run>/<shot>/plate.png. kind probe: log only.
 // A request with "sets" (specs/085, tools/blender/sets/entry.py): out/<key>/NNNN.png and view.json for every view.
 // A request with "scenes" (specs/086, tools/blender/sets/stage.py): <root>/out/<id>/NNNN.png for every frame asked for.
+// A request with "probes" (specs/089, tools/blender/sets/probe.py): out/<key>/<n>.png and rays.json, a plain room with nothing wrong.
 // FAKE_BLENDER_MODE: gpu_software (ERR gpu_software, exit 3, no frames), hang (sleeps), err (ERR script), slow (100 ms a frame)
 // FAKE_BLENDER_STOP=<n>: stop after n new frames without DONE (exit 1), like a machine that went off mid-shot
 // FAKE_BLENDER_LOCK=<file>: counts overlapping runs into <file>.overlap
@@ -66,8 +67,21 @@ for (const set of req.sets || []) {
       cams: Array.from({ length: v.frames }, () => ({ loc: v.loc, R: [[1, 0, 0], [0, 0, 1], [0, -1, 0]], F: v.lens / 36 * Math.max(W, H) })) }));
   }
 }
+for (const p of req.probes || []) {
+  const out = path.join(path.resolve(dir, req.root || "."), "out", p.key);
+  fs.mkdirSync(out, { recursive: true });
+  const [gw, gh] = req.grid;
+  p.cams.forEach((c, n) => {
+    spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=${process.env.FAKE_BLENDER_PROBE || "0x909090"}:s=${W}x${H},format=rgb24`, "-frames:v", "1", path.join(out, `${n}.png`)]);
+    log(`frame ${p.id} ${n + 1}/${p.cams.length}`);
+  });
+  fs.writeFileSync(path.join(out, "rays.json"), JSON.stringify(p.cams.map(() => ({ sky: Array(gh).fill("0".repeat(gw)), around: Array(24).fill(3), up: 1.2 }))));
+}
 for (const s of req.scenes || []) {
   const root = path.resolve(dir, req.root || ".");
+  if (path.basename(argv[argv.indexOf("-P") + 1]) === "lane.py") {      // specs/089: the cards are drawn beside us
+    while (!fs.existsSync(path.join(root, "scenes", s.id, "READY"))) { log(`wait ${s.id}`); sleep(50); }
+  }
   const rows = JSON.parse(fs.readFileSync(path.join(root, "scenes", s.id, "scene.json"), "utf8")).rows;
   const colour = (t) => createHash("sha1").update(JSON.stringify(rows.find((r) => r.i === t))).digest("hex").slice(0, 6);
   const out = path.join(root, "out", s.id);

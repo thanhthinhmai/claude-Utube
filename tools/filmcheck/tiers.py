@@ -12,6 +12,7 @@ TIERS = ("voice", "plan", "shots", "render", "final")
 # specs/086: remotion stage --check (cut_180 and cut_jump are the ones of specs/043), by the user only
 STAGE_RULES = ("hand_off", "reach", "elbows", "floating", "sink", "card_cut", "order", "pop", "slide", "face_cut", "face_hidden", "edge_on", "speaker", "stiff",
                "cut_hold", "cut_place", "cut_time", "cut_twice", "cut_heading", "cut_prop")
+SET_RULES = ("set_sky", "set_dark", "set_burnt", "set_bare")       # specs/089: a set of the stage scenes, by its name (kitchen)
 EXCEPTABLE = ("flat", "dark", "blown", "still", "shot_long", "text_over_subtitle", "blurred",   # blurred: specs/021
               "craft_action",   # specs/027: the shot leaves the action share at the next qc plan
               "depth_close", "depth_shallow", "card_angle",   # specs/038: qc depth, by the user only (FR-014)
@@ -21,7 +22,9 @@ EXCEPTABLE = ("flat", "dark", "blown", "still", "shot_long", "text_over_subtitle
               "cam_inside_wall", "cam_edge_empty", "cam_reverse", "cam_jump", "cam_orbit", "cam_room_turn",
               "card_flip",   # specs/065: remotion camcheck, by the user only (as specs/039)
               "rm_key_word", "rm_key_word_missing",   # specs/067: key actions on the words, by the user only
-              *STAGE_RULES)
+              "pause_in_line",   # qc voice: a pause the owner heard and wants, by the user only
+              *STAGE_RULES, *SET_RULES)
+VOICE_RULES = ("pause_in_line",)       # excepted by the voice line (b025, L0815), not by the shot
 DEPTH_RULES = ("depth_close", "depth_shallow", "card_angle")
 CAMERA_RULES = ("cam_zoom", "cam_dir", "cam_ease", "cam_parallax", "cam_transition")
 RM_CAM_RULES = ("cam_inside_wall", "cam_edge_empty", "cam_reverse", "cam_jump", "cam_orbit", "cam_room_turn", "card_flip")
@@ -230,25 +233,40 @@ def add_exception(film_dir: Path, shot: str, rule: str, reason: str) -> dict:
     if rule in STAGE_RULES and os.environ.get("STUDIO_JOB"):
         raise TierError(f"\"{rule}\" is excepted by the user only, never inside a job (specs/086): mend the scene, say what "
                         "changes on purpose in episode/stage/ledger.json, or ask the user")
+    if rule in SET_RULES and os.environ.get("STUDIO_JOB"):
+        raise TierError(f"\"{rule}\" is excepted by the user only, never inside a job (specs/089): mend blender/sets/{shot}.py, "
+                        "or ask the user")
     if rule in ANGLE_RULES and os.environ.get("STUDIO_JOB"):
         raise TierError(f"\"{rule}\" is excepted by the user only, never inside a job (specs/043 FR-008): take the "
                         "suggested angle (sh bin/studio angles suggest), or ask the user")
     if rule in FILM_RULES and os.environ.get("STUDIO_JOB"):
         raise TierError(f"\"{rule}\" is waived by the user only, never inside a job (specs/045 FR-020): add motion to "
                         "the weak shots, or ask the user")
+    if rule in VOICE_RULES and os.environ.get("STUDIO_JOB"):
+        raise TierError(f"\"{rule}\" is excepted by the user only, never inside a job: split the line or read it again, "
+                        "or ask the user")
     if rule in FILM_RULES and shot != "*":
         raise TierError(f"\"{rule}\" is waived for the whole film: use the shot \"*\"")
     if not reason:
         raise TierError("an exception needs a reason (--reason \"…\")")
     if len(reason) > REASON_MAX:
         raise TierError(f"the reason is {len(reason)} characters; at most {REASON_MAX}")
-    ids = shot_ids(film_dir) if rule not in FILM_RULES else {"*"}
+    if rule in VOICE_RULES:
+        ids = {i.get("ref") for i in (load_tier(film_dir, "voice") or {}).get("issues") or [] if i.get("rule") == rule}
+        if shot not in ids:
+            raise TierError(f"the voice check has no {rule} on \"{shot}\" (run: sh bin/studio qc voice <film>)")
+    elif rule in SET_RULES:
+        ids = {p.stem for p in (Path(film_dir) / "blender" / "sets").glob("*.py")}
+        if shot not in ids:
+            raise TierError(f"no set \"{shot}\" (there: {', '.join(sorted(ids)) or 'none'})")
+    else:
+        ids = shot_ids(film_dir) if rule not in FILM_RULES else {"*"}
     if ids is None:
         raise TierError("no shot list yet: run sh bin/studio qc plan <film> first")
     if shot not in ids:
         raise TierError(f"no shot \"{shot}\" in the film's shot list (window.SHOTS)")
     exc = [e for e in load_exceptions(film_dir) if not (e.get("shot") == shot and e.get("rule") == rule)]
-    e = {"shot": shot, "rule": rule, "reason": reason, "at": now(), **({"by": "user"} if rule in DEPTH_RULES + CAMERA_RULES + RM_CAM_RULES + RM_KEY_RULES + STAGE_RULES + ANGLE_RULES + FILM_RULES else {})}
+    e = {"shot": shot, "rule": rule, "reason": reason, "at": now(), **({"by": "user"} if rule in DEPTH_RULES + CAMERA_RULES + RM_CAM_RULES + RM_KEY_RULES + STAGE_RULES + SET_RULES + ANGLE_RULES + FILM_RULES + VOICE_RULES else {})}
     exc.append(e)
     report._write(Path(film_dir) / EXC_FILE, json.dumps(exc, ensure_ascii=False, indent=1))
     return e
@@ -276,7 +294,7 @@ def recompute(film_dir: Path) -> dict:
     exc = load_exceptions(film_dir)
 
     def fix(x):
-        for t in ("plan", "shots"):
+        for t in ("voice", "plan", "shots"):
             r = (x.get("tiers") or {}).get(t)
             if r:
                 apply_exceptions(r["issues"], exc)

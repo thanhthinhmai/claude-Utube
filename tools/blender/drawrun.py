@@ -186,21 +186,17 @@ def stage(s: dict, r: dict, film: Path, run: Path) -> None:
         batch.append(({"shot": x["id"], "place": x["place"], "variant": x["variant"], "at": S.place(doc, x["place"], x["variant"])}, sc, left_of[x["id"]]))
     pr, total = Progress(r), sum(len(x["frames"]) for x in r["items"])
     todo = sum(len(left) for _, _, left in batch)
-    groups = {}
-    for row, sc, left in batch:
-        if left:
-            groups.setdefault((row["place"], row["variant"]), []).append((row, sc, left))
-    drawn = total - todo
+    batch = [x for x in batch if x[2]]
+    drawn, times = total - todo, {}
 
     def whole():                                            # two Blenders draw parts of the same scenes: the files tell what is done
         return sum(len(list((run / "out" / x["id"]).glob("[0-9][0-9][0-9][0-9].png"))) >= len(x["frames"]) for x in r["items"])
-    for g in groups.values():
-        n = sum(len(left) for _, _, left in g)
-        pr.on(g[0][0]["shot"], drawn, whole)
-        S.draw_cards(run, [sc for _, sc, _ in g], _say, own.name, pr.wait)
-        S.draw_set(s, doc, run, [(row, left) for row, _, left in g], r["quality"], _say, r["size"],
-                   lambda p, d=drawn: pr.on(p["shot"], d + p["frame"], whole), pr.wait)
-        drawn += n
+    if batch:
+        pr.on(batch[0][0]["shot"], drawn, whole)
+        S.draw_set(s, doc, run, [(row, left) for row, _, left in batch], r["quality"], _say, r["size"],
+                   lambda p: pr.on(p["shot"], drawn + p["frame"], whole), pr.wait, r.get("samples") or 32,
+                   {row["shot"]: sc for row, sc, _ in batch}, times)
+    (run / "times.json").write_text(json.dumps(times), encoding="utf-8")
     for x in r["items"]:
         if any(not (run / "out" / x["id"] / f"{t:04d}.png").is_file() for t in x["frames"]):
             raise BlenderError("script", f"{x['id']}: Blender did not write all its pictures")
@@ -211,6 +207,18 @@ def plates(s: dict, r: dict, film: Path, run: Path) -> None:
     order = [x["id"] for x in r["items"]]
     views._blender(s, {"dir": own}, [{**x, "set": x["place"]} for x in r["items"]],
                    lambda p: pr.on(p["shot"], p["frame"], order.index(p["shot"])), run=run, size=r["size"], say=_say, on_wait=pr.wait)
+
+
+def probe(s: dict, r: dict, film: Path, run: Path) -> None:
+    """A look at sets before their scenes (specs/089): small pictures and rays, read by the job (remotion/setprobe.py)."""
+    import setprobe
+    import stageshots as S
+    own, pr = scripts(film, r["items"], run), Progress(r)
+    order, items = [x["id"] for x in r["items"]], []
+    for x in r["items"]:
+        at = S.place({"dir": own}, x["place"], x["variant"])
+        items.append({**x, "light": at["light"], "script": at["script"], "cams": x["data"]["cams"]})
+    setprobe.draw(s, film.name, run, items, r["size"], _say, lambda p: pr.on(p["shot"], p["frame"], order.index(p["shot"])), pr.wait)
 
 
 def _say(m) -> None:
@@ -231,7 +239,7 @@ def main(rid: str, parent: int) -> int:
         run = draws.run_dir(s, r)
         run.mkdir(parents=True, exist_ok=True)
         draws.mark(s, r)
-        {"stage": stage, "plates": plates}[r["kind"]](s, r, film, run)
+        {"stage": stage, "plates": plates, "probe": probe}[r["kind"]](s, r, film, run)
         draws.update(rid, state="done", waiting=None, run=str(run))
         return 0
     except BlenderError as e:

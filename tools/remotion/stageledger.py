@@ -51,13 +51,13 @@ def load(d: Path) -> dict:
     return x
 
 
-def _speed(rows, n, end) -> tuple:
+def _speed(rows, n, end, fps) -> tuple:
     """Metres a second of somebody at the start (end 0) or the end (end −1) of a scene, as a floor vector."""
     k = rows[-12:] if end else rows[:12]
     k = [r["figs"][n]["pos"] for r in k if n in r["figs"]]
     if len(k) < 2:
         return 0.0, 0.0
-    t = (len(k) - 1) / 30
+    t = (len(k) - 1) / fps
     return (k[-1][0] - k[0][0]) / t, (k[-1][1] - k[0][1]) / t
 
 
@@ -71,7 +71,7 @@ def state(sc: dict, first: int, end: int) -> dict:
     for n, f in r["figs"].items():
         p = [v.project(q) for q in (f["world"]["head"], f["world"]["hip"])]
         seen[n] = any(q and 0 < q[0] < 1920 and 0 < q[1] < 1080 for q in p) and v.depth(f["world"]["head"]) > .2
-        sp = _speed(rows, n, end)
+        sp = _speed(rows, n, end, sc["fps"])
         who[n] = {"pos": f["pos"], "speed": sp, "go": math.hypot(*sp) > .35, "way": v.screen_side(sp) if math.hypot(*sp) > .35 else 0,
                   "heading": f["heading"], "yaw": f["yaw"], "holds": sorted({h["prop"] for h in f["holds"].values()} | {x for x, p in r["props"].items() if p.get("by") == n}),
                   "size": bk.View.person(v, f["pos"], 1.7 * f["sc"])}

@@ -225,6 +225,38 @@ class StageApp(unittest.TestCase):
                 w.check_runs()
             self.assertTrue(failed.called, "then Claude's own silence counts again")
 
+    def test_a_run_may_take_as_long_as_the_film_needs(self):                       # specs/089 US5
+        import worker
+        w = worker.Worker()
+        jid = film_job(self.c).json()["id"]
+        j = {"id": jid, "input": {"film": "long", "seconds": 30}}
+        self.assertEqual(3900, w.run_limit_of(j), "the length asked for")
+        self.assertEqual(3600, w.run_limit_of({"id": jid, "input": None}))
+        p = w.work_dir(jid) / "films" / "long" / "episode" / "timeline.json"
+        p.parent.mkdir(parents=True)
+        for seconds, limit in ((60, 4200), (1740, 21000), (9000, 28800)):
+            p.write_text(json.dumps({"total": 25 * seconds, "fps": 25}))
+            self.assertEqual(limit, w.run_limit_of(j))
+        p.write_text("{")
+        self.assertEqual(3900, w.run_limit_of(j))
+        with mock.patch.dict(os.environ, {"STUDIO_RUN_LIMIT_S": "120"}):
+            self.assertEqual(120, worker.Worker().run_limit_of(j), "set by hand")
+        p.write_text(json.dumps({"total": 25 * 1740, "fps": 25}))
+        run = worker.Run("h", 0)
+        from studio import jobs
+        jobs.update(jid, lambda x: x["input"].__setitem__("film", "long"))
+        with mock.patch.object(w, "runs", {jid: run}), mock.patch.object(w, "runner") as r, mock.patch.object(w, "failed") as failed, \
+                mock.patch.object(w, "drawing_jobs", return_value=set()), mock.patch.object(worker.time, "time") as clock, \
+                mock.patch.object(worker.proxy, "last_ok", side_effect=lambda *_: clock.return_value):
+            r.poll.return_value = None
+            clock.return_value = 20900
+            w.check_runs()
+            failed.assert_not_called()
+            clock.return_value = 21100
+            w.check_runs()
+            self.assertIn("longer than 350 minutes", failed.call_args[0][1])
+            self.assertIn("kept", failed.call_args[0][1])
+
     def test_tidy_keeps_what_is_not_mine(self):
         from studio import jobs
         w = self.s.worker
