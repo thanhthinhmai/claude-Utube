@@ -32,7 +32,7 @@ class KitHashScope(unittest.TestCase):
                 self.assertNotEqual(F.hashes(cam)["kit_hash"], h_cam)       # camera films see the change
             finally:
                 probe.unlink(missing_ok=True)
-            n = sum(1 for f in F.kit_files() if F.STAGE_KIT in f.parents)      # kit/stage 086: no shot counts it
+            n = sum(1 for f in F.kit_files() if F.STAGE_KIT in f.parents or F.STAGE2_KIT in f.parents)      # kit/stage 086, stage2 092: no shot counts them
             self.assertEqual(len(F.kit_files()), len(F.kit_files(cam)) + 4 + n)    # no film: every file (+ follow.tsx 067, walk.tsx 068, build.tsx 074, plate.tsx 085)
             (cam_dir / "episode" / "fol.tsx").write_text("import { FollowMove } from '../../engine/follow';\nexport const M = FollowMove;\n")
             self.assertTrue(F.uses_follow(cam))

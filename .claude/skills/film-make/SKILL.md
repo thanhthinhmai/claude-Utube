@@ -215,7 +215,7 @@ Dùng khi người dùng muốn nhân vật vẽ phẳng đi lại, cầm đồ,
 1. **Kịch bản**: viết bảng shot (nơi, giờ, cỡ, góc, hành động, lời), rồi chấm theo bảng dưới bằng một agent độc lập. Sửa đến khi mọi mục đạt.
 2. **Giọng** trước, độ dài shot theo lời. Giọng trả tiền thì hỏi số credit trước.
 3. **Bối cảnh**: mỗi nơi một script `blender/sets/<nơi>.py`, đủ `PROPS`, `SURFACES`, `SPOTS`, `LIGHT`. Xem cạnh khung hình mẫu.
-4. **Cảnh**: `episode/stage/cast.ts`, `S<n>.tsx`. Sau mỗi nhóm cảnh: `sh bin/studio remotion stage <phim> --check` đến khi sạch. Chỗ cắt đổi giờ hay đổi đồ có chủ ý thì ghi vào `ledger.json` kèm lý do.
+4. **Cảnh**: `episode/stage/cast.ts`, `S<n>.tsx`, đều `import` từ `'../../../engine/stage2'` (specs/092; phim cũ giữ `engine/stage`, không trộn). Hai người trong phim phải khác nhau ở dáng (`build`), áo (`cut`), tóc hay mũ và cách để tay (`idle`), không chỉ khác màu. Đi thì dùng `walk`, không tự vẽ tay vung; đồ bưng để trước người theo hướng đi, sát thân. Sau mỗi nhóm cảnh: `sh bin/studio remotion stage <phim> --check` đến khi sạch. Chỗ cắt đổi giờ hay đổi đồ có chủ ý thì ghi vào `ledger.json` kèm lý do.
 5. **Nháp**: `remotion stage <phim> --draft`, ghép bảng ảnh, soi bằng bảng dưới. Sửa rồi vẽ lại đúng cảnh đã sửa.
 6. **Tiếng**: `remotion sound-suggest <phim>` liệt kê bước chân, gõ cửa, đặt đồ theo giây của phim.
 7. **Đủ khung**: `remotion stage <phim>` (khoảng 0,5 giây mỗi khung ở 16 mẫu, phim 8 phút khoảng 2 giờ; thời gian thật ở `out/stage/timing.json`), rồi `remotion render <phim>`. Sửa một cảnh: `remotion stage <phim> S12` rồi `remotion fix <phim> S12`.
@@ -233,6 +233,7 @@ Dùng khi người dùng muốn nhân vật vẽ phẳng đi lại, cầm đồ,
 - Shot đầu và shot cuối nói được chuyện khi tắt tiếng.
 - Giọt mồ hôi, nước mắt, vệt chuyển động nằm đúng chỗ trên người, hiện đúng lúc.
 - Người đang nói quay mặt vào máy, đồ cầm không che miệng, tay không che mắt.
+- Tay lúc đi: vung nhỏ, khuỷu gập ra sau, không dang như cánh; nhìn đúng như người đi thường. Tay nghỉ vẫn có dáng.
 - Ngón tay chỉ không chạm mặt người khác, không ra cử chỉ khiếm nhã.
 - Mặt trong khung cận: đủ hai mắt và miệng. Máy không nằm trong tường nhà đối diện.
 - Xem liền các khung quanh mỗi chỗ cắt: hướng đi, đồ trong tay, dáng nối được.

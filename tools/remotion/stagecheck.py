@@ -14,6 +14,7 @@ W, H = 1920, 1080
 U = 1.7 / 290
 PALM = .05        # metres: the middle of a hand that lies on a table is this far above it, else the table hides its fingers
 HEAD, BODY, LEG, ARM, HAND = 50, 38, 12, 13, 12              # radii of what is drawn, in the card's units
+FINGER = 12                                                  # specs/092 SC-003: the most the end of a finger goes in a frame
 BONE, STRETCH = 48, 62                                       # kit/stage/arms.ts
 FIX = {
     "hand_off": "send a hand to it ({who}: carry('{x}'), or L/R: {{ to: {{ prop: '{x}', grip }} }}), or w.inHand; or say by: the one who holds it",
@@ -24,6 +25,7 @@ FIX = {
     "card_cut": "let them stand apart, or draw them as one group: touch: [{{ who, from, to, order }}]",
     "order": "move one of them before or behind the other for the whole scene, or put the thing into the order of the touch group",
     "pop": "lead into the pose over at least 5 frames (spring, hands, faces)",
+    "fingers": "give the hand time to turn: let ang and kind change over at least 5 frames (hands, spring), never from one frame to the next",
     "slide": "move people with walk(); its steps follow the way gone",
     "face_cut": "move the camera so that the face is wholly in the picture, or wholly out",
     "face_hidden": "move the camera or the one in front: a face may be covered for half a second at most, never at the end",
@@ -183,8 +185,10 @@ def scene(sc: dict, place: dict, first: int = 0) -> list:
         _speak(row, sc, seen, on)
         if prev:
             _moves(prev, row, seen, moves, fps)
+            _fingers(prev, row, seen)
         _life(prev, row, on, quiet)
         prev = row
+    _together(use, seen)
     _pops(moves, seen)
     _still(use, quiet, seen, fps)
     return seen.issues(use[-1]["i"] if use else 0)
@@ -206,7 +210,8 @@ def _hands(row, figs, props, surf, seen, fps):
                     seen.add("sink", i, f"a hand of {n} is inside the {q}", 3, x=q)
     for n, f in row["figs"].items():
         j, u = f["joints"], f["sc"]
-        if j["elbowR"][0] - j["elbowL"][0] < 34 * u and j["handL"][0] < j["elbowL"][0] - 10 * u and j["handR"][0] > j["elbowR"][0] + 10 * u:
+        wide = j["shoulderR"][0] - j["shoulderL"][0] > 40 * u           # seen from the side the elbows are one behind the other (specs/092)
+        if wide and j["elbowR"][0] - j["elbowL"][0] < 34 * u and j["handL"][0] < j["elbowL"][0] - 10 * u and j["handR"][0] > j["elbowR"][0] + 10 * u:
             seen.add("elbows", i, f"the elbows of {n} knock together in front of the body while the hands are apart", 3, who=n)
     for x, p in row["props"].items():
         by = p.get("by")
@@ -376,6 +381,30 @@ def _moves(a, b, seen, moves, fps):
             seen.add("pop", i, f"{x} loses its state “{q['state']}”", 1)
 
 
+def _fingers(a, b, seen):
+    """specs/092: the ends of the fingers, from the palm, in the units of the card. Only the cast of engine/stage2 has them."""
+    for n, f in b["figs"].items():
+        e = a["figs"].get(n)
+        if not e or not f.get("fingers") or not e.get("fingers") or f["view"] != e["view"]:
+            continue
+        for s in "LR":
+            far = max(math.dist(p, q) for p, q in zip(e["fingers"][s], f["fingers"][s]))
+            if far > FINGER:
+                seen.add("fingers", b["i"], f"the fingers of {n} jump {far:.0f} units in one frame", 1)
+
+
+def _together(use, seen):
+    """A hand opens and closes finger by finger: all four on the move from the same frame, out of rest, is a stamp."""
+    for a, b, c in zip(use, use[1:], use[2:]):
+        for n, f in c["figs"].items():
+            if not all(r["figs"].get(n, {}).get("fingers") for r in (a, b, c)):
+                continue
+            for s in "LR":
+                bend = [[math.hypot(*p) for p in r["figs"][n]["fingers"][s]] for r in (a, b, c)]     # how far out: turning the hand changes nothing
+                if all(abs(y - x) < .15 for x, y in zip(bend[0], bend[1])) and all(abs(z - y) > 1.5 for y, z in zip(bend[1], bend[2])):
+                    seen.add("fingers", c["i"], f"all fingers of {n} change in the same frame", 1)
+
+
 def _pops(moves, seen):
     """A pop stands alone; a quick gesture speeds up and slows down."""
     for (n, j), m in moves.items():
@@ -428,7 +457,7 @@ def _still(use, quiet, seen, fps):
 
 
 # ---------------------------------------------------------------- the film
-RULES = ("hand_off", "reach", "elbows", "floating", "sink", "card_cut", "order", "pop", "slide", "face_cut", "face_hidden", "edge_on", "speaker", "stiff",
+RULES = ("hand_off", "reach", "elbows", "floating", "sink", "card_cut", "order", "pop", "fingers", "slide", "face_cut", "face_hidden", "edge_on", "speaker", "stiff",
          "cut_hold", "cut_place", "cut_time", "cut_twice", "cut_heading", "cut_prop", "cut_180", "cut_jump")
 
 

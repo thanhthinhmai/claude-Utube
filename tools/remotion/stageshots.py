@@ -199,9 +199,11 @@ def rows(doc: dict, wanted=()) -> list:
     return out
 
 
-def kit_key() -> str:
+def kit_key(doc: dict = None) -> str:
     """The studio's part of a scene: a new kit solves the scenes again (often to the same frames)."""
     fs = sorted(p for p in KIT.iterdir() if p.suffix in (".ts", ".tsx"))
+    if doc is not None and F.uses_stage2(doc):
+        fs += sorted(p for p in F.STAGE2_KIT.iterdir() if p.suffix in (".ts", ".tsx"))
     return _sha(*(p.read_bytes() for p in (*fs, SVG / "stage.ts", SVG / "stagebuild.mjs")))
 
 
@@ -687,7 +689,7 @@ def make(doc: dict, wanted=(), draft: bool = False, force: bool = False, say=pri
     """Draw what changed. Returns the shots drawn."""
     import stagecheck
     rs = _scenes(doc, wanted)
-    return _with_blender(doc, lambda s, work, version: _make(doc, rs, wanted, s, work, version, views.frame_size(doc), kit_key(),
+    return _with_blender(doc, lambda s, work, version: _make(doc, rs, wanted, s, work, version, views.frame_size(doc), kit_key(doc),
                                                              "draft" if draft else "full", force, say, stagecheck))
 
 

@@ -132,6 +132,17 @@ FAULTS = {
     41: ("card_cut", S(f"cast: {{ {L}, gran: (t) => act(sit([-1.95, -.95]), {{ look: 'lead' }}) }}", "cam: () => still([-.5, -4.6, 1.5], [-.5, 0, .9], { lens: 34 })"),
          S(f"cast: {{ {L}, gran: (t) => act(sit([-1.95, -1.12]), {{ look: 'lead' }}) }}", "cam: () => still([-.5, -4.6, 1.5], [-.5, 0, .9], { lens: 34 })")),
 }
+CAST2 = '''import type { Who } from '../../../engine/stage2';
+import { bun, workcap } from '../../../engine/stage2';
+export const CAST: Record<string, Who> = {
+  lead: { cut: 'shirt', coat: '#f2b632', leg: '#4d5a94', shoe: '#8a4f36', hat: workcap('#c8503f', '#a23c36', '#6b3a2a'), hair: '#6b3a2a' },
+  gran: { build: 'round', cut: 'dress', coat: '#8d5a9e', leg: '#5b4a7a', shoe: '#4a3a5a', hat: bun('#c9c6d8'), hair: '#c9c6d8', glasses: true, brow: '#8d86a8', idle: 'front' },
+};
+'''
+TURN = "cast: { %s, lead: (t) => act({ at: [.9, -.75], look: 'gran', body: 0, R: { to: [58, -150], kind: 'open', ang: %s } }) }"
+FINGERS = {                                                   # specs/092: only the cast of engine/stage2 has fingers to look at
+    50: ("fingers", S(TURN % (G, "t < 1 ? -90 : 80")), S(TURN % (G, "-90 + 60 * spring(t, .8, .5, 0)"))),
+}
 TRIAL = [k for k in FAULTS if k < 30]                         # the 15 of the trial films
 FRAMES = 60
 
@@ -146,15 +157,18 @@ def scenes(side: str) -> dict:
     return out
 
 
-def film(d: Path, side: str) -> list:
+def film(d: Path, side: str, kit: str = "stage") -> list:
     """A film of these scenes in the folder d; returns the shots."""
     sc = scenes(side)
+    if kit == "stage2":                                        # specs/092: the same cases, and its own, with the second cast
+        sc |= {f"S{k}": (k, both[side == "right"]) for k, (_, *both) in FINGERS.items()}
+        sc = {s: (k, code.replace("engine/stage'", "engine/stage2'")) for s, (k, code) in sc.items()}
     (d / "episode" / "stage").mkdir(parents=True)
     (d / "blender" / "sets").mkdir(parents=True)
     (d / "public").mkdir()
     for n in ("room", "yard"):
         (d / "blender" / "sets" / f"{n}.py").write_text(SET)
-    (d / "episode" / "stage" / "cast.ts").write_text(CAST)
+    (d / "episode" / "stage" / "cast.ts").write_text(CAST2 if kit == "stage2" else CAST)
     for s, (_, code) in sc.items():
         (d / "episode" / "stage" / f"{s}.tsx").write_text(code)
     seg = [{"shot": s, "a": i * FRAMES, "b": (i + 1) * FRAMES, "t0": 0, "t1": FRAMES, "line": ""} for i, s in enumerate(sc)]

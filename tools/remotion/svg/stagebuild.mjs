@@ -13,6 +13,11 @@ if (!slug) { console.error('usage: node stagebuild.mjs <rm dir> <out.cjs> <episo
 const dir = path.join(rm, 'src', 'episodes', slug, 'stage');
 const ids = fs.readdirSync(dir).filter((f) => /^S[0-9]{1,3}[a-z]?\.tsx?$/.test(f)).map((f) => f.replace(/\.tsx?$/, '')).sort();
 const src = ids.map((s) => `import ${s} from './${s}';`).join('\n') + `\nimport * as cast from './cast';\nexport const SCENES = { ${ids.join(', ')} };\nexport const CAST = (cast as any).CAST ?? (cast as any).default;\n`;
+// specs/092: cast.ts says which people the film has; one film never mixes the two kits
+const kits = Object.fromEntries(fs.readdirSync(dir).filter((f) => /\.tsx?$/.test(f)).map((f) => [f, [...new Set([...fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/from\s+['"][./]*engine\/(stage2?)['"]/g)].map((m) => m[1]))]]));
+const kit = kits['cast.ts']?.includes('stage2') ? 'stage2' : 'stage';
+const mixed = Object.keys(kits).filter((f) => kits[f].some((k) => k !== kit));
+if (mixed.length) { console.log(JSON.stringify({ error: `${mixed.join(', ')}: import from engine/${kit}, as cast.ts does; a film has one kit` })); process.exit(1); }
 try {
   await esbuild.build({
     entryPoints: [path.join(here, 'stage.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: out, jsx: 'automatic',
@@ -21,7 +26,7 @@ try {
     define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [{ name: 'scenes', setup(b) {
       b.onResolve({ filter: /^studio-stage$/ }, () => ({ path: 'scenes', namespace: 'studio' }));
-      b.onResolve({ filter: /^studio-kit$/ }, () => ({ path: path.join(rm, 'src', 'engine', 'stage', 'index.tsx') }));
+      b.onResolve({ filter: /^studio-kit$/ }, () => ({ path: path.join(rm, 'src', 'engine', kit, 'index.tsx') }));
       b.onLoad({ filter: /.*/, namespace: 'studio' }, () => ({ contents: src, loader: 'ts', resolveDir: dir }));
     } }],
   });
