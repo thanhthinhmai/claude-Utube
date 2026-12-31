@@ -1,0 +1,29 @@
+# The license server on a VPS where another Caddy already holds ports 80 and 443 (specs/091): only the Python
+# process, no port opened, reached through that Caddy's own Docker network. Started by install-shared.sh.
+# The service is not called `license`: the other project has a service of that name on the same network, and
+# two services with one name would answer in turns.
+name: claude-utube-license
+
+services:
+  cu-license:
+    build: { context: ../.., dockerfile: deploy/license/license.Dockerfile }
+    image: claude-utube-license:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      LICENSE_DATA: /data
+      LICENSE_SIGNING_KEY: ${LICENSE_SIGNING_KEY:?set LICENSE_SIGNING_KEY in deploy/license/.env}
+      GITHUB_REPO: ${GITHUB_REPO:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      LICENSE_SECURE_COOKIE: "1"
+    volumes:
+      - ${LICENSE_DATA_HOST:-./data}:/data
+    tmpfs: [/tmp]
+    networks: [edge]
+
+networks:
+  edge:
+    external: true
+    name: ${EDGE_NETWORK:?set EDGE_NETWORK in deploy/license/.env}

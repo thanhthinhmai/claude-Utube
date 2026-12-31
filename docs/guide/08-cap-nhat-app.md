@@ -10,6 +10,10 @@ Cho máy chính của xưởng tự lấy bản mới từ GitHub, rồi các m�
 - **macOS**: app báo có bản mới, bấm **Open** để mở bộ cài, rồi kéo claude-Utube vào Applications. App chưa ký số nên không tự thay được.
 - App không bao giờ cài bản cũ hơn bản đang chạy, và không cài tệp nào sai kích thước hay sai mã kiểm (SHA-256).
 
+## License key
+
+Từ bản phát hành có bật license, máy chính hỏi **license key** ở lần mở đầu, kể cả máy đang dùng vừa lên bản đó. Chủ xưởng tạo key ở trang quản lý license và gửi cho người dùng; mỗi key dùng được cho số máy đã đặt. Máy trong nhóm (Client) không cần key. App tự gia hạn khi có mạng, và chạy được tối đa 7 ngày khi mất mạng.
+
 ## Tạo token (một lần)
 
 1. Mở GitHub → ảnh đại diện → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.

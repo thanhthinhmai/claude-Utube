@@ -1,0 +1,25 @@
+__DOMAIN__ {
+	request_body {
+		max_size 64KB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	@app path /api/license/* /admin /admin/* /health
+	handle @app {
+		reverse_proxy cu-license:8899 {
+			# the caller's real address, for the wrong-key and wrong-password limits
+			header_up X-Real-IP {remote_host}
+			header_up -X-Forwarded-For
+			transport http {
+				read_timeout 30m
+				write_timeout 30m
+			}
+		}
+	}
+	handle {
+		respond 404
+	}
+}

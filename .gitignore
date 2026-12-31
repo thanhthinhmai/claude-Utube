@@ -44,6 +44,8 @@ channels/*/references.json
 
 # License server (specs/017): secrets and the build-time server address
 deploy/license/.env
+!deploy/license/.env.example
+deploy/license/data/
 desktop/build-config.json
 
 # Demo films of learned styles are rebuilt by demo/build.sh, not committed (specs/021 R7)
