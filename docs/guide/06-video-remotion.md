@@ -247,6 +247,7 @@ sh bin/studio remotion stage <phim> S12           # một cảnh vừa sửa
 sh bin/studio remotion stage <phim> --status      # cảnh nào mới, cũ, thiếu
 ```
 
+- Phim mới dùng bộ nhân vật mới: ngón tay cử động riêng, thân xoay theo hướng đi, mỗi người một dáng, kiểu áo, tóc và cách để tay. Muốn đổi thì ghi chú ở bước Design, ví dụ "cho anh lao công đội mũ xanh, áo có vạch phản quang". Phim cũ giữ nguyên hình.
 - Lệnh soi báo tay rời đồ, đồ lơ lửng, người nhảy dáng, mặt bị cắt, và sai lệch giữa hai cảnh liền nhau. Mỗi lỗi kèm cách sửa.
 - Trước khi vẽ, xưởng tự soi từng bối cảnh qua góc máy của chính các cảnh: trời lộ trên đầu tường, quá tối, cháy sáng thì dừng và nêu nơi, cảnh, cách sửa; mảng tường trống lớn thì nhắc. Ảnh soi ở `out/stage/probe/`. Cố ý để tối thì chủ xưởng miễn: `sh bin/studio qc except <phim> <nơi> set_dark --reason "…"`.
 - **Duyệt phần đầu trước**: phim quy trình đầy đủ dài hơn 90 giây, có từ hai phần, chỉ được vẽ đủ khung phần đầu (60–90 giây). Duyệt Video phần đó xong thì phần còn lại mới được vẽ; sửa phần đầu sau khi duyệt thì phải duyệt lại trước khi vẽ thêm. Lúc gửi duyệt, khung Video ghi tốc độ vẽ thật và số giờ còn lại. Bản nháp không phải chờ.

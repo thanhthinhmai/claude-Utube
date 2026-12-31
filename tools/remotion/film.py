@@ -174,6 +174,7 @@ PLATES_FILE = "plates.ts"                                # specs/085: episode/pl
 
 
 STAGE_KIT = KIT / "stage"                                # specs/086: the pictures of stage scenes come from their own record
+STAGE2_KIT = KIT / "stage2"                              # specs/092: the second way to draw the flat cast; counted by stageshots.py too
 STAGE_VIEW = STAGE_KIT / "index.tsx"                     # (stageshots.py); a shot only imports <Stage>, which is <Plate>
 _USES_STAGE = re.compile(r"""from\s+['"][./]*engine/stage['"]""")
 
@@ -199,6 +200,15 @@ def uses_plate(doc: dict) -> bool:
 
 def uses_stage(doc: dict) -> bool:
     return _imports(doc, _USES_STAGE)
+
+
+_KIT2 = re.compile(r"""from\s+['"][./]*engine/stage2['"]""")
+
+
+def uses_stage2(doc: dict) -> bool:
+    """specs/092: episode/stage/cast.ts takes its people from engine/stage2."""
+    p = doc["dir"] / "episode" / "stage" / "cast.ts"
+    return p.is_file() and bool(_KIT2.search(p.read_text(encoding="utf-8")))
 
 
 def uses_follow(doc: dict) -> bool:
@@ -262,7 +272,7 @@ def kit_files(doc: dict = None) -> list:
     if doc is not None and not uses_plate(doc):
         files = [f for f in files if f != PLATE]
     if doc is not None:                                  # specs/086: solving a scene is not drawing a shot
-        files = [f for f in files if STAGE_KIT not in f.parents]
+        files = [f for f in files if STAGE_KIT not in f.parents and STAGE2_KIT not in f.parents]
     if _strip(doc):
         files = [f for f in files if f not in ACTING]
     if _strip_build(doc):
@@ -277,7 +287,7 @@ def stage_sheets(doc: dict) -> str:
     cast = doc["dir"] / "episode" / "stage" / "cast.ts"
     if not cast.is_file() or not p.is_file() or "./stage/cast" not in p.read_text(encoding="utf-8"):
         return ""
-    return _hash_files([DESIGN_KIT, cast, *sorted(f for f in STAGE_KIT.rglob("*") if f.suffix in (".ts", ".tsx"))])
+    return _hash_files([DESIGN_KIT, cast, *sorted(f for k in (STAGE_KIT, *([STAGE2_KIT] if uses_stage2(doc) else [])) for f in k.rglob("*") if f.suffix in (".ts", ".tsx"))])
 
 
 def kit_hashes(doc: dict = None) -> dict:

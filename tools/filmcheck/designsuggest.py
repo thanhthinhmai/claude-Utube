@@ -143,7 +143,8 @@ def find_stage(d: Path, shots: list) -> dict:
         if m := PLACE.search(x):
             places.setdefault(m.group(1), []).append(s)
     sets = [{"item": p, "uses": us, "view": next((f"stage_{s}" for s in us if f"stage_{s}" in drawn), None)} for p, us in places.items()]
-    return {"cast": sorted(cast, key=lambda r: (-len(r["uses"]), r["item"])), "sets": sorted(sets, key=lambda r: (-len(r["uses"]), r["item"]))}
+    kit = "stage2" if who and re.search(r"engine/stage2['\"]", (st / "cast.ts").read_text(encoding="utf-8")) else "stage"   # specs/092
+    return {**({"kit": kit} if cast else {}), "cast": sorted(cast, key=lambda r: (-len(r["uses"]), r["item"])), "sets": sorted(sets, key=lambda r: (-len(r["uses"]), r["item"]))}
 
 
 def _label(n: str) -> str:
@@ -188,7 +189,7 @@ def write_tsx(found: dict) -> str:
     head = ""
     if st["cast"]:
         head += ("import { CAST } from './stage/cast';\n"
-                 "import { StageFaces, StageLineup, StageTurn } from '../../engine/stage/sheets';\n")
+                 "import { StageFaces, StageLineup, StageTurn } from '../../engine/" + st.get("kit", "stage") + "/sheets';\n")
         sheet("cast", "Cast line-up", "*", "<StageLineup cast={CAST} />", "lineup")
         for r in st["cast"]:
             who = f"CAST[{json.dumps(r['item'])}]"

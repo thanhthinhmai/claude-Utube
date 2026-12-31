@@ -1,4 +1,4 @@
-import { act, gesture, listen, over, stage } from '../../../engine/stage';
+import { act, gesture, listen, over, stage } from '../../../engine/stage2';
 const A = [0.55, -0.75] as [number, number], B = [-0.9, -0.55] as [number, number];
 export default stage({
   place: 'kitchen', voice: 'lead',

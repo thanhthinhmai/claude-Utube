@@ -15,17 +15,18 @@ import stageshots
 HAVE_NODE = bool(shutil.which("node")) and (RM / "node_modules").exists()
 
 
-def run(side: str, tmp: Path) -> dict:
+def run(side: str, tmp: Path, kit: str = "stage") -> dict:
     """{fault number: [issue]} of one side, every fault by itself."""
     d = tmp / "films" / f"faults-{side}"
-    X.film(d, side)
+    names = X.film(d, side, kit)
     doc = F.load(d)
     rs = stageshots._scenes(doc, [])
     stageshots.solve(doc, rs, d / "out")
     got = {r["shot"]: stageshots.scene(d / "out", r["shot"]) for r in rs}
     at, out = {r["shot"]: r["at"] for r in rs}, {}
     sc = X.scenes(side)
-    for s, (k, _) in sc.items():
+    for s in names:
+        k = sc[s][0] if s in sc else int(s[1:])
         out.setdefault(k, []).extend(stagecheck.scene(got[s], at[s]))
         if s.endswith("b"):
             a = s[:-1] + "a"
