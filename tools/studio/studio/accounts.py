@@ -4,6 +4,7 @@ import datetime as dt
 import hashlib
 import re
 import secrets
+import sqlite3
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -13,7 +14,8 @@ from .store import StudioError
 
 COOKIE = "studio_session"
 SESSION_DAYS = 30
-TOKEN_HOURS = {"verify": 24, "reset": 1}
+RENEW_S = 600                          # a session in use is renewed at most this often (specs/090)
+TOKEN_HOURS = {"verify": 24}
 MIN_PASSWORD = 10
 EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
 _ph = PasswordHasher()
@@ -37,6 +39,8 @@ def _clean_email(email: str) -> str:
 def _check_password(password: str) -> None:
     if len(password or "") < MIN_PASSWORD:
         raise StudioError("weak_password", f"mật khẩu cần ít nhất {MIN_PASSWORD} ký tự", 422)
+    if len(set(password)) == 1:
+        raise StudioError("weak_password", "mật khẩu không được là một ký tự lặp lại", 422)
 
 
 def _new_token(con, account_id: str, purpose: str) -> str:
@@ -137,8 +141,8 @@ def verify(token: str) -> None:
 def login(email: str, password: str, ip: str = "") -> str:
     """Returns a new session token (set as a cookie). Wrong email and wrong password give the same answer."""
     email = (email or "").strip().lower()
-    ratelimit.hit("login_email", email)
-    ratelimit.hit("login_ip", ip)
+    ratelimit.check("login_email", email)
+    ratelimit.check("login_ip", ip)
     with db.read() as con:
         row = con.execute("SELECT * FROM accounts WHERE email = ? AND deleted_at IS NULL", (email,)).fetchone()
     ok = False
@@ -152,12 +156,17 @@ def login(email: str, password: str, ip: str = "") -> str:
             _ph.verify(_ph.hash("x" * MIN_PASSWORD), password or "")     # same time whether the email exists or not
         except VerificationError:
             pass
+    if not ok or row["locked_at"]:                 # only failures count (specs/090 FR-002)
+        ratelimit.note("login_email", email)
+        ratelimit.note("login_ip", ip)
     if not ok:
         raise StudioError("bad_login", "email hoặc mật khẩu không đúng", 401)
     if row["locked_at"]:
         raise StudioError("locked", "tài khoản đã bị khoá", 403)
+    ratelimit.clear("login_email", email)
     token = secrets.token_urlsafe(32)
     with db.tx() as con:
+        con.execute("DELETE FROM sessions WHERE expires_at <= ?", (_at(),))
         con.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?)",
                     (_hash(token), row["id"], _at(), _at(SESSION_DAYS * 86400), ip))
         con.execute("UPDATE accounts SET last_login_at = ? WHERE id = ?", (_at(), row["id"]))
@@ -170,44 +179,53 @@ def logout(token: str) -> None:
 
 
 def current(token: str):
-    """The account of a session token, or None. Raises 403 locked for a locked account."""
+    """The account of a session token, or None. Raises 403 locked for a locked account.
+    A session in use is good for another 30 days (specs/090 FR-003)."""
     if not token:
         return None
     with db.read() as con:
-        row = con.execute("SELECT a.* FROM sessions s JOIN accounts a ON a.id = s.account_id "
+        row = con.execute("SELECT a.*, s.expires_at AS session_ends FROM sessions s JOIN accounts a ON a.id = s.account_id "
                           "WHERE s.token_hash = ? AND s.expires_at > ? AND a.deleted_at IS NULL",
                           (_hash(token), _at())).fetchone()
     if row and row["locked_at"]:
         raise StudioError("locked", "tài khoản đã bị khoá", 403)
+    if row and row["session_ends"] < _at(SESSION_DAYS * 86400 - RENEW_S):
+        try:
+            with db.tx() as con:
+                con.execute("UPDATE sessions SET expires_at = ? WHERE token_hash = ?",
+                            (_at(SESSION_DAYS * 86400), _hash(token)))
+        except sqlite3.OperationalError:          # a busy database: renewed by a later request
+            pass
     return row
 
 
 # ---------- passwords ----------
-def forgot(email: str) -> None:
-    """Always quiet (202): never tells whether an email has an account."""
-    email = (email or "").strip().lower()
-    ratelimit.hit("forgot_email", email)
-    with db.tx() as con:
-        row = con.execute("SELECT id FROM accounts WHERE email = ? AND deleted_at IS NULL", (email,)).fetchone()
-        token = _new_token(con, row["id"], "reset") if row else None
-    if token:
-        mail.queue(email, "reset", {"token": token})
+def _end_sessions(con, account_id: str, keep: str = None) -> None:
+    """Sign an account out of every browser, or of every browser but the one whose session token is `keep`."""
+    con.execute("DELETE FROM sessions WHERE account_id = ? AND token_hash != ?", (account_id, _hash(keep) if keep else ""))
 
 
-def reset(token: str, password: str) -> None:
+def reset_password(email: str, password: str) -> str:
+    """From the studio's own computer (`app reset-password`, specs/090 FR-009): no old password asked. With no
+    email: the only owner. Returns the email."""
     _check_password(password)
     with db.tx() as con:
-        row = con.execute("SELECT * FROM tokens WHERE token_hash = ? AND purpose = 'reset'", (_hash(token or ""),)).fetchone()
-        if not row:
-            raise StudioError("not_found", "liên kết không đúng", 404)
-        if row["used_at"] or row["expires_at"] < _at():
-            raise StudioError("token_expired", "liên kết đã dùng hoặc đã hết hạn", 410)
-        con.execute("UPDATE tokens SET used_at = ? WHERE token_hash = ?", (_at(), row["token_hash"]))
-        con.execute("UPDATE accounts SET password_hash = ? WHERE id = ?", (_ph.hash(password), row["account_id"]))
-        con.execute("DELETE FROM sessions WHERE account_id = ?", (row["account_id"],))   # every old session ends
+        rows = con.execute("SELECT id, email FROM accounts WHERE deleted_at IS NULL AND "
+                           + ("email = ?" if email else "role = 'admin' AND ? IS NULL"),
+                           (email.strip().lower() if email else None,)).fetchall()
+        if not rows:
+            raise StudioError("not_found", "không có người dùng này", 404)
+        if len(rows) > 1:
+            raise StudioError("invalid", "có nhiều chủ xưởng, hãy ghi rõ email: " + ", ".join(r["email"] for r in rows), 422)
+        con.execute("UPDATE accounts SET password_hash = ? WHERE id = ?", (_ph.hash(password), rows[0]["id"]))
+        _end_sessions(con, rows[0]["id"])
+    ratelimit.clear("login_email", rows[0]["email"])
+    ratelimit.clear("login_ip")
+    return rows[0]["email"]
 
 
-def change(account_id: str, email_notify=None, password=None, old_password=None) -> None:
+def change(account_id: str, email_notify=None, password=None, old_password=None, keep: str = None) -> None:
+    """`keep`: the session that stays signed in when the password changes."""
     row = get(account_id)
     if password is not None:
         try:
@@ -218,6 +236,7 @@ def change(account_id: str, email_notify=None, password=None, old_password=None)
     with db.tx() as con:
         if password is not None:
             con.execute("UPDATE accounts SET password_hash = ? WHERE id = ?", (_ph.hash(password), account_id))
+            _end_sessions(con, account_id, keep)
         if email_notify is not None:
             con.execute("UPDATE accounts SET email_notify = ? WHERE id = ?", (1 if email_notify else 0, account_id))
 
@@ -285,7 +304,9 @@ def _keeps_an_owner(con, account_id: str, role: str, disabled: bool, removed: bo
     return others > 0 or (not removed and role == "admin" and not disabled)
 
 
-def update_user(account_id: str, by: str, role: str = None, disabled: bool = None, password: str = None) -> dict:
+def update_user(account_id: str, by: str, role: str = None, disabled: bool = None, password: str = None,
+                keep: str = None) -> dict:
+    """`keep`: the owner's own session, which stays when they change their own password."""
     row = get(account_id)
     if not row:
         raise StudioError("not_found", "không có người dùng này", 404)
@@ -306,8 +327,8 @@ def update_user(account_id: str, by: str, role: str = None, disabled: bool = Non
             con.execute("UPDATE accounts SET locked_at = ? WHERE id = ?", (_at() if disabled else None, account_id))
         if password is not None:
             con.execute("UPDATE accounts SET password_hash = ? WHERE id = ?", (_ph.hash(password), account_id))
-        if disabled or password is not None:
-            con.execute("DELETE FROM sessions WHERE account_id = ?", (account_id,))
+        if disabled or password is not None or (role is not None and role != row["role"]):
+            _end_sessions(con, account_id, keep if account_id == by else None)
     if disabled:                             # stop what runs now, as locking did in 007
         for j in jobs.all_jobs(account_id):
             if j["status"] not in jobs.FINAL:
@@ -318,11 +339,11 @@ def update_user(account_id: str, by: str, role: str = None, disabled: bool = Non
     return user(account_id)
 
 
-def signout_all(account_id: str) -> None:
+def signout_all(account_id: str, keep: str = None) -> None:
     if not get(account_id):
         raise StudioError("not_found", "không có người dùng này", 404)
     with db.tx() as con:
-        con.execute("DELETE FROM sessions WHERE account_id = ?", (account_id,))
+        _end_sessions(con, account_id, keep)
 
 
 def remove_user(account_id: str, by: str) -> None:

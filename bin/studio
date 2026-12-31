@@ -21,7 +21,7 @@
 #   sh bin/studio kit use <phim> [--style S] [--update]   chép bộ dựng của phong cách vào films/<phim>/kit/ (specs/022)
 #   sh bin/studio people list|new|sheet|approve|use|check …   thư viện người thật: vẽ một lần, người dùng duyệt, phim dùng lại (specs/028)
 #   sh bin/studio point status|set|approve|gate <phim> … · edit <phim> <thao tác> … --base F   điểm duyệt và sửa (specs/026)
-#   sh bin/studio app start|status|stop|import [--data D]   cả xưởng trên máy này, không cần Docker (specs/014)
+#   sh bin/studio app start|status|stop|import|reset-password [--data D]   cả xưởng trên máy này, không cần Docker (specs/014)
 #   sh bin/studio topics score|queue|take|made|type|fit|refs|recheck|usage <kênh> … · config youtube-key  chọn đề (specs/013)
 #   sh bin/studio render <phim> [--fps N] [--workers N] [--until S] [--skip-checks R] [--no-stop] [--fresh]  ghi video sau khi kiểm (019, 020)
 #   sh bin/studio page still|events|readcheck <phim> …  chạy công cụ trang của thư viện · deps gpu · config render auto|software

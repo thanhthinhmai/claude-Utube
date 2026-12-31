@@ -123,3 +123,27 @@ class AccountBrowser(unittest.TestCase):
             self.assertTrue(row["deleted_at"])
         finally:
             web.close()
+
+    def test_login_page(self):                                      # specs/090
+        import json
+        import os
+        import subprocess
+        from pathlib import Path
+        from helpers import Server
+        from studio import accounts
+        from studio.server import create_app
+        accounts.signup("owner@example.com", PASSWORD, True, role="admin", verified=True)
+        web = Server(create_app())
+        try:
+            r = subprocess.run(["node", str(Path(__file__).with_name("browser_login.cjs")), web.url, "owner@example.com",
+                                PASSWORD, "me@example.com", NEW], capture_output=True, text=True, timeout=120,
+                               env={**os.environ, "NODE_PATH": str(NODE_MODULES)})
+            if r.returncode == 77:
+                self.skipTest("cannot start a browser")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            res = json.loads(r.stdout.strip().splitlines()[-1])
+            self.assertEqual(res["errors"], [])
+            self.assertLessEqual(res["wide"], 360)
+            accounts.login("me@example.com", NEW)
+        finally:
+            web.close()

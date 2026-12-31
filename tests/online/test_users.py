@@ -57,7 +57,8 @@ class Users(unittest.TestCase):
         self.assertEqual(u["sessions"], 1)
         r = self.a.put(f"{U}/{u['id']}", json={"role": "admin"}, headers=W)
         self.assertEqual(r.json()["role"], "admin")
-        self.assertEqual(m.get(U).status_code, 200)                       # an owner now
+        self.assertEqual(m.get(U).status_code, 401)                       # signs in again (specs/090 FR-010)
+        self.assertEqual(self.login("mem@x.test").get(U).status_code, 200)                       # an owner now
 
     def test_password_signout_and_turn_off(self):
         u = self.add("m@x.test").json()
@@ -90,7 +91,10 @@ class Users(unittest.TestCase):
         self.assertEqual((r.status_code, r.json()["error"]["code"]), (409, "self"))
         r = self.a.put(f"{U}/{self.me}", json={"password": "my own new password"}, headers=W)
         self.assertEqual(r.status_code, 200)                              # resetting one's own password is fine
-        self.a = self.login("boss@x.test", "my own new password")
+        self.assertEqual(self.a.get(U).status_code, 200)                  # and this browser stays (specs/090 FR-005)
+        other = self.login("boss@x.test", "my own new password")
+        self.assertEqual(self.a.post(f"{U}/{self.me}/signout", headers=W).status_code, 204)
+        self.assertEqual((self.a.get(U).status_code, other.get(U).status_code), (200, 401))
         o = self.add("o2@x.test", role="admin").json()
         o2 = self.login("o2@x.test")
         self.assertEqual(o2.put(f"{U}/{self.me}", json={"role": "customer"}, headers=W).status_code, 200)

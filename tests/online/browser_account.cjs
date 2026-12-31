@@ -23,6 +23,7 @@ const [base, email, password, newPassword] = process.argv.slice(2);
   await page.waitForSelector("#notify-msg >> text=Saved.");
   await page.fill("#old", password);
   await page.fill("#new", newPassword);
+  await page.fill("#new2", newPassword);
   await page.click("text=Change password");
   await page.waitForSelector("text=Your password is changed.");
   await page.fill("#del-pw", newPassword);

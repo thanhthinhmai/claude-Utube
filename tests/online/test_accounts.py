@@ -58,16 +58,84 @@ class Accounts(unittest.TestCase):
         finally:
             store.clock = real
 
-    def test_reset_password_ends_old_sessions(self):
-        c = self.p.signup_verified("c@example.com")
-        self.assertEqual(self.post(self.p.client(), "/auth/forgot", {"email": "nobody@example.com"}).status_code, 202)
-        self.assertEqual(self.post(self.p.client(), "/auth/forgot", {"email": "c@example.com"}).status_code, 202)
-        token = self.p.last_link("c@example.com", "reset")
-        self.assertEqual(self.post(self.p.client(), "/auth/reset", {"token": token, "password": "new password 123"}).status_code, 200)
+    def code(self, c, email, password=PASSWORD):
+        return self.post(c, "/auth/login", {"email": email, "password": password}).status_code
+
+    def test_no_reset_by_mail(self):                                     # specs/090 FR-001
+        self.p.signup_verified("c@example.com")
+        self.assertEqual(self.post(self.p.client(), "/auth/forgot", {"email": "c@example.com"}).status_code, 405)
+        self.assertEqual(self.post(self.p.client(), "/auth/reset", {"token": "x", "password": PASSWORD}).status_code, 405)
+        from studio import mail
+        mail.queue("c@example.com", "account_deleted")                   # a reset mail still waiting from before: skipped
+        from studio import db
+        with db.tx() as con:
+            con.execute("UPDATE outbox SET template = 'reset'")
+        self.assertEqual(self.p.flush_mail(), [])
+
+    def test_reset_password_command(self):                               # FR-009
+        import os
+        import subprocess
+        from helpers import REPO
+        from studio import accounts
+        accounts.signup("own@example.com", PASSWORD, True, role="admin", verified=True)
+        member = self.p.signup_verified("mem@example.com")
+        c, new = self.p.client(), "a brand new password"
+        self.assertEqual(self.code(c, "own@example.com"), 200)
+        for _ in range(5):
+            self.code(self.p.client(), "own@example.com", "wrong password!")
+        self.assertEqual(self.code(self.p.client(), "own@example.com"), 429)
+        env = {k: v for k, v in os.environ.items() if k not in ("STUDIO_MODE", "STUDIO_DATA")}
+        env["STUDIO_ADMIN_PASSWORD"] = new
+        cli = [str(REPO / "tools" / ".venv" / "bin" / "python"), str(REPO / "tools" / "studio" / "studio_cli.py"),
+               "app", "reset-password", "--data", str(self.p.data)]
+        run = lambda *a, **e: subprocess.run([*cli, *a], env={**env, **e}, capture_output=True, text=True)   # noqa: E731
+        self.assertEqual(run(STUDIO_ADMIN_PASSWORD="short").returncode, 1)
+        self.assertEqual(run("nobody@example.com").returncode, 1)
+        self.assertEqual(run(STUDIO_JOB="j1").returncode, 1)              # not for a job's agent
+        gone = self.p.data / "nothing here"
+        self.assertEqual(run("--data", str(gone)).returncode, 1)
+        self.assertFalse(gone.exists())
+        self.assertEqual(c.get("/api/v1/me").status_code, 200)            # nothing changed so far
+        r = run()                                                         # no email: the only owner
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn(new, r.stdout + r.stderr)
         self.assertEqual(c.get("/api/v1/me").status_code, 401)
-        c2 = self.p.client()
-        self.assertEqual(self.post(c2, "/auth/login", {"email": "c@example.com", "password": PASSWORD}).status_code, 401)
-        self.assertEqual(self.post(c2, "/auth/login", {"email": "c@example.com", "password": "new password 123"}).status_code, 200)
+        self.assertEqual(member.get("/api/v1/me").status_code, 200)
+        self.assertEqual(self.code(self.p.client(), "own@example.com", new), 200)     # the lock is gone too
+        self.assertEqual(run("Mem@Example.com").returncode, 0)
+        self.assertEqual(self.code(self.p.client(), "mem@example.com", new), 200)
+        accounts.add_user("own2@example.com", PASSWORD, "admin")
+        self.assertEqual(run().returncode, 2)                             # two owners: say which
+
+    def test_own_password_keeps_this_browser(self):                      # FR-004
+        a, b = self.p.signup_verified("p@example.com"), self.p.client()
+        self.code(b, "p@example.com")
+        r = a.put("/api/v1/me", json={"password": "a brand new password", "old_password": PASSWORD}, headers=W)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual((a.get("/api/v1/me").status_code, b.get("/api/v1/me").status_code), (200, 401))
+
+    def test_session_is_renewed_while_used(self):                        # FR-003
+        from studio import store
+        c, idle = self.p.signup_verified("s@example.com"), self.p.client()
+        self.code(idle, "s@example.com")
+        real, day = store.clock, 86400
+        jar = {"Cookie": f"studio_session={c.cookies['studio_session']}"}
+        fresh = self.p.client()
+        try:
+            store.clock = lambda: real() + 20 * day
+            r = fresh.get("/api/v1/me", headers=jar)
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("Max-Age=2592000", r.headers["set-cookie"])
+            store.clock = lambda: real() + 45 * day
+            self.assertEqual(fresh.get("/api/v1/me", headers=jar).status_code, 200)
+            self.assertEqual(idle.get("/api/v1/me").status_code, 401)
+        finally:
+            store.clock = real
+
+    def test_one_repeated_character_is_weak(self):                       # FR-008
+        c = self.p.signup_verified("w@example.com")
+        r = c.put("/api/v1/me", json={"password": "a" * 12, "old_password": PASSWORD}, headers=W)
+        self.assertEqual((r.status_code, r.json()["error"]["code"]), (422, "weak_password"))
 
     def test_signup_closed_and_locked(self):
         from studio import db
@@ -80,13 +148,44 @@ class Accounts(unittest.TestCase):
         self.assertEqual(c.get("/api/v1/me").json()["error"]["code"], "locked")
         self.assertEqual(self.post(self.p.client(), "/auth/login", {"email": "d@example.com", "password": PASSWORD}).json()["error"]["code"], "locked")
 
-    def test_rate_limits(self):
+    def test_only_failures_count(self):                                  # FR-002
+        from studio import store
+        self.p.signup_verified("x@example.com")
+        self.assertEqual([self.code(self.p.client(), "x@example.com") for _ in range(11)], [200] * 11)
+        bad = lambda n: [self.code(self.p.client(), "x@example.com", "wrong password!") for _ in range(n)]   # noqa: E731
+        self.assertEqual(bad(4), [401] * 4)
+        self.assertEqual(self.code(self.p.client(), "x@example.com"), 200)        # clears the four of the email
+        from studio import ratelimit
+        ratelimit.clear("login_ip")                                               # the address keeps them: next test
+        self.assertEqual(bad(5), [401] * 5)
+        r = self.post(self.p.client(), "/auth/login", {"email": "X@example.com", "password": PASSWORD})
+        self.assertEqual((r.status_code, r.json()["error"]["code"]), (429, "rate_limited"))
+        self.assertEqual(int(r.headers["retry-after"]), r.json()["error"]["retry_after"])
+        self.assertTrue(880 < r.json()["error"]["retry_after"] <= 901)
+        real = store.clock
+        try:
+            store.clock = lambda: real() + 901
+            self.assertEqual(self.code(self.p.client(), "x@example.com"), 200)
+        finally:
+            store.clock = real
+
+    def test_one_address_is_limited_too(self):
         c = self.p.client()
-        codes = [self.post(c, "/auth/login", {"email": "x@example.com", "password": "wrong password!"}).status_code for _ in range(11)]
-        self.assertEqual(codes[:10], [401] * 10)
-        r = self.post(c, "/auth/login", {"email": "x@example.com", "password": "wrong password!"})
-        self.assertEqual(r.status_code, 429)
-        self.assertGreater(int(r.headers["retry-after"]), 0)
+        self.assertEqual([self.code(c, f"n{i}@example.com", "wrong password!") for i in range(6)], [401] * 5 + [429])
+
+    def test_each_client_computer_has_its_own_address(self):             # the desktop gateway sends X-Forwarded-For
+        import httpx
+        from helpers import Server
+        from studio.server import create_app
+        web = Server(create_app())
+        try:
+            def code(ip):
+                return httpx.post(f"{web.url}/api/v1/auth/login", json={"email": f"{ip}@example.com", "password": "wrong password!"},
+                                  headers={**W, "X-Forwarded-For": ip}).status_code
+            self.assertEqual([code("10.0.0.5") for _ in range(6)], [401] * 5 + [429])
+            self.assertEqual(code("10.0.0.6"), 401)
+        finally:
+            web.close()
 
     def test_csrf(self):
         c = self.p.client()

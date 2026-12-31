@@ -1,5 +1,5 @@
 {
-  "tag": {"name": "Auth", "description": "First-visit setup, signing in and out with a session cookie, and password reset links."},
+  "tag": {"name": "Auth", "description": "First-visit setup, signing in and out with a session cookie. A forgotten password is set again by the owner in Settings → Users."},
   "operations": {
     "POST /api/v1/auth/signup": {
       "summary": "Sign up (closed)",
@@ -23,22 +23,12 @@
     },
     "POST /api/v1/auth/login": {
       "summary": "Sign in",
-      "description": "Body `{email, password}`. Sets an HTTP-only session cookie valid for 30 days and answers `{\"ok\": true}`. A wrong email and a wrong password give the same 401 `bad_login`; 403 `locked` for a locked account; 429 `rate_limited` (with `Retry-After`) after too many tries per email or address. Agents should use an API token rather than this cookie.",
+      "description": "Body `{email, password}`. Sets an HTTP-only session cookie, good for 30 days from its last use, and answers `{\"ok\": true}`. A wrong email and a wrong password give the same 401 `bad_login`; 403 `locked` for a locked account; 429 `rate_limited` (with `Retry-After`) and `error.retry_after` in seconds, after 5 failed tries for one email or from one address in 15 minutes. Agents should use an API token rather than this cookie.",
       "access": "public"
     },
     "POST /api/v1/auth/logout": {
       "summary": "Sign out",
       "description": "Ends the session named by the session cookie (if any), clears the cookie and answers 204 with no body. Calling it without a session is harmless.",
-      "access": "public"
-    },
-    "POST /api/v1/auth/forgot": {
-      "summary": "Ask for a password reset email",
-      "description": "Body `{email}`. If the email has an account, a reset link is emailed. Always answers 202 `{\"ok\": true}`, so it never tells whether an account exists; 429 `rate_limited` after too many requests for one email.",
-      "access": "public"
-    },
-    "POST /api/v1/auth/reset": {
-      "summary": "Set a new password from a reset link",
-      "description": "Body `{token, password}`. Sets the new password, uses up the link and signs the account out everywhere; answers `{\"ok\": true}`. Errors: 422 `weak_password`, 404 `not_found` for an unknown link, 410 `token_expired` when used or expired.",
       "access": "public"
     }
   }

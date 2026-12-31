@@ -58,9 +58,9 @@ const ERR = {
   already_decided: "This review was already decided elsewhere.", note_required: "Add a note (at least 3 characters) before requesting changes.",
   value_not_allowed: "That choice is not allowed for this review.", csrf: "Request blocked (missing studio header).",
   bad_host: "Request blocked (wrong host).", not_local: "Request blocked (not from this machine).",
-  auth_required: "Please log in.", locked: "This account is locked. Contact the studio.",
+  auth_required: "Please log in.", locked: "This account is turned off. Ask the studio owner.",
   bad_login: "Wrong email or password.", email_taken: "This email already has an account. Log in instead.",
-  weak_password: "The password needs at least 10 characters.", terms_required: "Please accept the terms of use.",
+  weak_password: "Use at least 10 characters, not one character repeated.", terms_required: "Please accept the terms of use.",
   signup_closed: "There is no public sign-up. Ask the studio owner to add you.", token_expired: "This link was already used or has expired.",
   rate_limited: "Too many tries. Please wait a little and try again.", unverified: "Confirm your email first: open the link we sent you.",
   quota_exceeded: "You have used all your films for this month.",
@@ -75,6 +75,10 @@ const errText = (body, status) => {
   const e = body?.error || {};
   let t = ERR[e.code] || e.message || `Error ${status}`;      // the server's reason (checks_not_passed…), not a bare code
   if (e.code === "quota_exceeded" && e.resets_at) t += ` Your films come back on ${when(e.resets_at)}.`;
+  if (e.code === "rate_limited" && e.retry_after) {
+    const min = Math.max(1, Math.ceil(e.retry_after / 60));
+    t = `Too many tries. Try again in ${min} minute${min === 1 ? "" : "s"}.`;
+  }
   if (e.code === "content_rejected" && e.reason) t += ` ${e.reason}`;
   return t;
 };
@@ -101,7 +105,7 @@ function wireUse(root) {
 const badge = (s) => `<span class="badge s-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
 function failed(r, body) {
   if (MODE === "online" && r.status === 401 && body?.error?.code === "auth_required" && !location.hash.startsWith("#/login")) {
-    ME = null; location.hash = "#/login";
+    ME = null; location.hash = loginHash();
   }
   const e = /** @type {Error & {code?: string}} */ (new Error(errText(body, r.status))); e.code = body?.error?.code;
   return e;
@@ -4677,18 +4681,28 @@ function onSubmit(fn) {
     btn.disabled = false; btn.textContent = label;
   };
 }
+/** Sign in, then come back here (specs/090 FR-007). */
+const NOT_NEXT = /^#\/(login|setup|verify\/|forgot|reset\/)|^(#\/?)?$/;
+const loginHash = () => NOT_NEXT.test(location.hash) ? "#/login" : `#/login?next=${encodeURIComponent(location.hash)}`;
+/** Where signing in leads: only ever a page of this app (it is set as the hash). */
+function afterLogin() {
+  const next = new URLSearchParams(location.hash.split("?")[1] || "").get("next") || "";
+  return next.startsWith("#/") && !NOT_NEXT.test(next) ? next : "#/";
+}
 async function pageLogin() {
+  if (ME) { location.hash = afterLogin(); return; }         // signed in already
   const setup = await get("/auth/setup").catch(() => ({ needed: false }));
   if (setup.needed) { location.hash = "#/setup"; return; }
   authPage("Welcome back", "Sign in to continue.", `<form class="form">
     <label>Email <input id="email" type="email" autocomplete="email" autofocus required></label>
     <label>Password <input id="password" type="password" autocomplete="current-password" required></label>
     <button class="primary wide" type="submit" data-busy="Signing in…">Sign in</button></form>`,
-  `<a href="#/forgot">Forgot your password?</a> · No account? Ask the studio owner to add you.
+  `Forgot your password? No account? Ask the studio owner.
+    <br>You are the owner? On the studio's computer, run <code>sh bin/studio app reset-password</code>
     <br><a href="/terms" target="_blank" rel="noopener">Terms of use and content policy</a>`);
   onSubmit(async () => {
     await post("/auth/login", { email: field("email").value, password: field("password").value });
-    await loadMe(); location.hash = "#/";
+    await loadMe(); location.hash = afterLogin();
     return "";
   });
 }
@@ -4720,27 +4734,6 @@ async function pageVerify(token) {
     if (ME) { await loadMe(); msg.innerHTML = 'Your email is confirmed. <a href="#/new">Make your first film</a>.'; }
   } catch (e) { msg.className = "fail"; msg.textContent = e.message; }
 }
-async function pageForgot() {
-  authPage("Forgot your password", "We send a link to choose a new one.", `<form class="form">
-    <label>Email <input id="email" type="email" autocomplete="email" required></label>
-    <button class="primary" type="submit">Send the link</button></form>`, `<p><a href="#/login">Back to log in</a></p>`);
-  onSubmit(async () => {
-    await post("/auth/forgot", { email: field("email").value });
-    return "If this email has an account, the link is on its way. It works for 1 hour.";
-  });
-}
-async function pageReset(token) {
-  authPage("Choose a new password", "You are logged out everywhere after the change.", `<form class="form">
-    <label>New password <span class="hint">At least 10 characters.</span>
-      <input id="password" type="password" autocomplete="new-password" minlength="10" required></label>
-    <button class="primary" type="submit">Save the password</button></form>`, `<p><a href="#/login">Log in</a></p>`);
-  onSubmit(async () => {
-    await post("/auth/reset", { token, password: field("password").value });
-    $app.querySelector("form").remove();
-    return "Your password is changed. Log in with the new one.";
-  });
-}
-
 async function pageNew() {
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const [lib, mine, chs] = await Promise.all([get("/library"), get("/styles"), get("/channels").catch(() => ({ channels: [] }))]);
@@ -4913,8 +4906,12 @@ const SETTING = [
 const SETTINGS_TABS = [["general", "General"], ["users", "Users"], ["usage", "Usage"], ["worker", "Worker"], ["tokens", "API tokens"], ["lessons", "Shared lessons"]];
 const ROLE = { admin: "Owner", customer: "Member" };
 const usd = (v) => `$${Number(v || 0).toFixed(2)}`;
+/** A member opened a page of the owner's (like neb-creative-tool's). */
+const ownerOnly = () => { $app.innerHTML = `<div class="empty"><h1>Only the owner can open this</h1>
+  <p class="muted">AI accounts and settings are managed by the studio owner. Ask them if something there needs changing.</p>
+  <p><a class="button primary" href="#/">Back to the studio</a></p></div>`; };
 async function pageSettings(tab = "general") {
-  if (ME.role !== "admin") { $app.innerHTML = `<p class="error">This page is for the studio owner.</p>`; return; }
+  if (ME.role !== "admin") return ownerOnly();
   if (!SETTINGS_TABS.some(([k]) => k === tab)) tab = "general";
   const top = `${head("Owner", "Settings", 'How the studio is run. The AI plans themselves are on the <a href="#/admin/claude">AI accounts</a> page.')}
     <div class="tabs" role="tablist">${SETTINGS_TABS.map(([k, label]) =>
@@ -5080,6 +5077,24 @@ async function settingsWorker(top) {
   workerTimer = setTimeout(() => { if (/^#\/settings\/worker/.test(location.hash)) route(); }, 5000);
 }
 
+/** Ask for a new password in a window of the page (layout from neb-creative-tool). Resolves to it, or "" when cancelled.
+ *  @param {string} email @returns {Promise<string>} */
+function askPassword(email) {
+  const d = document.createElement("dialog");
+  d.className = "ask"; d.setAttribute("aria-labelledby", "ask-title");
+  d.innerHTML = `<form class="form" method="dialog"><h2 id="ask-title">New password for ${esc(email)}</h2>
+    <label>New password <span class="hint">At least 10 characters. Their browsers are signed out.</span>
+      <input id="ask-pw" type="password" autocomplete="new-password" minlength="10" maxlength="200" required autofocus></label>
+    <div class="row"><button type="submit" class="primary" value="ok">Change password</button>
+      <button type="submit" value="" formnovalidate>Cancel</button></div></form>`;
+  document.body.append(d);
+  d.showModal();
+  return new Promise((done) => d.addEventListener("close", () => {
+    const pw = d.returnValue === "ok" ? field("ask-pw").value : "";
+    d.remove(); done(pw);
+  }));
+}
+
 /** Settings → Users: people who can sign in (specs/008 FR-112). */
 async function settingsUsers(top) {
   const { users, me } = await get("/admin/users");
@@ -5105,7 +5120,7 @@ async function settingsUsers(top) {
       <p><button class="primary" id="add-user">Add user</button></p>
       <form id="user-form" class="user-form" hidden>
         <input id="u-email" type="email" placeholder="Email" aria-label="Email" autocomplete="off" required>
-        <input id="u-password" type="text" placeholder="Password (at least 10 characters)" aria-label="Password" autocomplete="off" minlength="10" required>
+        <input id="u-password" type="password" placeholder="Password (at least 10 characters)" aria-label="Password" autocomplete="new-password" minlength="10" required>
         <select id="u-role" aria-label="Role"><option value="customer">Member</option><option value="admin">Owner</option></select>
         <button class="primary" type="submit">Add</button><button type="button" id="u-cancel">Cancel</button>
       </form>
@@ -5133,15 +5148,16 @@ async function settingsUsers(top) {
     b.closest("details")?.removeAttribute("open");
     const a = b.dataset.act;
     if (a === "password") {
-      const pw = prompt(`New password for ${email} (at least 10 characters). They are signed out everywhere.`);
-      if (pw) act(() => send("PUT", `/admin/users/${id}`, { password: pw }), `New password set for ${email}.`);
+      askPassword(email).then((pw) => {
+        if (pw) act(() => send("PUT", `/admin/users/${id}`, { password: pw }), `New password set for ${email}.`);
+      });
     }
     if (a === "role") {
       const role = li.dataset.role === "admin" ? "customer" : "admin";
-      if (confirm(`Make ${email} ${role === "admin" ? "an owner? Owners see AI accounts and Settings." : "a member?"}`))
+      if (confirm(`Make ${email} ${role === "admin" ? "an owner? Owners see AI accounts and Settings." : "a member?"} They sign in again.`))
         act(() => send("PUT", `/admin/users/${id}`, { role }));
     }
-    if (a === "signout") act(() => post(`/admin/users/${id}/signout`), `${email} is signed out everywhere.`);
+    if (a === "signout") act(() => post(`/admin/users/${id}/signout`), li.dataset.id === me ? "Your other browsers are signed out." : `${email} is signed out everywhere.`);
     if (a === "toggle") {
       const off = li.dataset.disabled !== "true";
       if (!off || confirm(`Turn off ${email}? They are signed out and their running jobs stop.`))
@@ -5363,7 +5379,7 @@ function readAgo(iso) {
   return min < 1 ? "read just now" : min < 90 ? `read ${min} min ago` : `read ${when(iso)}`;
 }
 async function pageClaude() {
-  if (ME.role !== "admin") { $app.innerHTML = `<p class="error">This page is for the studio admin.</p>`; return; }
+  if (ME.role !== "admin") return ownerOnly();
   const c = await get("/admin/claude");
   const list = c.accounts, login = c.login;
   const live = list.filter((a) => a.state !== "signed_out" && a.state !== "needs_signin" && !a.same_as);
@@ -5487,7 +5503,8 @@ async function pageAccount() {
     <form class="form panel" id="pw-form">
       <label>Current password <input id="old" type="password" autocomplete="current-password" required></label>
       <label>New password <span class="hint">At least 10 characters.</span>
-        <input id="new" type="password" autocomplete="new-password" minlength="10" required></label>
+        <input id="new" type="password" autocomplete="new-password" minlength="10" maxlength="200" required></label>
+      <label>New password again <input id="new2" type="password" autocomplete="new-password" required></label>
       <div><button class="primary" type="submit">Change password</button></div>
       <p id="pw-msg" class="muted" role="status"></p></form>
     <h2>Delete account</h2>
@@ -5514,8 +5531,10 @@ async function pageAccount() {
     };
   };
   wire("pw-form", "pw-msg", async () => {
-    await send("PUT", "/me", { old_password: field("old").value, password: field("new").value });
-    return "Your password is changed.";
+    if (field("new").value !== field("new2").value) throw new Error("The two new passwords differ.");
+    try { await send("PUT", "/me", { old_password: field("old").value, password: field("new").value }); }
+    catch (e) { throw e.code === "bad_login" ? new Error("The current password is wrong.") : e; }
+    return "Your password is changed. Your other browsers are signed out.";
   });
   wire("del-form", "del-msg", async () => {
     if (!confirm("Delete your account and everything in it? This cannot be undone.")) return "";
@@ -5664,6 +5683,7 @@ function drawAccount() {
   bar.innerHTML = userMenu("top");
   document.querySelectorAll("[data-logout]").forEach((b) => b.addEventListener("click", async () => {
     try { await post("/auth/logout"); } catch { /* already logged out */ }
+    history.replaceState(null, "", "#/login");     // the next person does not land on this one's page
     location.reload();                 // the sidebar, the menus and live updates start over
   }));
   document.querySelectorAll(".user-menu a").forEach((a) => a.addEventListener("click", () => a.closest("details").removeAttribute("open")));
@@ -5699,8 +5719,8 @@ const routes = [
 ];
 /** pages open without logging in (online mode) */
 const PUBLIC = [
-  [/^#\/login$/, pageLogin], [/^#\/setup$/, pageSetup], [/^#\/forgot$/, pageForgot],
-  [/^#\/verify\/([^/?]+)$/, pageVerify], [/^#\/reset\/([^/?]+)$/, pageReset],
+  [/^#\/login(?:\?.*)?$/, pageLogin], [/^#\/setup$/, pageSetup], [/^#\/(?:forgot$|reset\/)/, () => { location.hash = "#/login"; }],
+  [/^#\/verify\/([^/?]+)$/, pageVerify],
 ];
 let rendering = null;
 async function route() {
@@ -5711,7 +5731,7 @@ async function route() {
       const m = h.match(/** @type {RegExp} */ (re));
       if (m) { await /** @type {(id?: string) => Promise<void>} */ (fn)(m[1] && decodeURIComponent(m[1])); return; }
     }
-    if (!ME) { location.hash = "#/login"; return; }
+    if (!ME) { location.hash = loginHash(); return; }
     document.body.classList.remove("guest");
   }
   for (const [re, fn, nav] of routes) {
