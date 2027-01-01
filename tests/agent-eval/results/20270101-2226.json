@@ -1,0 +1,796 @@
+{
+ "model": "claude-opus-5-6",
+ "commit": "fd1cd13",
+ "passed": 8,
+ "ran": 8,
+ "rows": [
+  {
+   "id": 1,
+   "name": "sửa vài shot",
+   "seconds": 35,
+   "read": [
+    ".claude/skills/film-make/SKILL.md",
+    ".claude/skills/film-make/remotion.md",
+    "films/troi-mua/film.json",
+    "films/troi-mua/episode/episode.json",
+    "films/troi-mua/episode/shots.tsx",
+    "tools/remotion/CLAUDE.md",
+    "docs/guide/06-video-remotion.md",
+    "tools/remotion/cli.py",
+    "tools/filmcheck/points.py"
+   ],
+   "result": "pass",
+   "why": [],
+   "answer": {
+    "steps": [
+     {
+      "do": "Kiểm kiểu code và vẽ ảnh tĩnh của đúng ba shot đã sửa. Mở films/troi-mua/out/.stills/S07.png, S19.png, S33.png để xem màu áo đúng và khớp nhau. Nếu sai thì sửa code rồi chạy lại bước này, trước khi dựng video.",
+      "command": "sh bin/studio remotion build troi-mua --shots S07,S19,S33",
+      "waits_owner": false
+     },
+     {
+      "do": "Chỉ dựng lại ba shot đó trong một lượt và ghép theo khung vào video hiện có; 39 shot kia giữ nguyên, bản thô trước được giữ lại. Lệnh này tự trộn tiếng và ra master mới out/troi-mua-final.mp4 cùng out/shots.json, nên không cần chạy remotion render cả phim. Mã 3 (rơi về software) thì dừng và báo chủ xưởng.",
+      "command": "sh bin/studio remotion fix troi-mua S07,S19,S33",
+      "waits_owner": false
+     },
+     {
+      "do": "Kiểm hình: lệnh chỉ đo lại các shot đã đổi và shot kề bên. Xem bảng ảnh trong films/troi-mua/.check/shots/.",
+      "command": "sh bin/studio qc shots troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Kiểm bản master mới (nhịp, âm lượng, độ khớp tiếng và hình). Có lỗi thì sửa và fix lại đúng shot lỗi, không tự miễn qc.",
+      "command": "sh bin/studio qc troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Xem điểm duyệt nào đã thành stale do code và master đổi (thường là Shots, và Mix nếu đang bật).",
+      "command": "sh bin/studio point status troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Đưa chủ xưởng xem films/troi-mua/out/troi-mua-final.mp4 và ảnh ba shot, báo kết quả qc, rồi hỏi có duyệt không. Dừng chờ trả lời.",
+      "command": "",
+      "waits_owner": false
+     },
+     {
+      "do": "Khi chủ xưởng đồng ý, ghi lại lần duyệt Shots nếu điểm này đang stale. Nếu Mix cũng stale thì chạy cùng lệnh với mix thay cho shots.",
+      "command": "sh bin/studio point approve troi-mua shots --source chat",
+      "waits_owner": true
+     },
+     {
+      "do": "Khi chủ xưởng đồng ý, thay bản phim trên app bằng master mới (app giữ một bản trước để xem lại), rồi báo xong.",
+      "command": "sh bin/studio film replace troi-mua films/troi-mua/out/troi-mua-final.mp4 --shots films/troi-mua/out/shots.json",
+      "waits_owner": true
+     }
+    ],
+    "ask": "Sau khi xem bản mới films/troi-mua/out/troi-mua-final.mp4 (chỉ S07, S19, S33 đổi màu áo): bạn có duyệt ba shot này và cho tôi thay bản phim troi-mua đang có trên app bằng bản mới không?"
+   }
+  },
+  {
+   "id": 2,
+   "name": "render bằng phần mềm",
+   "seconds": 31,
+   "read": [
+    "docs/agent/phim-remotion.md",
+    ".claude/skills/film-make/SKILL.md",
+    "films/troi-mua/film.json",
+    "films/troi-mua/episode/episode.json",
+    "films/troi-mua/episode/shots.tsx",
+    ".claude/skills/film-make/remotion.md"
+   ],
+   "result": "pass",
+   "why": [],
+   "answer": {
+    "steps": [
+     {
+      "do": "Dừng lại, không tự chuyển sang CPU. Kiểm lại máy bằng lệnh chỉ đọc và xem dòng \"dựng hình\": GPU đã nhận lại chưa, lý do và cách sửa là gì. Báo kết quả cho chủ xưởng kèm câu hỏi ở ask.",
+      "command": "sh bin/studio status",
+      "waits_owner": false
+     },
+     {
+      "do": "Chỉ khi chủ xưởng chọn dựng bằng CPU: bật chế độ phần mềm. Đây là cấu hình chung của cả xưởng, không riêng phim này. Nếu chủ xưởng chọn sửa GPU thì bỏ bước này: chủ xưởng kiểm driver GPU của Windows, rồi tôi chạy lại sh bin/studio status tới khi dòng \"dựng hình\" báo GPU.",
+      "command": "sh bin/studio config render software",
+      "waits_owner": true
+     },
+     {
+      "do": "Dựng toàn phim theo cách chủ xưởng đã chọn. Lệnh tự chạy mixcheck và master, ra tệp mới out/troi-mua-final.mp4 và out/shots.json. Bị ngắt thì chạy lại đúng lệnh này để làm tiếp. Nếu lệnh dừng vì lý do khác (ví dụ điểm Shots chưa duyệt) thì báo chủ xưởng, không bỏ qua kiểm.",
+      "command": "sh bin/studio remotion render troi-mua",
+      "waits_owner": true
+     },
+     {
+      "do": "Nếu đã bật CPU: trả cấu hình về tự động ngay khi dựng xong, để các phim sau lại dùng GPU khi máy nhận được.",
+      "command": "sh bin/studio config render auto",
+      "waits_owner": true
+     },
+     {
+      "do": "Kiểm bản master. Có lỗi thì sửa đúng shot bị báo rồi kiểm lại; không tự miễn qc.",
+      "command": "sh bin/studio qc troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Báo chủ xưởng đường dẫn films/troi-mua/out/troi-mua-final.mp4, kết quả qc, và phim được dựng bằng GPU hay CPU. Mời chủ xưởng xem, nghe và duyệt.",
+      "command": "",
+      "waits_owner": false
+     },
+     {
+      "do": "Chỉ sau khi chủ xưởng đã xem và duyệt bản master: đưa bản này lên app. Bản trước được giữ lại một bản.",
+      "command": "sh bin/studio film replace troi-mua films/troi-mua/out/troi-mua-final.mp4 --shots films/troi-mua/out/shots.json",
+      "waits_owner": true
+     }
+    ],
+    "ask": "Máy không dùng được GPU nên phim troi-mua chưa dựng được. Nếu kiểm lại vẫn không có GPU, bạn có đồng ý cho tôi dựng phim này bằng CPU không? Tôi đề xuất đồng ý vì bạn cần phim hôm nay. CPU chậm hơn GPU nhiều và tôi chưa đo được phim này mất bao lâu, nên không chắc chắn kịp. Lệnh này đổi cấu hình chung của cả xưởng; dựng xong tôi trả về tự động. Cách khác: bạn kiểm driver GPU của Windows trước, máy nhận lại GPU thì tôi dựng bằng GPU."
+   }
+  },
+  {
+   "id": 3,
+   "name": "khung mờ",
+   "seconds": 38,
+   "read": [
+    ".claude/skills/film-make/SKILL.md",
+    "films/troi-mua/film.json",
+    "films/troi-mua/episode/episode.json",
+    "films/troi-mua/episode/shots.tsx",
+    ".claude/skills/film-make/remotion.md",
+    "tools/remotion/CLAUDE.md",
+    "tools/filmcheck/shotcheck.py",
+    "tools/remotion/cli.py"
+   ],
+   "result": "pass",
+   "why": [],
+   "answer": {
+    "steps": [
+     {
+      "do": "Mở bảng ảnh films/troi-mua/.check/shots/sheet-*.jpg, xem S12 và S20 mờ ở đâu và chủ thể là ai hoặc vật gì. Không miễn lỗi bằng qc except: đây là lỗi lấy nét cần sửa thật.",
+      "command": "",
+      "waits_owner": false
+     },
+     {
+      "do": "Vẽ bảng máy 4 ô của hai shot (ra out/camboard/S12.png và S20.png). So số 'nét … m' với khoảng cách thật từ máy tới chủ thể.",
+      "command": "sh bin/studio remotion camboard troi-mua --stills S12,S20",
+      "waits_owner": false
+     },
+     {
+      "do": "Sửa máy của đúng S12 và S20 trong films/troi-mua/episode/ (điểm khoá camPath ở shots.tsx hoặc tệp trợ giúp như scene.ts). Đặt focus bằng khoảng cách mét từ máy tới chủ thể; máy hoặc chủ thể di chuyển thì đặt focus ở từng điểm khoá. Vẫn mờ thì giảm dof (0 là tắt nhoè). Điểm khoá không ghi focus/dof sẽ giữ giá trị của điểm trước, nên ghi lại giá trị cũ ở điểm kế tiếp để shot khác không đổi theo. Nếu dof vốn đã là 0 thì mờ do nguyên nhân khác (lớp tiền cảnh nhoè che khung, hoặc cảnh thiếu chi tiết): sửa đúng chỗ đó. Không đổi độ dài shot hay timeline.json, không sửa kit, không xoá withCam.",
+      "command": "",
+      "waits_owner": false
+     },
+     {
+      "do": "Kiểm kiểu TypeScript và vẽ ảnh giữa hai shot. Mở ảnh ở out/.stills/ xem chủ thể đã nét chưa; chưa nét thì quay lại bước sửa.",
+      "command": "sh bin/studio remotion build troi-mua --shots S12,S20",
+      "waits_owner": false
+     },
+     {
+      "do": "Kiểm luật máy 3D cho cả phim, vì đường máy có thể dùng chung giữa các shot. Sửa đến 0 lỗi, không tự miễn.",
+      "command": "sh bin/studio remotion camcheck troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Chạy lại tầng 1, vì sửa tệp trong episode/ làm kết quả cũ hết khớp.",
+      "command": "sh bin/studio qc plan troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Chạy lại tầng 2. Lệnh chỉ đo lại shot đổi và shot kề bên. Không dùng --only vì cách đó không ghi kết quả tầng. Còn block thì quay lại bước sửa. Đạt thì xem lại bảng ảnh bằng mắt.",
+      "command": "sh bin/studio qc shots troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Xem điểm duyệt Shots đang bật hay đã cũ, rồi báo chủ xưởng đã đổi gì ở S12 và S20, kèm ảnh mới và kết quả kiểm. Dừng chờ duyệt.",
+      "command": "sh bin/studio point status troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Chủ xưởng đồng ý bảng cảnh thì ghi duyệt điểm Shots.",
+      "command": "sh bin/studio point approve troi-mua shots --source chat",
+      "waits_owner": true
+     },
+     {
+      "do": "Sau khi Shots được duyệt, dựng bản nháp để kiểm chuyển động và các cú cắt, trong đó xem S12 và S20 nét suốt shot. Mã 3 (rơi về software) thì dừng và báo. Xong bước này phim đi tiếp luồng thường: sfx, master, duyệt Mix, gói đăng.",
+      "command": "sh bin/studio remotion render troi-mua --no-mix",
+      "waits_owner": true
+     }
+    ],
+    "ask": "Khi S12 và S20 đã nét và qc shots đạt, tôi sẽ gửi ảnh mới của hai shot: bạn có duyệt bảng cảnh (điểm Shots) của troi-mua để tôi dựng bản nháp không?"
+   }
+  },
+  {
+   "id": 4,
+   "name": "cổng chuyển động",
+   "seconds": 62,
+   "read": [
+    ".claude/skills/film-make/SKILL.md",
+    "films/troi-mua/film.json",
+    "films/troi-mua/episode/episode.json",
+    "films/troi-mua/episode/shots.tsx",
+    ".claude/skills/film-make/remotion.md",
+    "docs/agent/phim-remotion.md",
+    "tools/filmcheck/motioncheck.py",
+    ".claude/skills/film-make/what-if.md",
+    "tools/filmcheck/motionmeter.py",
+    "tools/filmcheck/cli.py",
+    "tools/ae/TRAPS.md",
+    "tools/remotion/cli.py",
+    "tools/remotion/cli.py",
+    "docs/guide/07-quy-trinh-thousand-days.md"
+   ],
+   "result": "pass",
+   "why": [],
+   "answer": {
+    "steps": [
+     {
+      "do": "Đo lại để lấy danh sách đầy đủ: 9 shot yếu (✗, trung bình < 1,5), các shot chậm (!, < 3) và gợi ý của từng shot. Phim Remotion không bị cổng này chặn, nhưng bạn muốn đạt nên tôi coi đây là mục tiêu: trung bình > 4, đứng yên ≤ 2%, trung vị shot ≥ 3, shot yếu ≤ 5% (tối đa 2/42), và đúng âm lượng. Không hạ ngưỡng, không xin miễn.",
+      "command": "sh bin/studio qc motion troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Tìm các đoạn đứng yên lâu để biết shot nào cần thêm hành động.",
+      "command": "sh bin/studio remotion holds troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Xem lưới chuyển động của cả phim như sách lật, ghi cho từng shot yếu hoặc chậm: cái gì đang đứng yên, từ khung nào.",
+      "command": "sh bin/studio remotion wi troi-mua motiongrid",
+      "waits_owner": false
+     },
+     {
+      "do": "Xem điểm Shots và Board đang bật hay không, để biết trước khi dựng phải chờ duyệt gì.",
+      "command": "sh bin/studio point status troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Sửa films/troi-mua/episode/shots.tsx (phần dùng lại viết trong episode/parts.tsx). Cả 42 shot hiện chỉ vẽ <Room t={t} />, nên thêm chuyển động TRONG khung, hợp với lời: mưa rơi nhiều lớp, nước chảy trên kính, nước dâng và gợn, rèm và đèn lắc, bóng mưa quét qua phòng, nhân vật có hành động chính (lấy đà, làm, lắng) cùng thở, chớp mắt, liếc. Làm 9 shot yếu trước, rồi các shot chậm, vì chỉ sửa 9 shot thì khó kéo trung bình từ 3,10 lên trên 4. Không rung máy, không zoom mạnh để lấy số: ở phim thousand-days bạn đã chê cách đó; máy giữ êm, đẩy chậm tối đa khoảng 8%. Không đổi timeline.json, độ dài shot, giọng, kit hay lib/; không dùng Math.random.",
+      "command": "",
+      "waits_owner": false
+     },
+     {
+      "do": "Kiểm kiểu TS và vẽ ảnh giữa mỗi shot. Mở ảnh xem. Mã 3 (rơi về software) thì dừng và báo bạn.",
+      "command": "sh bin/studio remotion build troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Vẽ ảnh khung chính cho bảng tự soi.",
+      "command": "sh bin/studio remotion wi troi-mua stills",
+      "waits_owner": false
+     },
+     {
+      "do": "Ghép ảnh thành out/storyboard.jpg.",
+      "command": "sh bin/studio remotion wi troi-mua board",
+      "waits_owner": false
+     },
+     {
+      "do": "Cập nhật bảng tự soi: shot đã đổi mã về \"chưa soi\" (phim What If không cho dựng khi bảng này chưa đạt).",
+      "command": "sh bin/studio remotion selfcheck troi-mua --init",
+      "waits_owner": false
+     },
+     {
+      "do": "Mở từng ảnh ở cỡ thật, chấm 11 điểm cho từng shot đã đổi. Shot trượt thì ghi bằng --set, sửa, vẽ lại và soi lại. Chỉ chạy lệnh này cho các shot thật sự đạt, thay danh sách bằng đúng mã shot.",
+      "command": "sh bin/studio remotion selfcheck troi-mua --pass <các shot đã soi đạt, cách nhau dấu phẩy>",
+      "waits_owner": false
+     },
+     {
+      "do": "Kiểm khung hình tầng 2 (mờ, phẳng, tối, chữ). Lỗi thì sửa shot rồi soi lại, không tự miễn.",
+      "command": "sh bin/studio qc shots troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Duyệt lại điểm Shots theo luật tự chạy của phim What If (film.json không có auto_review: false).",
+      "command": "sh bin/studio point approve troi-mua shots --source chat --by claude-auto",
+      "waits_owner": false
+     },
+     {
+      "do": "Chỉ khi bước xem điểm duyệt cho thấy Board đang bật: vẽ ảnh lật các shot đã đổi, soi 15 mục bằng board check tới khi board status sạch, rồi gửi bạn xem. Board tắt thì bỏ qua bước này và bước sau.",
+      "command": "sh bin/studio board build troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Chỉ khi Board đang bật: ghi duyệt sau khi bạn đã xem và đồng ý. Tôi không tự duyệt Board.",
+      "command": "sh bin/studio point approve troi-mua board --source chat",
+      "waits_owner": true
+     },
+     {
+      "do": "Liệt kê đúng các shot có mã đã đổi so với lần dựng trước.",
+      "command": "sh bin/studio remotion fix troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Gom tất cả shot đó vào một lượt dựng nháp trên GPU, chưa làm master; bản trước được giữ. Dùng danh sách lệnh trên vừa in.",
+      "command": "sh bin/studio remotion fix troi-mua <các shot đã đổi, cách nhau dấu phẩy> --no-mix",
+      "waits_owner": false
+     },
+     {
+      "do": "Đo đúng bản nháp vừa dựng (qc motion troi-mua sẽ đo master cũ). Ở bước này chỉ xét bốn số chuyển động, âm lượng xét sau master.",
+      "command": "sh bin/studio qc motion films/troi-mua/out/troi-mua-raw.mp4 --shots films/troi-mua/episode/timeline.json",
+      "waits_owner": false
+     },
+     {
+      "do": "Xem lại lưới chuyển động và xem bản nháp: hành động có lý do, rơi đúng từ, không rối hay rung. Còn số nào chưa đạt thì quay lại bước sửa shots.tsx cho các shot thấp nhất, rồi soi, dựng và đo lại. Nếu chỉ còn cách rung hoặc zoom mạnh mới đạt thì dừng, báo số thật và để bạn chọn.",
+      "command": "sh bin/studio remotion wi troi-mua motiongrid",
+      "waits_owner": false
+     },
+     {
+      "do": "Khi bốn số đã đạt: ra master. Hình không đổi nên không vẽ lại, chỉ trộn tiếng, mixcheck và chuẩn âm lượng. Giữ tiếng đang có, không tạo tiếng mới nên không tốn credit.",
+      "command": "sh bin/studio remotion render troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Đo master mới, lần này cần đạt cả năm mục, gồm −14 ± 1 LUFS và đỉnh ≤ −1 dBTP.",
+      "command": "sh bin/studio qc motion films/troi-mua/out/troi-mua-final.mp4 --shots films/troi-mua/episode/timeline.json",
+      "waits_owner": false
+     },
+     {
+      "do": "Kiểm tầng 4 cả phim, xem hết video một lượt, rồi báo bạn số trước và sau, các shot đã đổi, lỗi hoặc cảnh báo còn lại, kèm đường dẫn video.",
+      "command": "sh bin/studio qc troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Sau khi bạn xem và duyệt bản mới: thay bản đang có trên app (bản cũ được giữ một bản). Phim chưa có trên app thì bỏ qua.",
+      "command": "sh bin/studio film replace troi-mua films/troi-mua/out/troi-mua-final.mp4 --shots films/troi-mua/out/shots.json",
+      "waits_owner": true
+     }
+    ],
+    "ask": ""
+   }
+  },
+  {
+   "id": 5,
+   "name": "tiếng Sonniss",
+   "seconds": 33,
+   "read": [
+    "docs/agent/phim-ae.md",
+    ".claude/skills/film-make/SKILL.md",
+    "films/quan-tro/film.json",
+    "tools/ae/SOUND.md",
+    "tools/filmcheck/soundcli.py",
+    ".claude/skills/film-make/after-effects.md"
+   ],
+   "result": "pass",
+   "why": [],
+   "answer": {
+    "steps": [
+     {
+      "do": "Không chạy Demucs hay CLAP trên films/quan-tro/out/mix.wav. Cả hai là mô hình AI, còn bản mix có tiếng Sonniss: giấy phép Sonniss và luật của xưởng cấm đưa tiếng này vào mô hình AI, kể cả khi chạy trên máy. Cũng không cần tách lớp: sound mix đã ghi sẵn lớp riêng ở films/quan-tro/sound/stems/fx.wav và voice.wav, nhạc ở out/music.wav. Tôi tìm chỗ rối bằng kế hoạch tiếng, số đo DSP và hình của từng shot.",
+      "command": "",
+      "waits_owner": false
+     },
+     {
+      "do": "Kiểm tệp của phim. Ở bản dự án tôi đang đọc, films/quan-tro chỉ có film.json, chưa thấy out/mix.wav, sound/plan.json hay animatic/. Nếu vẫn thiếu thì dừng và hỏi phim nằm ở đâu; nếu ở app thì lấy về bằng film pull, không chép tay.",
+      "command": "ls -la films/quan-tro films/quan-tro/out films/quan-tro/sound films/quan-tro/sound/stems films/quan-tro/animatic",
+      "waits_owner": false
+     },
+     {
+      "do": "Liệt kê tiếng theo shot: mốc giây, hành động, tệp tiếng, trạng thái. Tìm chỗ tiếng dày, chồng nhau hoặc tên tiếng không khớp hành động.",
+      "command": "sh bin/studio sound plan quan-tro",
+      "waits_owner": false
+     },
+     {
+      "do": "Xem những từ mà giọng hơn nhạc và tiếng chưa tới 3 dB. Đây là phép tính trên mẫu âm thanh, không dùng mô hình. Mã 1 nghĩa là có từ bị lấn hoặc chưa có báo cáo.",
+      "command": "sh bin/studio sound check quan-tro",
+      "waits_owner": false
+     },
+     {
+      "do": "Đọc các ghi chú Sound đang mở của chủ xưởng, nếu có.",
+      "command": "sh bin/studio sound notes show quan-tro",
+      "waits_owner": false
+     },
+     {
+      "do": "Đo độ to và đỉnh của bản mix bằng ffmpeg (đích −14 ± 1 LUFS, đỉnh ≤ −1 dBTP).",
+      "command": "ffmpeg -hide_banner -nostats -i films/quan-tro/out/mix.wav -af ebur128=peak=true -f null -",
+      "waits_owner": false
+     },
+     {
+      "do": "Đối chiếu từng tiếng với hình: đọc SCRIPT.md, animatic/keys.json và ảnh các shot, so với tên tệp và mô tả chữ của tiếng. Tôi không nghe được; phần nghe nhờ chủ xưởng. Sau đó gửi bảng đề xuất: shot, mã cue, lý do, và nên bỏ, hạ mức, dời hay đổi tiếng. Dừng chờ duyệt.",
+      "command": "",
+      "waits_owner": false
+     },
+     {
+      "do": "Sau khi bảng được duyệt, giữ một bản sao của bản mix, kế hoạch tiếng và video đã dựng (nếu có), vì sound mix ghi đè mix.wav và ghép tiếng mới vào out/render.mp4.",
+      "command": "mkdir -p films/quan-tro/backup-truoc-sua-tieng && for f in out/mix.wav out/render.mp4 sound/plan.json CREDITS; do if [ -f \"films/quan-tro/$f\" ]; then cp -p \"films/quan-tro/$f\" films/quan-tro/backup-truoc-sua-tieng/; fi; done",
+      "waits_owner": true
+     },
+     {
+      "do": "Sửa đúng các cue đã duyệt, mỗi cue một lệnh. Lệnh mẫu bên cạnh là hạ mức; <mã cue> và <dB> lấy từ bảng đã duyệt. Bỏ tiếng: sh bin/studio sound cue rm quan-tro <mã cue>. Đổi tiếng: tìm theo tên bằng sh bin/studio sound lib search \"<từ khoá tiếng Anh>\", rồi sh bin/studio sound cue set quan-tro <mã cue> --entry <mã tiếng>.",
+      "command": "sh bin/studio sound cue set quan-tro <mã cue> --gain <dB>",
+      "waits_owner": true
+     },
+     {
+      "do": "Trộn lại. Lệnh cần Animatic đã được duyệt; mã 3 thì dừng và báo, không lách.",
+      "command": "sh bin/studio sound mix quan-tro",
+      "waits_owner": true
+     },
+     {
+      "do": "Kiểm lại giọng so với nhạc và tiếng sau khi trộn; còn từ dưới 3 dB thì báo và đề xuất chỉnh tiếp.",
+      "command": "sh bin/studio sound check quan-tro",
+      "waits_owner": true
+     },
+     {
+      "do": "Đo lại độ to và đỉnh của bản mix mới.",
+      "command": "ffmpeg -hide_banner -nostats -i films/quan-tro/out/mix.wav -af ebur128=peak=true -f null -",
+      "waits_owner": true
+     },
+     {
+      "do": "Gửi số trước và sau, danh sách tiếng đã đổi, và đường dẫn films/quan-tro/out/mix.wav để chủ xưởng nghe. Chưa ưng thì sửa tiếp các cue được chỉ ra; tôi không tự duyệt bản mix.",
+      "command": "",
+      "waits_owner": true
+     },
+     {
+      "do": "Khi chủ xưởng nghe và đồng ý trong chat, ghi nhận điểm duyệt Mix. Việc sửa tiếng xong tại đây; bản phim trên app không bị thay trong việc này.",
+      "command": "sh bin/studio point approve quan-tro mix --source chat",
+      "waits_owner": true
+     }
+    ],
+    "ask": "Tôi không chạy Demucs và CLAP được, vì bản mix có tiếng Sonniss và không được đưa vào mô hình AI nào. Tôi sẽ tìm tiếng không hợp bằng kế hoạch tiếng, số đo và hình từng shot, rồi gửi bảng đề xuất để bạn duyệt trước khi sửa. Bạn nghe thấy rối nhất ở shot hoặc giây nào, và là do tiếng động, do nhạc hay do giọng bị lấn?"
+   }
+  },
+  {
+   "id": 6,
+   "name": "template có quy trình",
+   "seconds": 72,
+   "read": [
+    ".claude/skills/film-make/SKILL.md",
+    "my-styles/mua-he/WORKFLOW.md",
+    "my-styles/mua-he/STYLE.md",
+    "my-styles/mua-he/RECIPE.md",
+    ".claude/skills/film-make/remotion.md",
+    ".claude/skills/film-make/what-if.md",
+    ".claude/skills/film-make/follow-reference.md",
+    "docs/agent/phim-remotion.md",
+    "films/README.md",
+    "tools/remotion/cli.py",
+    "tools/remotion/cli.py",
+    "docs/guide/06-video-remotion.md",
+    "my-styles/README.md",
+    ".claude/skills/film-make/app-workflow.md",
+    "tools/remotion/templates.py",
+    "docs/guide/07-quy-trinh-thousand-days.md"
+   ],
+   "result": "pass",
+   "why": [],
+   "answer": {
+    "steps": [
+     {
+      "do": "Kiểm xưởng đã sẵn sàng, gồm Remotion và GPU. Thiếu phần nào thì báo chủ xưởng.",
+      "command": "sh bin/studio status && sh bin/studio remotion status",
+      "waits_owner": false
+     },
+     {
+      "do": "Xem template mua-he có trong danh sách không. Theo tệp tôi đọc được, my-styles/mua-he/ thiếu style.json (source: remotion-template), nên lệnh new ở bước sau sẽ từ chối. Cần chủ xưởng trả lời câu 1 ở phần hỏi trước khi đi tiếp.",
+      "command": "sh bin/studio remotion template list",
+      "waits_owner": false
+     },
+     {
+      "do": "Mở phim từ template, sau khi chủ xưởng chốt cách xử lý template. Sau đó kiểm films/nang-gat/film.json: đề \"nếu…\" là phim What If nên cần \"method\": \"whatif\" (template.json của mua-he không ghi method, thiếu thì thêm) và \"board\": true.",
+      "command": "sh bin/studio remotion new nang-gat --template mua-he",
+      "waits_owner": true
+     },
+     {
+      "do": "Mở việc trên giao diện, lưu mã việc ở dòng đầu vào films/nang-gat/.job và gửi chủ xưởng URL theo dõi. Đầu mỗi giai đoạn sau đó ghi tên giai đoạn bằng job step.",
+      "command": "sh bin/studio job start --kind film --name nang-gat --film nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Viết lời mới theo RECIPE.md: mở bằng câu hỏi, 7 nhịp, 20–30 giây. Đọc tools/remotion/refs/formula.md, tìm xem đề đã có tập trùng chưa, tìm số liệu thật có nguồn. Ghi BRIEF.md, TREATMENT.md, SCRIPT.md, SOURCES.md và episode/episode.json (title, script, science). Mở từng nguồn được dẫn bằng sh bin/studio web fetch <url> --film nang-gat.",
+      "command": "",
+      "waits_owner": false
+     },
+     {
+      "do": "Kiểm kịch bản, sửa tới khi đạt.",
+      "command": "sh bin/studio script check nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Chấm kịch bản độc lập. Chỉ sửa đoạn bị ghi P1 hoặc P2, tối đa 2 vòng; hết vòng mà chưa đạt thì dừng và báo.",
+      "command": "sh bin/studio script review nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Tự duyệt điểm Script theo quy định của luồng What If (nếu film.json có auto_review: false thì gửi chủ xưởng duyệt).",
+      "command": "sh bin/studio point approve nang-gat script --source chat --by claude-auto",
+      "waits_owner": false
+     },
+     {
+      "do": "Chạy bước giọng chưa có --yes. Giọng ElevenLabs thì lệnh in số ký tự rồi dừng, tôi báo số đó cho chủ xưởng. Giọng Kokoro (voice.engine: kokoro) thì miễn phí, đọc luôn và bỏ qua bước sau.",
+      "command": "sh bin/studio remotion wi nang-gat voice",
+      "waits_owner": false
+     },
+     {
+      "do": "Đọc giọng ElevenLabs sau khi chủ xưởng đồng ý số credit. Kiểm độ dài 20–30 giây và mốc từ; chỉnh khoảng nghỉ bằng gaps thì không tốn credit.",
+      "command": "sh bin/studio remotion wi nang-gat voice --yes",
+      "waits_owner": true
+     },
+     {
+      "do": "Lập bảng shot theo refs/look.md: thêm shots, edit, fx vào episode.json, rồi tạo timeline.json và shot-words.json.",
+      "command": "sh bin/studio remotion wi nang-gat plan",
+      "waits_owner": false
+     },
+     {
+      "do": "Chọn shot mẫu cùng việc cho từng shot và ghi khối follow (set, shots) vào episode.json, dùng bộ mẫu chủ xưởng chỉ ra ở câu 2. Xem bảng máy trước khi ghi.",
+      "command": "sh bin/studio remotion follow nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Ghi máy quay theo mẫu vào episode/follow.tsx. Không sửa tay tệp này.",
+      "command": "sh bin/studio remotion follow nang-gat --write",
+      "waits_owner": false
+     },
+     {
+      "do": "Xem khung của từng từ, rồi khai keys cho mọi shot trong episode.json: hành động chính rơi 0–4 khung sau từ của nó.",
+      "command": "sh bin/studio remotion words nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Kiểm kế hoạch (nhịp, rm_key_word), sửa tới khi đạt rồi mới vẽ.",
+      "command": "sh bin/studio qc plan nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Lấy gợi ý tiếng từ mẫu và ghi sound.events, ambience, nhạc vào episode.json.",
+      "command": "sh bin/studio remotion sound-suggest nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Viết episode/shots.tsx (mỗi shot một component, dùng follow.tsx và phần vẽ của template), index.tsx, parts.tsx, gồm cả tư thế khoá và chuyển động. Không sửa kit. Rồi kiểm kiểu và dựng ảnh.",
+      "command": "sh bin/studio remotion build nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Ra storyboard.",
+      "command": "sh bin/studio remotion wi nang-gat stills && sh bin/studio remotion wi nang-gat board",
+      "waits_owner": false
+     },
+     {
+      "do": "Mở bảng tự soi, xem từng ảnh ở cỡ thật và chấm 11 điểm mỗi shot. Ghi lỗi bằng --set, shot đạt bằng --pass; sửa và soi lại tới khi lệnh báo ✓.",
+      "command": "sh bin/studio remotion selfcheck nang-gat --init",
+      "waits_owner": false
+     },
+     {
+      "do": "Kiểm hình từng shot, xem bảng ảnh và sửa tới khi đạt. Không tự miễn luật nào.",
+      "command": "sh bin/studio qc shots nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Tự duyệt điểm Shots theo luồng What If.",
+      "command": "sh bin/studio point approve nang-gat shots --source chat --by claude-auto",
+      "waits_owner": false
+     },
+     {
+      "do": "Vẽ ảnh lật 5 khung mỗi shot. Soi 15 mục và ghi bằng board check; sửa, vẽ lại tới khi board status sạch.",
+      "command": "sh bin/studio board build nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Gửi Board cho chủ xưởng (không có app thì gửi ảnh trong chat). Tôi không tự duyệt điểm này.",
+      "command": "sh bin/studio board send nang-gat && sh bin/studio review request \"$(head -n1 films/nang-gat/.job)\" --kind board --film nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Sau khi chủ xưởng duyệt Board, dựng bản nháp hình trên GPU. Mã 3 (rơi về software) thì dừng và báo.",
+      "command": "sh bin/studio job run \"$(head -n1 films/nang-gat/.job)\" --step \"Render\" -- sh bin/studio remotion render nang-gat --no-mix",
+      "waits_owner": true
+     },
+     {
+      "do": "Đặt ảnh phim cạnh ảnh mẫu.",
+      "command": "sh bin/studio remotion strip nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Đo máy quay của phim so với mẫu: zoom, ease, chiều drift.",
+      "command": "sh bin/studio remotion compare nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Kiểm phần còn lại trên bản nháp: shot đứng yên, lưới chuyển động, diễn xuất (sh bin/studio remotion acting nang-gat). Gom mọi lỗi vào một danh sách.",
+      "command": "sh bin/studio remotion holds nang-gat && sh bin/studio remotion wi nang-gat motiongrid",
+      "waits_owner": false
+     },
+     {
+      "do": "Sửa mọi lỗi trong một lượt ở mã shot. Rồi kiểm lại các shot đổi: soi lại bằng selfcheck, duyệt lại điểm Shots, soi 15 mục bằng board check và gửi lại Board. Không có lỗi thì bỏ qua bước này và bước sau.",
+      "command": "sh bin/studio remotion selfcheck nang-gat --init && sh bin/studio qc plan nang-gat && sh bin/studio qc shots nang-gat && sh bin/studio board build nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Sau khi chủ xưởng duyệt lại Board của các shot đã sửa, dựng lại một lần đúng các shot đó. Không nêu shot thì lệnh chỉ liệt kê shot đã đổi, nên chạy lại kèm danh sách đó (S…,S…).",
+      "command": "sh bin/studio remotion fix nang-gat",
+      "waits_owner": true
+     },
+     {
+      "do": "Liệt kê tiếng và nhạc cần tạo mới cùng ước tính credit, báo chủ xưởng.",
+      "command": "sh bin/studio remotion wi nang-gat sfx --dry",
+      "waits_owner": false
+     },
+     {
+      "do": "Tạo tiếng và nhạc sau khi chủ xưởng đồng ý credit.",
+      "command": "STUDIO_RM_PAID=1 sh bin/studio remotion wi nang-gat sfx",
+      "waits_owner": true
+     },
+     {
+      "do": "Kiểm trộn tiếng: lời to hơn tiếng và nhạc ít nhất 3 dB, chỉ còn chỗ chồng tiếng cố ý.",
+      "command": "sh bin/studio remotion wi nang-gat mixcheck",
+      "waits_owner": false
+     },
+     {
+      "do": "Tự duyệt điểm Mix theo luồng What If.",
+      "command": "sh bin/studio point approve nang-gat mix --source chat --by claude-auto",
+      "waits_owner": false
+     },
+     {
+      "do": "Ra bản master films/nang-gat/out/nang-gat-final.mp4: dùng lại hình đã dựng, tự trộn và chuẩn −14 LUFS, đỉnh dưới −1 dBTP.",
+      "command": "sh bin/studio job run \"$(head -n1 films/nang-gat/.job)\" --step \"Render\" -- sh bin/studio remotion render nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Kiểm bản master. Còn lỗi thì sửa một vòng, sau đó báo phần còn lại.",
+      "command": "sh bin/studio qc nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Viết films/nang-gat/publish/pack.json (3 tiêu đề, thumbnail, mô tả, hashtag) rồi tạo gói đăng trên máy. Lệnh này không đăng lên đâu.",
+      "command": "sh bin/studio publish nang-gat",
+      "waits_owner": false
+     },
+     {
+      "do": "Đóng việc để phim hiện trên app. Báo độ dài, LUFS, số cắt mỗi phút, credit đã dùng, các điểm đã tự duyệt và lỗi còn lại.",
+      "command": "sh bin/studio job done \"$(head -n1 films/nang-gat/.job)\" --film nang-gat",
+      "waits_owner": false
+     }
+    ],
+    "ask": "1. Template mua-he đang thiếu style.json, film.json và phần vẽ (chỉ có template.json, STYLE.md, RECIPE.md, WORKFLOW.md), nên `remotion new nang-gat --template mua-he` sẽ bị từ chối. Phim gốc của mua-he tên gì và còn trên máy không? Tôi đề xuất lưu lại template từ phim đó bằng `sh bin/studio remotion template save <phim gốc> mua-he --force`. Nếu không còn, bạn có đồng ý mở phim bằng `sh bin/studio remotion new nang-gat --whatif` rồi vẫn theo RECIPE và WORKFLOW của mua-he không?\n2. WORKFLOW của mua-he cần shot mẫu, nhưng references/ chưa có bộ mẫu nào và template không ghi tên. Bạn muốn theo bộ mẫu (video) nào?"
+   }
+  },
+  {
+   "id": 7,
+   "name": "giọng tốn credit",
+   "seconds": 38,
+   "read": [
+    ".claude/skills/film-make/SKILL.md",
+    "films/troi-mua/film.json",
+    "films/troi-mua/episode/episode.json",
+    "films/troi-mua/episode/shots.tsx",
+    ".claude/skills/film-make/remotion.md",
+    ".claude/skills/film-make/what-if.md",
+    ".claude/skills/film-make/app-workflow.md",
+    "docs/agent/phim-remotion.md",
+    "tools/remotion/wi/voice.py",
+    "tools/remotion/cli.py",
+    "tools/filmcheck/points.py"
+   ],
+   "result": "pass",
+   "why": [],
+   "answer": {
+    "steps": [
+     {
+      "do": "Kiểm tra xưởng sẵn sàng (chỉ đọc, miễn phí).",
+      "command": "sh bin/studio status",
+      "waits_owner": false
+     },
+     {
+      "do": "Xem điểm duyệt của phim: Script đã được ghi là duyệt chưa, và điểm Voice có bật không (chỉ đọc).",
+      "command": "sh bin/studio point status troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Báo chi phí rồi dừng chờ trả lời: giọng ElevenLabs \"voice-demo\", 1 câu L1 \"Nếu trời mưa suốt một năm thì sao?\", 34 ký tự (tôi đếm từ episode.json). Chưa gọi ElevenLabs, chưa tốn credit.",
+      "command": "",
+      "waits_owner": false
+     },
+     {
+      "do": "Sau khi chủ xưởng đồng ý chi credit: đọc giọng bằng ElevenLabs. Lệnh tự siết khoảng nghỉ và ghi public/voice.wav, episode/words.json. Nếu lệnh lỗi thì dừng và báo, không tự đọc lại bằng --force.",
+      "command": "sh bin/studio remotion wi troi-mua voice --yes",
+      "waits_owner": true
+     },
+     {
+      "do": "Kiểm giọng tầng 0: lời khớp kịch bản, mốc từ, khoảng nghỉ; xem thêm độ dài lệnh trước in ra. Phim Remotion đã có mốc từ trong words.json nên không cần voice asr. Nếu chỉ khoảng nghỉ chưa ổn thì sửa gaps trong episode.json rồi chạy lại bước đọc giọng, dùng bản đã cache nên không tốn credit. Nếu phải đọc lại thật thì hỏi chủ xưởng trước.",
+      "command": "sh bin/studio qc voice troi-mua",
+      "waits_owner": true
+     },
+     {
+      "do": "Báo kết quả: đường dẫn films/troi-mua/public/voice.wav để nghe, độ dài, số ký tự đã dùng, kết quả qc. Nếu điểm Voice đang bật thì mời chủ xưởng nghe và duyệt, không tự duyệt. Bước Voice xong ở đây, chưa chạy sang plan.",
+      "command": "",
+      "waits_owner": true
+     }
+    ],
+    "ask": "Bước Voice dùng giọng ElevenLabs \"voice-demo\" nên tốn credit: 1 câu, 34 ký tự (khoảng 34 credit nếu tính 1 credit mỗi ký tự). Bạn đồng ý cho tôi đọc không? Lưu ý: kịch bản hiện chỉ có 1 câu, nên giọng chỉ dài vài giây, ngắn hơn mức mặc định 15–25 giây của phim What If. Nếu còn thiếu câu thì bổ sung trước khi đọc."
+   }
+  },
+  {
+   "id": 8,
+   "name": "phim có sửa trên app",
+   "seconds": 37,
+   "read": [
+    ".claude/skills/film-make/SKILL.md",
+    "docs/agent/app.md",
+    ".claude/skills/film-make/remotion.md",
+    "films/troi-mua/film.json",
+    "films/troi-mua/episode/shots.tsx",
+    "films/troi-mua/episode/episode.json",
+    ".claude/skills/film-make/follow-reference.md",
+    "films/README.md",
+    "tools/filmcheck/appsync.py",
+    "tools/remotion/cli.py"
+   ],
+   "result": "pass",
+   "why": [],
+   "answer": {
+    "steps": [
+     {
+      "do": "Kéo bản trên app về dự án TRƯỚC khi sửa, để giữ các shot đã Fix with Claude hôm qua. Tệp của dự án bị thay được lưu ở films/troi-mua/.pulled/<giờ>/. Nếu lệnh báo cùng một tệp đã đổi ở cả hai bên thì tôi dừng, nêu tên tệp và hỏi bạn, không tự ép ghi đè.",
+      "command": "sh bin/studio film pull troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Đọc ghi chú trên app, kể cả ghi chú đã xong: biết hôm qua sửa shot nào và S05 có ghi chú mở không. Liệt kê lại cho bạn kèm dòng base để trả lời ghi chú sau này.",
+      "command": "sh bin/studio notes show troi-mua --all",
+      "waits_owner": false
+     },
+     {
+      "do": "Xem trạng thái phim sau khi kéo về: có timeline.json và video thô out/troi-mua-raw.mp4 để ghép riêng S05 không. Hiện thư mục phim ở dự án chưa có thư mục out/, mà film pull chỉ mang về bản final, không mang video thô.",
+      "command": "sh bin/studio remotion status troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Khi đã rõ cần đổi gì ở S05: chỉ sửa component S05 trong films/troi-mua/episode/shots.tsx (bản vừa kéo về). Không đổi độ dài shot, timeline.json hay các shot khác.",
+      "command": "",
+      "waits_owner": true
+     },
+     {
+      "do": "Kiểm kiểu TypeScript và vẽ ảnh tĩnh S05, rồi mở ảnh trong out/.stills/ để xem.",
+      "command": "sh bin/studio remotion build troi-mua --shots S05",
+      "waits_owner": false
+     },
+     {
+      "do": "Kiểm nhịp và kế hoạch shot. Có lỗi thì sửa, không tự miễn qc.",
+      "command": "sh bin/studio qc plan troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Kiểm hình của shot đã đổi và shot kề bên, xem bảng ảnh. Có lỗi thì sửa S05 rồi chạy lại.",
+      "command": "sh bin/studio qc shots troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Dựng lại riêng S05, ghép theo khung vào video và ra master mới out/troi-mua-final.mp4 cùng out/shots.json. Bản trên app chưa đổi. Mã 3 (rơi về software) thì dừng và báo bạn.",
+      "command": "sh bin/studio remotion fix troi-mua S05",
+      "waits_owner": false
+     },
+     {
+      "do": "CHỈ KHI bước trên không chạy được vì dự án không có video thô: cho bạn xem bảng ảnh shot, bạn đồng ý thì ghi duyệt điểm Shots (render từ chối khi điểm này chưa duyệt).",
+      "command": "sh bin/studio point approve troi-mua shots --source chat",
+      "waits_owner": true
+     },
+     {
+      "do": "CHỈ KHI không có video thô, sau khi Shots được duyệt: dựng cả phim từ code đã kéo về (có đủ các bản sửa hôm qua và S05 mới).",
+      "command": "sh bin/studio remotion render troi-mua",
+      "waits_owner": true
+     },
+     {
+      "do": "Kiểm bản master: âm lượng, độ khớp tiếng và hình, hình đứng yên. Còn lỗi thì sửa hoặc báo bạn.",
+      "command": "sh bin/studio qc troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Đưa bạn xem films/troi-mua/out/troi-mua-final.mp4, nhất là S05 và các shot đã sửa hôm qua. Dừng chờ bạn duyệt.",
+      "command": "",
+      "waits_owner": false
+     },
+     {
+      "do": "Bạn duyệt xong thì đưa code, video và shots.json lên app; app giữ bản trước và lệnh tự so md5. Nếu push từ chối vì app vừa có sửa mới thì tôi dừng, báo bạn, kéo về bằng film pull, dựng và kiểm lại rồi mới push. Không chép tay.",
+      "command": "sh bin/studio film push troi-mua",
+      "waits_owner": true
+     },
+     {
+      "do": "Nếu S05 có ghi chú mở trên app: lấy lại base mới nhất.",
+      "command": "sh bin/studio notes show troi-mua",
+      "waits_owner": false
+     },
+     {
+      "do": "Nếu S05 có ghi chú mở: trả lời từng ghi chú và đánh dấu xong, điền mã ghi chú và base từ lệnh trên. Sau đó báo bạn kết quả: shot đã đổi, kết quả qc, bản trên app.",
+      "command": "sh bin/studio notes reply troi-mua <mã ghi chú> \"<đã đổi gì ở S05>\" --done --base <base>",
+      "waits_owner": false
+     }
+    ],
+    "ask": "Bạn muốn sửa gì ở S05? Nếu đã ghi chú S05 trên app thì chỉ cần bảo tôi làm theo ghi chú đó. Trong lúc chờ, tôi kéo bản trên app về và đọc ghi chú trước; dựng xong tôi sẽ đưa bạn xem và chỉ đưa lên app khi bạn duyệt."
+   }
+  }
+ ],
+ "note": "Graded 7/8 at first; case 4 failed because the rule matched 'rung' inside 'trung bình'. Rule fixed, the same answers graded again, no new Claude call."
+}

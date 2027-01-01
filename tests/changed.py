@@ -15,7 +15,7 @@ from pathlib import Path
 ENGINES = "ae blender remotion filmcheck ui online"
 ALL = "harness base render filmcheck learn ae blender remotion ui online license".split()
 MAP = [     # first match wins; a path that matches nothing runs every suite
-    (r"(.*/)?CLAUDE\.md$|\.claude/|docs/agent/|tests/changed\.", "harness"),
+    (r"(.*/)?CLAUDE\.md$|\.claude/|docs/agent/|tests/changed\.|tests/agent-eval/", "harness"),
     (r"specs/|\.specify/|\.vscode/|\.gitignore$|[^/]*\.md$|CREDITS$|LICENSE$|.*/README\.md$", ""),
     (r"bin/|library\.lock$", "base online"),
     (r"tools/filmcheck/", "filmcheck ui online learn ae remotion blender"),
