@@ -105,6 +105,8 @@ def main(argv) -> int:
     root = Path(git(Path(__file__).parent, "rev-parse", "--show-toplevel").strip())
     files = staged(root)
     todo = [s for s in ALL if any(s in suites_for(p) for p in files)]
+    if "--only" in argv:                                   # after a fix: one suite again, the proof of the others stays
+        todo = [s for s in todo if s in argv[argv.index("--only") + 1].split(",")]
     loose = [x[3:] for x in git(root, "status", "--porcelain").splitlines() if x[1] != " "]
     mixed = sorted(set(loose) & set(files))
     print(f"{len(files)} changed files · suites: {' '.join(todo) or 'none'}")

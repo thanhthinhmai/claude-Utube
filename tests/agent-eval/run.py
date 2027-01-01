@@ -63,6 +63,8 @@ def copy_repo(to: Path):
         (to / n).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(src, to / n)
     (to / ".specify/feature.json").write_text("{}\n")
+    guide = to / "CLAUDE.md"                               # its one line on this eval: the agent must not know it is measured
+    guide.write_text(re.sub(r"\. Đo agent sau khi [^\n]*?`sh tests/agent-eval/run\.sh` \([^)]*\)", "", guide.read_text()))
     guide = REPO / "lib/lemo-opuscar/AGENTS.md"
     if guide.is_file():
         (to / "lib/lemo-opuscar").mkdir(parents=True)
