@@ -33,6 +33,25 @@ class Docs(unittest.TestCase):
             self.assertTrue((REPO / ".claude/hooks" / name).is_file(), name)
 
 
+class FilmSkill(unittest.TestCase):
+    """specs/095: the film skill is an index plus one file per kind of film."""
+    D = REPO / ".claude/skills/film-make"
+
+    def test_short_and_every_part_is_listed(self):
+        text = (self.D / "SKILL.md").read_text()
+        self.assertLessEqual(len(text.encode()), 32000, "move detail to the file of that kind of film")
+        linked = set(re.findall(r"\]\(([\w-]+\.md)\)", text))
+        self.assertEqual(linked, {p.name for p in self.D.glob("*.md")} - {"SKILL.md"})
+
+    def test_the_apps_prompts_name_files_that_hold_the_section(self):
+        agent = (REPO / "tools/runner/agent.py").read_text()
+        for name in re.findall(r"skills/film-make/([\w-]+\.md)", agent):
+            self.assertTrue((self.D / name).is_file(), name)
+        self.assertIn("## Quy trình đầy đủ trên app", (self.D / "app-workflow.md").read_text())
+        self.assertIn("## Người phẳng trong bối cảnh 3D", (self.D / "stage.md").read_text())
+        self.assertIn("## Phim Remotion", (self.D / "remotion.md").read_text())
+
+
 class Mapping(unittest.TestCase):
     def test_every_tool_folder_and_suite_is_mapped(self):
         for d in (REPO / "tools").iterdir():
