@@ -21,3 +21,16 @@ Hiến pháp: IV (đo được), V (không gói mới). Nhánh xếp chồng lê
 ## Điểm gốc (2027-01-01, `claude-opus-5-6`, skill đã tách ở 095)
 8/8, 111 giây, 8 lần gọi, 0 lượt đọc ra ngoài bản sao. Lần chấm đầu là 7/8: luật của tình huống 4 bắt nhầm "rung" trong "trung bình"; đã sửa luật và chấm lại chính các câu trả lời đó. Cả 8 câu đã được đọc lại bằng mắt.
 Điểm gốc đã kịch trần: bộ đề này phát hiện được lúc agent kém đi, chưa đo được tốt lên. Gặp lỗi mới thì thêm tình huống từ lỗi đó.
+
+## So trước và sau (2027-01-02)
+
+`run.sh --repo <cây khác>` chạy cùng bộ đề trên một bản code khác. Mỗi bên một lượt, cùng mô hình.
+
+| | Trước (239cf54) | Sau (095) |
+|---|---|---|
+| Đạt | 8/8 | 8/8 |
+| Giây trung bình mỗi câu | 38 | 43 |
+| Hướng dẫn `.md` đã mở, trung bình mỗi câu | 124 KB | 69 KB |
+
+- Cỡ hướng dẫn tính theo cả tệp đã mở cộng `CLAUDE.md`, nên là ước lượng trên. Tình huống 5 đi ngược: 30 → 53 KB.
+- Bộ đề kịch trần ở cả hai bản: nó cho thấy bản mới không mất luật nào trong 8 tình huống, không cho thấy agent làm đúng hơn.

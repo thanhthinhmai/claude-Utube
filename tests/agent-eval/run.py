@@ -52,12 +52,12 @@ def grade(case: dict, answer: dict) -> list:
     return bad
 
 
-def copy_repo(to: Path):
+def copy_repo(to: Path, repo: Path = REPO):
     """The tracked files as they are now, without tests and without anything that tells about this eval."""
-    names = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z"], capture_output=True, text=True, check=True).stdout.split("\0")
-    told = {f.parent.name for f in (REPO / "specs").glob("*/*.md") if "agent-eval" in f.read_text(errors="replace")}
+    names = subprocess.run(["git", "-C", str(repo), "ls-files", "-z"], capture_output=True, text=True, check=True).stdout.split("\0")
+    told = {f.parent.name for f in (repo / "specs").glob("*/*.md") if "agent-eval" in f.read_text(errors="replace")}
     for n in names:
-        src, parts = REPO / n, Path(n).parts
+        src, parts = repo / n, Path(n).parts
         if not n or not src.is_file() or parts[0] == "tests" or (parts[0] == "specs" and parts[1] in told):
             continue
         (to / n).parent.mkdir(parents=True, exist_ok=True)
@@ -139,13 +139,14 @@ def main() -> int:
     ap.add_argument("--only", default="")
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--model", default=MODEL)
+    ap.add_argument("--repo", type=Path, default=REPO, help="measure the guides of another working tree (before/after)")
     a = ap.parse_args()
     only = {int(x) for x in a.only.split(",") if x}
     cases = [c for c in json.loads((HERE / "cases.json").read_text()) if not only or c["id"] in only]
     t = time.time()
     with tempfile.TemporaryDirectory(prefix="agent-eval-", dir="/tmp") as d:
         base = Path(d).resolve()
-        copy_repo(base / "repo")
+        copy_repo(base / "repo", a.repo.resolve())
         with ThreadPoolExecutor(4) as pool:
             rows = list(pool.map(lambda x: ask(x[0], base, a.model, x[1]), [(c, n) for c in cases for n in range(a.repeat)]))
     for r in rows:
@@ -157,7 +158,7 @@ def main() -> int:
         old = json.loads(before[-1].read_text())
         print(f"last time ({before[-1].stem}, {old['model']}): {old['passed']}/{old['ran']}")
     (HERE / "results").mkdir(exist_ok=True)
-    commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
+    commit = subprocess.run(["git", "-C", str(a.repo), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
     out = HERE / "results" / f"{time.strftime('%Y%m%d-%H%M')}.json"
     out.write_text(json.dumps({"model": a.model, "commit": commit, "passed": sum(r["result"] == "pass" for r in ran), "ran": len(ran), "rows": rows},
                               ensure_ascii=False, indent=1) + "\n")
