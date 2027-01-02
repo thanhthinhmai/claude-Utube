@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 ENGINES = "ae blender remotion filmcheck ui online"
@@ -86,19 +87,18 @@ def unproven(root) -> list:
     return [s for s in ALL if s in left]
 
 
-def run(root, suite) -> bool:
-    script = root / "tests" / ("run.sh" if suite == "base" else f"{suite}/run.sh")
-    print(f"\n=== {suite}", flush=True)
-    p = subprocess.Popen(["sh", str(script)], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-    skipped = []
-    for line in p.stdout:
-        print(line, end="", flush=True)
-        if re.match(r"[!-] .*skipped", line):           # a suite that left out a part did not prove it
-            skipped.append(line.strip())
-    ok = p.wait() == 0 and not skipped
-    for s in skipped:
-        print(f"✗ {suite}: incomplete: {s}")
-    return ok
+def run(root, suite) -> tuple:
+    """(passed, seconds). The output goes to .studio/check-<suite>.log."""
+    script, log, t = root / "tests" / ("run.sh" if suite == "base" else f"{suite}/run.sh"), root / f".studio/check-{suite}.log", time.time()
+    with log.open("w") as f:
+        code = subprocess.run(["sh", str(script)], cwd=root, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
+    lines = log.read_text(errors="replace").splitlines()
+    skipped = [x for x in lines if re.match(r"[!-] .*skipped", x)]        # a suite that left out a part did not prove it
+    ok, took = code == 0 and not skipped, round(time.time() - t)
+    print(f"{'✓' if ok else '✗'} {suite} · {took} s · {log.relative_to(root)}", flush=True)
+    if not ok:
+        print("\n".join("    " + x[:300] for x in (skipped or lines[-25:])), flush=True)
+    return ok, took
 
 
 def main(argv) -> int:
@@ -115,18 +115,18 @@ def main(argv) -> int:
     if mixed:
         print(f"✗ these files have edits after git add, so the run would not test what is committed: {', '.join(mixed)}")
         return 1
-    result = {}
-    for s in todo:
-        t = time.time()
-        ok = run(root, s)
-        result[s] = ok
-        proof = load(root)
-        proof[s] = {"ok": ok, "at": time.strftime("%Y-%m-%d %H:%M"), "seconds": round(time.time() - t),
-                    "files": {p: h for p, h in files.items() if s in suites_for(p)}}
-        (root / ".studio").mkdir(exist_ok=True)
-        (root / ".studio/check.json").write_text(json.dumps(proof, indent=1))
-    print("\n" + " · ".join(f"{'✓' if ok else '✗'} {s}" for s, ok in result.items()))
-    return 0 if all(result.values()) else 1
+    (root / ".studio").mkdir(exist_ok=True)
+    good = True
+    with ThreadPoolExecutor(3) as pool:                    # suites share nothing; three keep memory in bounds
+        jobs = {pool.submit(run, root, s): s for s in todo}
+        for j in as_completed(jobs):
+            s, (ok, took) = jobs[j], j.result()
+            good = good and ok
+            proof = load(root)
+            proof[s] = {"ok": ok, "at": time.strftime("%Y-%m-%d %H:%M"), "seconds": took,
+                        "files": {p: h for p, h in files.items() if s in suites_for(p)}}
+            (root / ".studio/check.json").write_text(json.dumps(proof, indent=1))
+    return 0 if good else 1
 
 
 if __name__ == "__main__":

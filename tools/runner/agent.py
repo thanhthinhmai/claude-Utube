@@ -233,8 +233,8 @@ no `qc shots`). For the picture:
 RM_PICTURE = """
 This film is drawn by Remotion (specs/044), the second form of the web-page engine. Follow JOB.md for everything except
 the picture: treatment, script and its review, review points, publish pack and `job done` stay the same. Skip the page
-steps (no kit use, no index.html, no scenes.json, no `render`). Read the "Phim Remotion" section of
-{st}/.claude/skills/film-make/SKILL.md first. For the picture:
+steps (no kit use, no index.html, no scenes.json, no `render`). Read {st}/.claude/skills/film-make/remotion.md
+first (and what-if.md beside it for a What If film). For the picture:
 1. `sh {st}/bin/studio remotion new {film}` once the film folder exists: film.json (engine "remotion") and episode/.
    Set the slug in film.json, episode/episode.json and episode/timeline.json to the same value if you change it.
 2. Write episode/episode.json (script, voice, gaps, shots, edit, fx, sound) as the starter shows, then
@@ -262,8 +262,8 @@ steps (no kit use, no index.html, no scenes.json, no `render`). Read the "Phim R
 
 RM_WORKFLOW = """
 This Remotion film is made on the full workflow of the app (specs/076, workflow v2): every step is a stage of the job
-page with its own review; a step waits for the one before it. Read the section "Quy trình đầy đủ trên app" and the
-Remotion sections of {st}/.claude/skills/film-make/SKILL.md first. Instead of step 1 above:
+page with its own review; a step waits for the one before it. Read {st}/.claude/skills/film-make/app-workflow.md
+and remotion.md beside it first. Instead of step 1 above:
 1. {new}, then `sh {st}/bin/studio remotion workflow on {film} --v2` (film.json → "workflow": "full", "workflow_v": 2).
 2. Go through the steps in this order, each ending with its `review request --kind <step> --film {film}` and the end of
    your turn (never approve any step yourself; the worker wakes you with the owner's decision or notes):
@@ -280,7 +280,7 @@ Remotion sections of {st}/.claude/skills/film-make/SKILL.md first. Instead of st
 
 RM_STAGE = """
 The customer asked for flat characters standing in 3D sets (specs/086, 087). Read the section "Người phẳng trong bối cảnh
-3D" of {st}/.claude/skills/film-make/SKILL.md and {st}/tools/remotion/CLAUDE.md (the same section) before the script. The
+3D" of {st}/.claude/skills/film-make/stage.md and {st}/tools/remotion/CLAUDE.md (the same section) before the script. The
 style gives the mood, the colours and the pace; the people and the sets are this film's own. Differences from the steps above:
 - The film starts from a small example (episode/stage/cast.ts, S1.tsx, S2.tsx, blender/sets/kitchen.py). Replace its
   people, scenes and set with this film's; keep nothing of the example's story. One scene file per shot, one set per place.

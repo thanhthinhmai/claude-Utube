@@ -42,7 +42,7 @@ Dạng thứ hai của bộ máy trang web (hiến pháp 4.1.0 nguyên tắc VII
   - Khung ô Phim của bảng 4 ô khác khung phim thu nhỏ 1–2,3 điểm, chỉ ở mép nét vẽ (trình duyệt vẽ lại vector ở cỡ ô).
 
 ## What If (specs/048)
-- `film.json → "method": "whatif"`: luồng 8 bước của template (skill `film-make`, mục "What If Remotion"). `render`, `fix` (shot nêu tên) và `wi … master` từ chối khi `selfcheck.json` (ở gốc phim, không ở `episode/` để không đổi `film_hash`) chưa đạt 11 điểm cho mỗi shot hoặc dấu shot đã đổi (mã shot trong `shots.tsx`, khung trong timeline, `parts.tsx` + `index.tsx`).
+- `film.json → "method": "whatif"`: luồng 8 bước của template (skill `film-make`, mục "What If Remotion" ở `what-if.md`). `render`, `fix` (shot nêu tên) và `wi … master` từ chối khi `selfcheck.json` (ở gốc phim, không ở `episode/` để không đổi `film_hash`) chưa đạt 11 điểm cho mỗi shot hoặc dấu shot đã đổi (mã shot trong `shots.tsx`, khung trong timeline, `parts.tsx` + `index.tsx`).
 - `refs/`: năm tài liệu của template chép nguyên (formula, look, kit, sound, traps); `refs/README.md` có bảng đổi đường dẫn. Không sửa.
 
 ## Tập What If dài (specs/049)
